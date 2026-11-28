@@ -10,6 +10,7 @@
 .md a { color: var(--accent); text-decoration: none } .md a:hover { text-decoration: underline }
 .md a.tag { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
             padding: .05em .5em; border-radius: 99px; font-size: .88em; margin-right: .15em; white-space: nowrap }
+.md a.tag[data-find] { cursor: pointer } .md a.tag[data-find]:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 25%, transparent) }
 .md a.tag.q { cursor: pointer; color: var(--magenta); background: color-mix(in srgb, var(--magenta) 14%, transparent) }
 .md a.tag.q.miss { opacity: .55 } .md a.tag.q:hover { text-decoration: none; background: color-mix(in srgb, var(--magenta) 26%, transparent) }
 .md a.tag[href]:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 25%, transparent) }

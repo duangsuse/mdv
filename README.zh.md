@@ -9,8 +9,9 @@ Mithril + [MiniGFM](https://github.com/OblivionOcean/MiniGFM)，Omarchy 风格�
 
 ```sh
 T_ME=https://t.me/dsuse/23927 ./tools/clip.mjs & ./tools/tg-copy.sh; kill %1
-# 等价于你常写的：  (./tools/tg-copy.sh & ./tools/clip.mjs ); fg
 ```
+
+选择 index.json.NAV_LOGOS: https://icones.js.org/collection/fa-brands
 
 鼠标悬停在 TG 消息上按 **Ctrl+D**。`tg-copy.sh`（keyd **临时**绑定）会右键，并用 `↓×N` + 回车依次选第 6 项（复制链接）、
 第 5 项（复制文本）。`clip.mjs` 用 `wl-paste --watch` 监听剪贴板并落盘：

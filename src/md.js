@@ -9,7 +9,7 @@ import { MiniGFM } from '../vendor/minigfm.mjs'
 
 // T_ME template, e.g. https://t.me/dsuse/{id}; a sample link (…/23927) is accepted too. `#id:N` tags link there.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
-export const cfg = { tme: '', docOf: () => undefined, openq: null, rev: 0 } // bump rev when tme/docOf answers change (invalidates the render cache)
+export const cfg = { tme: '', docOf: () => undefined, openq: null, find: null, rev: 0 } // bump rev when tme/docOf answers change (invalidates the render cache)
 export const setTme = t => { cfg.tme = !t ? '' : t.includes('{id}') ? t : t.replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
 const gfm = new MiniGFM({ unsafe: true }) // corpus is local; <u> etc. must survive
@@ -26,7 +26,8 @@ const tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
     return skip > 0 ? s : s.replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
       const id = cfg.tme && /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`
-        : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : cfg.tme ? 'open on Telegram' : 'not collected'}"` : ''
+        : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : cfg.tme ? '在 Telegram 打开'.T : '未收录'.T}"`
+        : t.includes(':') ? '' : ` data-find="${t}"`                  // plain #tag: click = full-text search for it
       return `${a}<a class="tag${q ? ' q' + (to ? '' : ' miss') : ''}"${attr}>#${t}</a>`
     })
   }).join('')
@@ -43,7 +44,13 @@ function blocks(md) {
   if (cur != null) out.push(cur)
   return out
 }
-const renderNow = md => tags(fix(blocks(md).map(b => { const h = gfm.parse(b); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join('')))
+// MiniGFM doesn't autolink bare URLs and would read their `_x_` as emphasis: park them behind a placeholder while
+// parsing (skipping code, [text](url) targets and <tags>), then put back real links.
+const BARE = /(?<![\w"'(<\]=])https?:\/\/[^\s<>"'）)\]，。、；：！？」』]+/g
+const park = (md, urls) => md.split(/(```[\s\S]*?```|`[^`\n]*`|\]\([^)\n]*\)|<[^>\n]+>)/).map((x, i) => i % 2 ? x : x.replace(BARE, u => {
+  const tail = /[.,;:!?]+$/.exec(u)?.[0] ?? ''; urls.push(tail ? u.slice(0, -tail.length) : u); return `\u0001${urls.length - 1}\u0001${tail}` })).join('')
+const unpark = (html, urls) => html.replace(/\u0001(\d+)\u0001/g, (_, i) => { const u = urls[i].replace(/&/g, '&amp;'); return `<a href="${u}" target="_blank" rel="noopener">${u}</a>` })
+const renderNow = md => tags(fix(blocks(md).map(b => { const urls = [], h = unpark(gfm.parse(park(b, urls)), urls); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join('')))
 
 // Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
 const memo = fn => { const c = new Map(); let rev = -1
@@ -113,7 +120,7 @@ const Quote = {
     const { title, body, tldr } = v.attrs, s = v.state
     const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
     return m('blockquote.tgq', {
-      class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : ''),
+      class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
       onclick(e) { e.redraw = false; if (e.target.closest('a')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
     }, [
       title && m('.q-title', title),
@@ -126,6 +133,7 @@ const Quote = {
 export const MdView = {
   view: v => m('article.md', {
     onclick(e) { // delegated: #q:ID pill → open that doc (or its Telegram message when not collected)
+      const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
       const a = e.target.closest('a[data-q]'); if (!a) return
       e.preventDefault(); const id = a.dataset.q
       cfg.docOf(id) ? cfg.openq?.(id) : cfg.tme && open(cfg.tme.replace('{id}', id), '_blank')

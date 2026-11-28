@@ -4,38 +4,45 @@
   --bg:#2c2525; --fg:#e6d9db; --accent:#f38d70;
   --red:#fd6883; --green:#adda78; --yellow:#f9cc6c; --blue:#f38d70; --magenta:#a8a9eb; --cyan:#85dacc; --dim:#948a8b;
   --strong:#fff1f3;
+  --sel:#5a4646;
 }
 [data-theme="tokyo-night"] { color-scheme: dark;
   --bg:#1a1b26; --fg:#a9b1d6; --accent:#7aa2f7;
   --red:#f7768e; --green:#9ece6a; --yellow:#e0af68; --blue:#7aa2f7; --magenta:#ad8ee6; --cyan:#449dab; --dim:#787c99;
   --strong:#c0caf5;
+  --sel:#33467c;
 }
 [data-theme="gruvbox"] { color-scheme: dark;
   --bg:#282828; --fg:#d4be98; --accent:#7daea3;
   --red:#ea6962; --green:#a9b665; --yellow:#d8a657; --blue:#7daea3; --magenta:#d3869b; --cyan:#89b482; --dim:#928374;
   --strong:#ebdbb2;
+  --sel:#45403d;
 }
 [data-theme="osaka-jade"] { color-scheme: dark;
   --bg:#111c18; --fg:#c1c497; --accent:#2dd5b7;
   --red:#ff5345; --green:#549e6a; --yellow:#e5c736; --blue:#509475; --magenta:#d2689c; --cyan:#2dd5b7; --dim:#53685b;
   --strong:#f6f5dd;
+  --sel:#1f4a40;
 }
 /* light */
 [data-theme="rose-pine"] { color-scheme: light;
   --bg:#faf4ed; --fg:#575279; --accent:#56949f;
   --red:#b4637a; --green:#286983; --yellow:#ea9d34; --blue:#56949f; --magenta:#907aa9; --cyan:#d7827e; --dim:#9893a5;
   --strong:#2a2640;
+  --sel:#dfdad9;
 }
 /* classic doc sites (light) */
 [data-theme="rustbook"] { color-scheme: light;         /* mdBook "rust" */
   --bg:#e1e1e1; --fg:#262625; --accent:#2b79a2;
   --red:#b3402e; --green:#3c7a3c; --yellow:#a8730b; --blue:#2b79a2; --magenta:#8e4a9a; --cyan:#1f8a8a; --dim:#6b6b6b;
   --strong:#000;
+  --sel:#b9d6e6;
 }
 [data-theme="github"] { color-scheme: light;           /* GitHub light */
   --bg:#ffffff; --fg:#1f2328; --accent:#0969da;
   --red:#cf222e; --green:#1a7f37; --yellow:#9a6700; --blue:#0969da; --magenta:#8250df; --cyan:#1b7c83; --dim:#59636e;
   --strong:#1f2328;
+  --sel:#b6d7ff;
 }
 :root, [data-theme] {
   --surface: color-mix(in srgb, var(--fg) 7%, var(--bg));
