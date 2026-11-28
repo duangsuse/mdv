@@ -30,7 +30,7 @@
 @property --fade { syntax: "<length>"; inherits: false; initial-value: 0px }
 .tgq { --lines: 4; --lh: 1.85em; position: relative; margin: 0 0 1em; padding: .35em 2.2em .35em .9em;
   background: color-mix(in srgb, var(--quote) 11%, transparent); border-radius: 4px 10px 10px 4px; color: var(--fg);
-  transition: background .15s }
+  transition: background .15s, opacity .24s }
 .tgq::before { content:""; position:absolute; inset: 0 auto 0 0; width: 3px; border-radius: 3px 0 0 3px; background: var(--quote) }
 .tgq .q-title { color: var(--quote); font-weight: 650; line-height: 1.6; margin-bottom: .1em }
 .tgq .q-body > p:last-child { margin-bottom: 0 }
@@ -45,5 +45,6 @@
 .tgq .q-body { --fade: 0px; transition: --fade .24s;
   -webkit-mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent) }
 .tgq.collapsed .q-body { --fade: 1.9em }
+.tgq.tldr-hidden { opacity: 0; pointer-events: none }   /* TLDR: long blocks fade out, layout stays */
 .tgq.expanded .q-chev { transform: rotate(180deg) }
 @media (prefers-reduced-motion: reduce) { .tgq, .tgq * { transition: none !important } }

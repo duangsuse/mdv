@@ -1,15 +1,16 @@
 // MdView — Mithril component rendering markdown via MiniGFM.
 //   m(MdView, {src})
 // Extras on top of GFM:
-//   * <details>…</details>  -> TDesktop-style quote; no `open` attr = expandable (clamped w/ fade + chevron
-//                              only if it actually overflows). `<summary>` becomes the quote title.
+//   * <details>…</details>  -> TDesktop-style quote; expandable (chevron) only if it overflows the 4-line clamp.
+//                              Expanding adds ≤3 lines → open by default; more → folded (TLDR toggle hides it).
+//                              `<summary>` becomes the quote title.
 //   * #hashtag               -> tag pill
 import { MiniGFM } from '../vendor/minigfm.mjs'
 
 // T_ME template, e.g. https://t.me/dsuse/{id}; a sample link (…/23927) is accepted too. `#id:N` tags link there.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
-export const cfg = { tme: '', docOf: () => undefined, openq: null }
-export const setTme = t => { cfg.tme = !t ? '' : t.includes('{id}') ? t : t.replace(/\d+\/?$/, '{id}') }
+export const cfg = { tme: '', docOf: () => undefined, openq: null, rev: 0 } // bump rev when tme/docOf answers change (invalidates the render cache)
+export const setTme = t => { cfg.tme = !t ? '' : t.includes('{id}') ? t : t.replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
 const gfm = new MiniGFM({ unsafe: true }) // corpus is local; <u> etc. must survive
 
@@ -42,11 +43,16 @@ function blocks(md) {
   if (cur != null) out.push(cur)
   return out
 }
-const render = md => tags(fix(blocks(md).map(b => { const h = gfm.parse(b); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join('')))
+const renderNow = md => tags(fix(blocks(md).map(b => { const h = gfm.parse(b); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join('')))
+
+// Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
+const memo = fn => { const c = new Map(); let rev = -1
+  return a => { if (rev !== cfg.rev) { c.clear(); rev = cfg.rev } if (!c.has(a)) c.set(a, fn(a)); return c.get(a) } }
+const render = memo(renderNow)
 
 // split into [{html}] / [{quote:{open,title,body}}]
 const DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
-function segments(src) {
+const segments = memo(function (src) {
   const out = []; let last = 0, x
   DET.lastIndex = 0
   while ((x = DET.exec(src))) {
@@ -56,7 +62,7 @@ function segments(src) {
   }
   if (last < src.length) out.push({ md: src.slice(last) })
   return out.filter(s => s.quote || s.md.trim())
-}
+})
 
 const Html = { view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
 
@@ -69,16 +75,22 @@ const IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
 // flip, via redraw.sync), then a single compositor-friendly WAAPI height animation runs on .q-body only.
 // Overflow is measured once on create and when the width changes (ResizeObserver) — never per redraw.
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-function measure(v) {
-  const s = v.state, body = v.dom.querySelector('.q-body'), cs = getComputedStyle(v.dom)
-  const clamp = 4 * parseFloat(cs.lineHeight) // --lines × line-height
-  const ov = body.scrollHeight > clamp + 2
-  if (ov !== s.overflow) { s.overflow = ov; m.redraw() }
+const folded = new Set() // long blocks shown folded, page-wide: the TLDR toggle shows its size
+export const foldedCount = () => folded.size
+const fold = s => { // s.folded mirrors membership in `folded`
+  const f = !!(s.long && !s.expanded)
+  if (f !== !!s.folded) { s.folded = f; f ? folded.add(s) : folded.delete(s) } }
+function measure(v) { // long = expanding adds more than 3 lines; untouched blocks open unless long
+  const s = v.state, body = v.dom.querySelector('.q-body'), lh = parseFloat(getComputedStyle(v.dom).lineHeight)
+  const over = body.scrollHeight - 4 * lh // px beyond the 4-line clamp (scrollHeight ignores max-height)
+  const next = { overflow: over > 2, long: over > 3 * lh }
+  if (!s.touched) next.expanded = !!v.attrs.open || !next.long
+  if (Object.keys(next).some(k => next[k] !== s[k])) { Object.assign(s, next); fold(s); m.redraw() }
 }
 function toggle(v) {
   const s = v.state, body = v.dom.querySelector('.q-body')
   const from = body.offsetHeight
-  s.expanded = !s.expanded; m.redraw.sync()
+  s.expanded = !s.expanded; s.touched = true; fold(s); m.redraw.sync()
   const to = body.offsetHeight
   s.anim?.cancel()
   if (reduced.matches || from === to) return
@@ -89,19 +101,19 @@ function toggle(v) {
 }
 
 const Quote = {
-  oninit(v) { v.state.expanded = v.attrs.open; v.state.overflow = false },
+  oninit(v) { v.state.expanded = !!v.attrs.open; v.state.overflow = v.state.long = false },
   oncreate(v) {
     measure(v)
     let w = v.dom.clientWidth
     v.state.ro = new ResizeObserver(() => { if (v.dom.clientWidth !== w) { w = v.dom.clientWidth; measure(v) } })
     v.state.ro.observe(v.dom)
   },
-  onremove: v => v.state.ro?.disconnect(),
+  onremove(v) { v.state.ro?.disconnect(); if (v.state.folded) { folded.delete(v.state); m.redraw() } },
   view(v) {
-    const { title, body } = v.attrs, s = v.state
-    const clamped = s.overflow && !s.expanded
+    const { title, body, tldr } = v.attrs, s = v.state
+    const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
     return m('blockquote.tgq', {
-      class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : ''),
+      class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : ''),
       onclick(e) { e.redraw = false; if (e.target.closest('a')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
     }, [
       title && m('.q-title', title),
@@ -119,5 +131,5 @@ export const MdView = {
       cfg.docOf(id) ? cfg.openq?.(id) : cfg.tme && open(cfg.tme.replace('{id}', id), '_blank')
     },
   }, segments(v.attrs.src).map(s =>
-    s.quote ? m(Quote, s.quote) : m(Html, { html: render(s.md) }))),
+    s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr }) : m(Html, { html: render(s.md) }))),
 }

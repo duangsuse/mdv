@@ -1,0 +1,65 @@
+/* App chrome: header (pill bar + drawer) and the two panes. Theme variables only. */
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
+body{display:flex;flex-direction:column;height:100dvh}
+header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:flex-start;padding:.6rem 1rem;background:var(--bg);border-bottom:1px solid var(--line)}
+.side{flex:none;display:flex;gap:.5rem;align-items:center;height:32px}
+
+/* ---- pills ---- */
+.pill,.more{box-sizing:border-box;height:32px;display:inline-flex;align-items:center;font:13px/1 ui-monospace,monospace;padding:0 .9em;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap;transition:border-color .2s,color .2s,background .2s}
+.more{color:var(--accent);border-style:dashed}
+.pill:hover,.more:hover{color:var(--accent);border-color:var(--accent)}
+.pill.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.pill.pv{color:var(--accent);border-color:var(--accent);border-style:dashed;font-style:italic}      /* temporary right pane */
+.pill.pin::before{content:"";width:5px;height:5px;margin-right:.6em;border-radius:50%;background:currentColor}
+.bar{flex:1;min-width:0;height:32px;display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.pill.sep{margin-left:.6rem}
+/* hovering a bar pill: neighbours' outlines fade in steps (60 → 35 → 15 % accent) */
+.bar .pill:hover+.pill,.bar .pill:has(+.pill:hover){border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
+.bar .pill:hover+.pill+.pill,.bar .pill:has(+.pill+.pill:hover){border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
+.bar .pill:hover+.pill+.pill+.pill,.bar .pill:has(+.pill+.pill+.pill:hover){border-color:color-mix(in srgb,var(--accent) 15%,var(--line))}
+
+/* ---- drawer: category columns, pulled down over the panes ---- */
+.drawer{position:absolute;left:0;right:0;top:100%;display:grid;grid-template-rows:0fr;visibility:hidden;--row:36px;
+  background:var(--bg);touch-action:none;user-select:none;-webkit-user-select:none;
+  transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1),visibility 0s .26s}
+.drawer.open{grid-template-rows:1fr;visibility:visible;transition-delay:0s;border-bottom:1px solid var(--line);box-shadow:0 18px 30px -18px #000a}
+.drawer .in{min-height:0;overflow:hidden;max-height:75vh}
+.cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:14px 12px;align-items:start;padding:12px 1rem 2px}
+.col{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.ch{display:flex;justify-content:space-between;align-items:center;height:var(--row);padding:0 .8rem;background:var(--surface2);color:var(--strong);font:600 13px ui-monospace,monospace}
+.hid{border:0;background:none;color:var(--accent);font:12px ui-monospace,monospace;cursor:pointer;padding:.3em .5em;border-radius:99px}
+.hid:hover{background:var(--surface)}
+.it{display:flex;align-items:center;width:100%;height:var(--row);box-sizing:border-box;padding:0 .8rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:14px "Noto Sans CJK SC",system-ui,sans-serif;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:background .15s}
+.it:hover{background:var(--surface2)}
+.it.on{color:var(--accent);font-weight:600} .it.pv{color:var(--accent);font-style:italic}
+.it.pin::after{content:"";margin-left:auto;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.grip{height:16px;cursor:ns-resize;touch-action:none;position:relative}
+.grip::after{content:"";position:absolute;left:40%;right:40%;top:6px;height:3px;border-radius:3px;background:var(--line);transition:background .15s}
+.grip:hover::after,.grip.drag::after{background:var(--accent)}
+.scrim{position:fixed;inset:0;z-index:5;background:#0007;opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.on{opacity:1;pointer-events:auto}
+
+/* ---- search / theme ---- */
+.search{box-sizing:border-box;height:32px;width:8.5rem;transition:width .2s;border-radius:99px;border:1px solid var(--line);background:none;color:var(--fg);font:13px ui-monospace,monospace;padding:0 .9em;outline:none}
+.search:focus{width:16rem;border-color:var(--accent)} .search::placeholder{color:var(--dim)}
+.theme{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:99px;border:1px solid var(--line);color:var(--dim);cursor:pointer}
+.theme:hover{color:var(--accent);border-color:var(--accent)}
+.theme svg{width:1.15rem;height:1.15rem;fill:currentColor}
+.theme select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit;background:var(--bg);color:var(--fg)}
+
+/* ---- panes: both sit in one grid cell, --slot decides the column (0 = left, 1 = right) ---- */
+.panes{position:relative;flex:1;min-height:0;display:grid;overflow:hidden}
+.pane{grid-area:1/1;box-sizing:border-box;width:50%;height:100%;overflow:auto;
+  transform:translateX(calc(var(--slot) * 100%));
+  transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
+.pane.r{border-left:1px solid var(--line)}
+@starting-style{.pane{opacity:0;transform:translateX(calc(var(--slot) * 100% + 36px))}}
+.pane.out{opacity:0;transform:translateX(calc(var(--slot) * 100% - 36px));pointer-events:none}
+.doc{max-width:44rem;margin:0 auto;padding:2rem 1.4rem 6rem}
+.title{margin:0 0 1.2rem;font:600 1.5rem/1.3 'Noto Sans CJK SC',system-ui,sans-serif;color:var(--strong)} .empty{color:var(--dim);padding:2rem}
+.panes.solo::after{content:attr(data-hint);position:absolute;left:50%;right:0;top:50%;text-align:center;color:var(--dim);font:13px ui-monospace,monospace;pointer-events:none}
+@media (max-width:860px){.pane{width:100%}}
+
+/* document switch (View Transition API; browsers without it just skip this) */
+::view-transition-group(root){animation-duration:.14s}
+@media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important}::view-transition-group(root){animation-duration:0s}}
