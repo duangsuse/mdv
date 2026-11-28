@@ -19,7 +19,7 @@ Hover a TG message and press **Ctrl+D**. `tg-copy.sh` (a *temporary* keyd bindin
 1. a copied `t.me/…/ID` link is remembered as the pending message id for 10 s;
 2. the next copied text/html is converted to md (TG header `[date] author…` / `> reply` / `[ N 张图片 ]` dropped,
    blockquotes → `<details>`). It needs a **title**, otherwise it is ignored:
-   - the first line contains `《书名::分类》` (anywhere in the line) → **the whole line is removed**; or
+   - the first line contains `《书名::分类》` (anywhere in the line) → **the whole line is removed** (pure `#tag` lines before it are kept in the body); or
    - the text ends with `##书名::分类` (`##` + non-space) → that token is removed.
    `::分类` is optional (default `all`). Saved to `doc/<分类>/<书名>.md`; same title = overwritten.
 3. The tags go **inline at the start of the body**: `#id:ID #pic:N text…` (`N` = images in the message; on their own

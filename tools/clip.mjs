@@ -14,6 +14,7 @@ const E = { gt: '>', lt: '<', quot: '"', amp: '&', '#39': "'", nbsp: ' ' }
 const T = /《([^《》\n]+?)(?:\s*[:：]{2}\s*([^《》\n]*))?》/
 // header lines, any order: [ N 张图片 ] · [date] banner · "> reply" (after banner) · the 《…》 title line
 const H = /^\s*(?:\[ (\d+) 张图片 \]|(\[\d{4}\/[^\]\n]*\][^\n]*)|(>[^\n]*)|([^\n]*《[^《》\n]+》[^\n]*))[ \t]*(?:\n|$)/
+const TAG = /^\s*#(?!#)\S+(?:[ \t]+#(?!#)\S+)*[ \t]*(?:\n|$)/ // tag-only line before the title: kept in body
 const read = f => fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}
 
 function ingest(html) {
@@ -27,16 +28,16 @@ function ingest(html) {
     .replace(/\0(\d+)\0/g, (_, i) => code[i])
     .replace(/&(gt|lt|quot|amp|#39|nbsp);/g, (_, e) => E[e])
     .replace(/[‎‏⁦-⁩]/g, '').replace(/^[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n')
-  let pic, title, cat, ban
-  for (let h; (h = H.exec(s)) && !(h[3] && !ban) && !(h[4] && title); s = s.slice(h[0].length)) {
-    if (h[1]) pic = h[1]; else if (h[2]) ban = 1; else if (h[4]) [, title, cat] = T.exec(h[4])
+  let pic, title, cat, ban, lead = ''
+  for (let h; (h = H.exec(s) ?? (!title && TAG.exec(s))) && !(h[3] && !ban) && !(h[4] && title); s = s.slice(h[0].length)) {
+    if (h[1]) pic = h[1]; else if (h[2]) ban = 1; else if (h[4]) [, title, cat] = T.exec(h[4]); else lead += h[0]
   }
   const tail = !title && /(?:^|\s)##([^\s#]\S*)\s*$/.exec(s) // …##书名::分类
   if (tail) [title, cat] = tail[1].split(/[:：]{2}/), s = s.slice(0, tail.index)
   title = title?.replace(/[\/\\\0-\x1f]/g, '_').replace(/^\.+/, '').trim()
   if (!title) return console.error('skip: no 《书名::分类》 line and no trailing ##title')
   const pend = read(LAST), id = Date.now() - pend.t < 10000 && pend.id
-  const tags = [id && `#id:${id}`, pic && `#pic:${pic}`].filter(Boolean).join(' '), body = s.trim()
+  const tags = [id && `#id:${id}`, pic && `#pic:${pic}`].filter(Boolean).join(' '), body = (lead + s).trim()
   const block = /^(<details|#{1,6}\s|[-*+>]\s|\d+\.\s|```)/.test(body) // can't share a line with tags
   const file = path.join(DOC, cat?.trim().replace(/[\/\\]/g, '_') || 'all', title + '.md')
   fs.mkdirSync(path.dirname(file), { recursive: true })
