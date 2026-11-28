@@ -8,9 +8,12 @@
 
 与其说CPU是优化了什么，不如说是还GOTO和到处可变i++的债。
 
+<details open>
+
 📈 Intel/AMD/Apple 自己也在做SSA（静态单赋值）树状图、流水线投机（和整体回撤），来优化forif这些垃圾语意，直到今天的torch时代，性能敏感应用上才改掉问题
 
 🧵 async的问题比这好一点，只是 1 callstack : 1 libc pid 的松绑，sleep或recvfrom自己会等事件，但编程语言当时没有【栈转堆】的时序模型。当然了，工程收益比在CPU里优化好太多了，好比从winform时代跨越到全H5接口， Go 是直接把栈放堆里
+</details>
 
 如果你用Lisp的方法来理解循环， `chkstk=(n, r=0)=>{ Loop(n-1, r+1) if n>=0 Or OK(r);  }` ，你会发现这其实是可以memo的，比如 f(2, 0) -> f(1, 1) -> f(0, 2) ，每个步骤都是静态转移打表。写成 `for(i=n; i>0=; i--){r+=1}`  会【更好理解】——或者不呢？ 要知道，这足以压测各种芯片厂，而RISCV只能慢慢的摸
 

@@ -42,6 +42,7 @@ python3 -m http.server 8765      # ES module + fetch 需要 http，不能 file:/
 - **主题**（取自 `~/.local/share/omarchy/themes/*/colors.toml`，见 `src/themes.css`）：深色 `ristretto`（默认）、`tokyo-night`、`gruvbox`、`osaka-jade`；浅色 `rose-pine`、`flexoki-light`。右上角月亮图标选择，选择会被记住（`localStorage`），`?theme=` 仅临时覆盖。
 - **Nav**：每篇文档一个 pill（`?doc=<分类>/<书名>`），按分类标签分组。在 nav 上滚轮 = 上一篇 / 下一篇；拖动底边按“行”调高度（双击恢复 1 行；会记住）。尾部显示 **余下N项**（看不到的 pill 数），点击展开 / 收起（带动画，最高 60vh）。
 - **搜索**：`Ctrl K` 聚焦搜索框，用 `<datalist>` 补齐标题；回车打开完全匹配或第一个部分匹配。
-- `<details>` = 可折叠引用：超过 4 行才折叠（渐隐 + chevron），展开和收起都有动画；带 `open` 则默认展开；`<summary>` 作为标题。
+- `<details>` = 可折叠引用：超过 4 行才折叠（渐隐 + chevron），展开和收起都有动画；展开后仅增加 ≤3 行则默认展开，更长则默认折叠（计入 TLDR 计数）；带 `open` 则默认展开；`<summary>` 作为标题。
+- **TLDR**（收起前的 pill）：`TLDR:N 隐去长段` 隐去页面中 N 个已折叠长块的正文（标题与箭头保留）；默认关闭，记住选择（`localStorage` `mdv.tldr`）；默认展开的块豁免。
 - `#tag`、`#id:123`、`#pic:3` 渲染成 pill；`#id:N` 链接到 `T_ME`。`#q:N`（被引用消息 id）是 pill，点击打开第一个标签为 `#id:N` 的那篇文档（等同 nav pill）；没收录该文档时变暗，点击改为经 `T_ME` 打开 Telegram 消息。`?T_ME=https://t.me/dsuse/23927` 可覆盖配置。
 - `src/md.js`：`m(MdView, {src})`。示例文档：`doc/all/c3…c6.md`。
