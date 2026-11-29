@@ -1,0 +1,75 @@
+// sh: one tiny file API over two backends — the folder the user opened (File System Access, read+write) and plain HTTP
+// (read-only, relative to the page). Paths are relative to the project root: "doc/分类/文.md", "chat/分类/文.md".
+// Any depth works here; only the app's UI (and the chat tools) stick to <mdRoot>/分类/文.
+//   sh.cat(path)        → text | null — the folder wins over the web (the folder is laid over the web)
+//   sh.read(path)       → {text, from: 'folder' | 'web' | null}
+//   sh.set(path, text)  → creates folders and the file when missing; throws when no folder is available
+//   sh.ls(path)         → [name…] — a trailing "/" marks a folder
+//   sh.mkdir / sh.mv(folder, to) / sh.rm(path, recursive) — folder only
+//   sh.state()          → 'none' (no folder remembered) | 'prompt' | 'granted' | 'denied'
+// `kv` (IndexedDB) keeps what must survive reloads: the folder handle, the token, the chosen mdRoot.
+// No IndexedDB (private mode, blocked by policy, a value it cannot clone): `kv` falls back to memory, so the reader still starts — only persistence is lost.
+const db = new Promise(ok => { try { const r = indexedDB.open('mdv-chat', 1)
+  r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null) } catch { ok(null) } })
+const mem = new Map()
+const memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
+export const kv = {
+  get: k => db.then(d => d && !mem.has(k) ? new Promise(ok => { try { const q = d.transaction('kv').objectStore('kv').get(k)
+    q.onsuccess = () => ok(q.result); q.onerror = () => ok() } catch { ok() } }) : mem.get(k)),
+  set: (k, v) => db.then(d => new Promise(ok => { if (!d) return ok(memSet(k, v))
+    try { const t = d.transaction('kv', 'readwrite'); v == null ? t.objectStore('kv').delete(k) : t.objectStore('kv').put(v, k)
+      t.oncomplete = () => ok(mem.delete(k)); t.onerror = t.onabort = () => ok(memSet(k, v)) }
+    catch { ok(memSet(k, v)) } })) }
+
+const split = path => { const p = path.split('/').filter(Boolean)
+  if (p.some(x => x === '..' || x === '.')) throw new Error('bad path: ' + path)
+  return p }
+
+// the folder handle, only while it is readable+writable right now (after a reload Chrome may ask again: see sh.ensure).
+// Kept in memory: read from IndexedDB once, its permission asked until granted, then trusted until an operation is refused.
+let dir, perm = ''                                          // dir: undefined = not read yet · perm: last queryPermission answer
+const remembered = async () => dir === undefined ? (dir = await kv.get('dir') ?? null) : dir
+const permission = async () => { const h = await remembered(); if (!h) return 'none'
+  if (perm !== 'granted') try { perm = await h.queryPermission({ mode: 'readwrite' }) } catch { perm = 'none' }
+  return perm }
+const handle = async () => await permission() === 'granted' ? dir : null
+const walk = async (parts, create) => { let d = await handle(); if (!d) return null; for (const p of parts) d = await d.getDirectoryHandle(p, { create }); return d }
+const safe = async f => { try { return await f() } catch (e) {
+  if (e.name === 'NotAllowedError') perm = ''                // revoked meanwhile: ask again next time
+  if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e } }
+
+const web = {
+  cat: p => fetch(p.split('/').map(encodeURIComponent).join('/')).then(r => r.ok ? r.text() : null, () => null),
+  async ls(p) {                                   // a static site cannot list: answer from <mdRoot>/index.json
+    const [root, cat] = split(p); if (!root) return []
+    const t = await web.cat(root + '/index.json'); let j; try { j = JSON.parse(t) } catch { return [] }
+    if (!cat) return Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k]) => k + '/')
+    return (j[cat] || []).map(x => x + '.md') } }
+
+export const sh = {
+  async read(path, webToo = true) { const p = split(path), name = p.pop()
+    const text = await safe(async () => { const d = await walk(p, false); return d && (await (await d.getFileHandle(name)).getFile()).text() })
+    if (text != null) return { text, from: 'folder' }
+    const w = path.startsWith('chat/') || !webToo ? null : await web.cat(path)           // saved topics only live in the folder
+    return { text: w, from: w == null ? null : 'web' } },
+  cat: path => sh.read(path).then(r => r.text),
+  async set(path, text) { const p = split(path), name = p.pop(), d = await walk(p, true)
+    if (!d) throw new Error('no folder opened (right-click TLDR → open folder)')
+    const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close() },
+  async ls(path, webToo = true) { const p = split(path)
+    const names = await safe(async () => { const d = await walk(p, false); if (!d) return null; const out = []
+      for await (const [name, h] of d.entries()) out.push(name + (h.kind === 'directory' ? '/' : '')); return out.sort() })
+    return names ?? (webToo ? web.ls(path) : []) },
+  async rm(path, recursive = false) { const p = split(path), name = p.pop(); await safe(async () => (await walk(p, false))?.removeEntry(name, { recursive })) },   // a folder that still has files only goes with recursive
+  async mkdir(path) { if (!await walk(split(path), true)) throw new Error('no folder opened (right-click TLDR → open folder)') },
+  async mv(from, to) { const p = split(from), name = p.pop(), src = await walk(p, false), dir = src && await src.getDirectoryHandle(name)   // a folder's whole tree into `to` (merging), then the original goes
+    if (!dir) throw new Error('not found: ' + from)
+    const copy = async (a, b) => { for await (const [n, h] of a.entries()) {
+      if (h.kind === 'directory') await copy(h, await b.getDirectoryHandle(n, { create: true }))
+      else { const w = await (await b.getFileHandle(n, { create: true })).createWritable(); await w.write(await h.getFile()); await w.close() } } }
+    await copy(dir, await walk(split(to), true)); await src.removeEntry(name, { recursive: true }) },
+  get folder() { return handle() },
+  state: () => permission(),                                // none | prompt | granted | denied
+  async pick() { const h = await showDirectoryPicker({ id: 'mdv-chat', mode: 'readwrite' }); await kv.set('dir', h); dir = h; perm = 'granted'; return h.name },
+  async ensure() { if (await permission() === 'prompt') perm = await dir.requestPermission({ mode: 'readwrite' }).catch(() => perm) },   // needs a user gesture
+}

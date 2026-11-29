@@ -1,0 +1,82 @@
+/* Chat pane: sits in the (otherwise empty) right column; theme variables only */
+.chat{position:absolute;z-index:2;top:0;bottom:0;left:var(--split);right:0;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);font-size:14px;line-height:1.55;animation:chatin .3s both}
+@keyframes chatin{from{opacity:0;transform:translateX(24px)}}
+.chat.full{left:0;border:0}
+/* right click without a selection: only the messages flash, softly (the frame and the tool blocks stay put) */
+@keyframes bulbsoft{0%{filter:brightness(.7)}12%{filter:brightness(1.3)}26%{filter:brightness(.8)}42%{filter:brightness(1.18)}64%{filter:brightness(.95)}100%{filter:none}}
+.chat.bulb .msg.u,.chat.bulb .msg.a>.body{animation:bulbsoft .8s linear}
+.chat .head{flex:none;position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 1rem;font:12px ui-monospace,monospace;color:var(--dim);border-bottom:1px solid var(--line)}
+.chat .ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat .mod{color:var(--accent);flex:none}
+/* the log is a .scroll (ui.css: native scroll + elastic overscroll glow) whose one child is a .doc, the same column the articles use */
+.log{flex:1;min-height:0}
+.log>.doc{box-sizing:border-box;min-height:100%;padding:1rem 1rem 1.2rem;display:flex;flex-direction:column;gap:.8rem}
+.log>.doc>*{flex:none}
+.hint,.inj{color:var(--dim);font:12px/1.6 ui-monospace,monospace;text-align:center;margin:auto 0}
+.at{align-self:center;width:100%;font:11px ui-monospace,monospace;color:var(--dim);cursor:pointer;display:flex;align-items:center;gap:.6em}
+.at span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.at::before,.at::after{content:"";flex:1;border-top:1px solid var(--line)} .at:hover{color:var(--accent)}
+.inj{margin:0;text-align:left;border-left:2px solid var(--accent);padding-left:.6rem}
+.msg.u{align-self:flex-end;max-width:85%;max-height:9em;overflow:auto;white-space:pre-wrap;word-break:break-word;background:var(--surface2);padding:.4rem .8rem;border-radius:14px 14px 3px 14px;outline:0;cursor:text;transition:box-shadow .2s}
+.msg.u:focus{box-shadow:0 0 0 1px var(--accent);max-height:none}
+.msg.a{display:grid;grid-template-rows:1fr;transform-origin:top left;transition:grid-template-rows .28s cubic-bezier(.2,.8,.2,1),transform .28s cubic-bezier(.2,.8,.2,1),opacity .28s;border-left:2px solid transparent}
+.msg.a>.body{min-height:0;overflow:hidden}
+.msg.a .md{font-size:14px} .msg.a .md>*:first-child{margin-top:0} .msg.a .md>*:last-child{margin-bottom:0}
+.chat.fold .msg.a{grid-template-rows:0fr;transform:scale(1,.3);opacity:.45;border-left-color:var(--accent);min-height:.5rem}      /* Ctrl held: collapse */
+.msg.copied{animation:copied .5s} @keyframes copied{30%{filter:brightness(1.5);box-shadow:0 0 0 2px var(--accent)}}
+.typing{color:var(--dim);animation:blink 1s infinite} @keyframes blink{50%{opacity:.3}}
+.chat a[href^="#anchor:"]{font:12px ui-monospace,monospace;padding:.05em .55em;border-radius:99px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;white-space:nowrap}
+.chat a[href^="#anchor:"]:hover{background:var(--accent);color:var(--bg)}
+::highlight(anchor){background:color-mix(in srgb,var(--accent) 38%,transparent);color:inherit}
+.foot{flex:none;padding:.5rem 1rem 1rem;display:flex;flex-direction:column;gap:.4rem}
+.note,.stage{font:12px ui-monospace,monospace;color:var(--accent)} .stage{color:var(--dim);border-left:2px solid var(--accent);padding-left:.5rem}
+.draft{box-sizing:border-box;width:100%;resize:vertical;max-height:12em;font:12px/1.5 ui-monospace,monospace;color:var(--fg);background:var(--surface);border:1px solid var(--line);padding:.4rem .6rem;border-radius:8px;outline:0}.draft:focus{border-color:var(--accent)}
+.say{box-sizing:border-box;width:100%;padding:.55rem .9rem;font:14px ui-monospace,monospace;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:99px;outline:0}
+.say:focus{border-color:var(--accent)}
+.panes.chatting::after{display:none}
+.tldr{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+/* setup */
+.modal{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(3px)}
+.setup{width:min(30rem,92vw);box-sizing:border-box;display:flex;flex-direction:column;gap:.8rem;padding:1.2rem;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px #0006}
+.setup h3{margin:0;font-size:15px} .setup label{display:flex;flex-direction:column;gap:.3rem;font:12px ui-monospace,monospace;color:var(--dim)}
+.setup .secret{-webkit-text-security:disc}
+.setup select{padding:.45rem .6rem;font:13px ui-monospace,monospace;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.setup input{padding:.5rem .7rem;font:13px ui-monospace,monospace;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;outline:0} .setup input:focus{border-color:var(--accent)}
+.setup .det{font:12px/1.5 ui-monospace,monospace;color:var(--dim)} .setup .row{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
+.setup button{padding:.4rem .9rem;font:13px ui-monospace,monospace;color:var(--dim);background:none;border:1px solid var(--line);border-radius:99px;cursor:pointer} .setup button:hover{color:var(--accent);border-color:var(--accent)}
+.setup button.go{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+@media (prefers-reduced-motion:reduce){.chat,.msg.a{animation:none;transition:none}}
+
+/* >>N preview: a third kind of log item, centred */
+.msg.t{align-self:center;max-width:80%;text-align:center;cursor:pointer;padding:.5rem 1rem;border:1px dashed var(--accent);border-radius:12px;background:color-mix(in srgb,var(--accent) 8%,transparent);animation:chatin .25s both;transition:opacity .2s}
+.msg.t:hover{opacity:.55;text-decoration:line-through}
+.msg.t .k{font:11px ui-monospace,monospace;color:var(--accent);margin-bottom:.2rem}
+.msg.t .i span{margin-left:.5em;color:var(--dim);font:11px ui-monospace,monospace}
+
+/* tool calls (.msg.c): one folded line; write/edit wait for approval */
+.msg.c{align-self:flex-start;max-width:92%;font:12px/1.5 ui-monospace,monospace;color:var(--dim);border:1px solid var(--line);border-radius:10px;padding:.25rem .7rem;cursor:pointer;transition:border-color .2s}
+.msg.c:hover{border-color:var(--accent)} .msg.c .cl i{font-style:normal;display:inline-block;width:1.3em;color:var(--green)} .msg.c b{color:var(--fg);font-weight:600;margin-right:.3em}
+.msg.c.err .cl i{color:var(--red)} .msg.c .cl em{color:var(--accent)}
+.msg.c pre{margin:.3rem 0 .1rem;max-height:14em;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--fg)}
+.msg.c.ask{border:1px dashed var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--fg)} .msg.c.ask .cl i{color:var(--accent)}
+
+/* session changes (top right): +a −b chip, the file list under it */
+.chat .hr{display:flex;align-items:center;gap:.7rem;flex:none}
+.add{color:var(--green);font-weight:600} .del{color:var(--red);font-weight:600}
+.chg{font:12px ui-monospace,monospace;display:inline-flex;gap:.5em;padding:.1rem .6rem;border-radius:99px;border:1px solid var(--line);background:none;cursor:pointer;transition:border-color .2s}
+.chg:hover,.chg.on{border-color:var(--accent)}
+.chgs{position:absolute;z-index:4;top:2.3rem;right:.6rem;width:min(26rem,calc(100% - 1.2rem));background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #0006;font:12px/1.5 ui-monospace,monospace;animation:chatin .2s both}
+.chgs .list{max-height:50vh;overflow:auto;padding:.3rem}
+.chgs .f{display:flex;align-items:center;gap:.6rem;padding:.25rem .5rem;border-radius:8px} .chgs .f:hover{background:var(--surface)}
+.chgs .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg);cursor:pointer} .chgs .n:hover{color:var(--accent)}
+.chgs .n .new{font-style:normal;margin-left:.6em;padding:0 .45em;border-radius:99px;background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent);font-size:11px}
+.chgs .d{display:inline-flex;gap:.4em;flex:none}
+.chgs button{font:inherit;color:var(--dim);background:none;border:1px solid var(--line);border-radius:99px;padding:0 .6em;cursor:pointer} .chgs button:hover{color:var(--accent);border-color:var(--accent)}
+.chgs .rv{border:0;font-size:14px;padding:0 .3em}
+.chgs .all{display:flex;justify-content:space-between;align-items:center;padding:.4rem .8rem;border-top:1px solid var(--line);color:var(--dim)}
+
+/* a saved session of the open document: read-only, dimmed, the divider carries the "continue" button */
+.arch{display:flex;flex-direction:column;gap:.8rem}
+.arch>:not(.at){opacity:.6} .arch .msg.u{cursor:default}
+.arch .at{cursor:default;color:var(--accent)} .arch .at::before,.arch .at::after{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.arch .at button{flex:none;font:inherit;color:var(--accent);background:none;border:1px solid var(--accent);border-radius:99px;padding:.05em .8em;cursor:pointer}
+.arch .at button:hover,.arch .at button.warn{background:var(--accent);color:var(--bg)}

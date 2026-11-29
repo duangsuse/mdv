@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>mdv</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>" type="image/svg+xml">
 <meta name=viewport content="width=device-width,initial-scale=1">
-<link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css>
+<link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css><link rel=stylesheet href=src/chat.css>
 <body><script src=vendor/mithril.js></script>
 <script type=module>
 // Wiring: load the index, keyboard, mount.
@@ -10,6 +10,7 @@ import { cfg, setTme } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Panes } from './src/panes.js'
 import { Tldr, More, Search, Logos, Theme } from './src/tools.js'
+import { Setup } from './src/chat.js'
 
 cfg.docOf = id => ids[id] && titleOf(ids[id])             // for `#q:N` tags in md.js
 cfg.openq = id => app.follow(ids[id])
@@ -22,7 +23,7 @@ if (/\[:/.test(index.NAV_LOGOS)) document.head.append(Object.assign(document.cre
   { rel: 'stylesheet', href: 'https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css' }))
 app.load(Object.fromEntries(Object.entries(index).filter(([, v]) => Array.isArray(v))))
 scan(app.docs).then(() => cfg.rev++)
-navigator.serviceWorker?.register('sw.js')                // offline: see sw.js
+//navigator.serviceWorker?.register('sw.js')                // offline: see sw.js
 
 addEventListener('hashchange', () => { const k = app.docs.find(k => k === decodeURIComponent(location.hash.slice(1))); k && app.promote(k) })
 addEventListener('keydown', e => {
@@ -34,5 +35,5 @@ m.mount(document.body, { view: () => {
   document.title = [app.left && titleOf(app.left), app.site.title].filter(Boolean).join(' · ') || 'mdv'
   return [ m('header', { ...unpeek }, m(Search), m(Bar), m('.side', m(Logos), m(Tldr), m(More), m(Theme)), m(Drawer)),
     m('.scrim', { class: app.drawer ? 'on' : '', onclick: () => app.drawer = false }),   // click outside closes
-    m(Panes) ] } })
+    m(Panes), m(Setup) ] } })
 </script>

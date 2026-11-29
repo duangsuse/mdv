@@ -2,11 +2,18 @@
 import { app, T, THEMES, LIGHT, cx, titleOf, catOf, text, search } from './store.js'
 import { scrollPreview, locate } from './panes.js'
 import { foldedCount } from './md.js'
+import { longPress, openSetup } from './chat.js'
 
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 const flick = cls => { const h = document.documentElement; h.classList.remove(cls); void h.offsetWidth; h.classList.add(cls); setTimeout(() => h.classList.remove(cls), 1000) }
+// right click / long press (phones) on TLDR: chat setup & fullscreen — see chat.js
+const coarse = matchMedia('(pointer: coarse)'); let hold = 0, held = false
 export const Tldr = { view: () =>
-  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明'.T, onclick: () => { app.tldr = !app.tldr; flick('tflick') } },
+  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明 · 右键/长按:Chat 设置'.T,
+    onclick: () => { if (held) return held = false; app.tldr = !app.tldr; flick('tflick') },
+    oncontextmenu: e => { e.preventDefault(); if (!coarse.matches) openSetup() },
+    onpointerdown: () => { held = false; clearTimeout(hold); hold = setTimeout(() => { held = true; longPress(); m.redraw() }, 450) },
+    onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
 
 export const More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
@@ -21,10 +28,10 @@ const mark = ({ snip, w }) => snip.split(new RegExp('(' + w.replace(/[.*+?^${}()
 export const Search = () => {
   let sel = 0, focused = false, over = false              // over: pointer is on the result list (its scrollbar steals focus)
   const input = () => document.querySelector('.search')
-  const close = () => { focused = over = false; app.unhover() }
+  const close = () => { focused = over = false; app.unhover(); if (app.q.trim() && !/^##\S*$/.test(app.q)) app.lastQ = app.q.trim() }   // the query left behind: chat >>N injects its results
   const go = h => {
     if (h.cat) { app.q = `##${h.cat} `; sel = 0; return input().focus() }   // a completed category: carry on typing the terms
-    close(); app.promote(h.k); app.q = ''; document.activeElement.blur() }
+    close(); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); app.q = ''; document.activeElement.blur() }
   const reveal = () => setTimeout(() => document.querySelector('.res.sel')?.scrollIntoView({ block: 'nearest' }))   // keyboard only
   return { view() {
     const q = app.q, typing = /^##(\S*)$/.exec(q)                // "##" + a partial name: complete the category
@@ -44,7 +51,9 @@ export const Search = () => {
       focused && q.trim() && m('.results', { onmouseenter: () => over = true, onmouseleave: () => { over = false; if (!input().matches(':focus')) close() } },
         hits.length ? hits.map((h, i) => h.cat
           ? m('button.res', { key: '##' + h.cat, class: cx(i === sel && 'sel'), onmouseenter: () => sel = i, onclick: () => go(h) }, m('.rt', '##' + h.cat, m('span.rc', app.idx[h.cat].length)))
-          : m('button.res', { key: h.k, class: cx(i === sel && 'sel'), onmouseenter: () => { sel = i; app.hover(h.k, () => h.w && locate(h.k, h.w)) }, onmouseleave: () => app.unhover(), onclick: () => go(h) }, [
+          : m('button.res', { key: h.k, class: cx(i === sel && 'sel', app.pins.includes(h.k) && 'pin'), title: 'Ctrl+悬停:固定 / 选为上文'.T,
+              onmouseenter: e => { sel = i; if (!app.pinHover(e, h.k)) app.hover(h.k, () => h.w && locate(h.k, h.w)) }, onmouseleave: () => app.unhover(),   // Ctrl held: sweep to pick several
+              onclick: () => go(h) }, [
             m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))), h.snip && m('.rs', mark(h))])) : m('.none', '无结果'.T)) ]) } } }
 
 // NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one

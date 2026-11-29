@@ -2,6 +2,7 @@
 // Persisted fields are accessors (assign to save), so nothing has to remember to call save().
 // ?lang= (default: the browser's language) picks <lang>.tsv, then its short form (en-US → en); Chinese is the source language.
 // i18n: `"中文".T` / T`余下${n}项` look the text up there ("key⇥value" per line; {} marks a ${} slot); a missing file or key shows the literal.
+import { sh, kv } from './sh.js'
 const params = new URLSearchParams(location.search)
 const want = params.get('lang') || navigator.language, names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
 const langs = want.split('-')[0] === 'zh' ? [] : names
@@ -13,10 +14,31 @@ export const T = (parts, ...vals) => { const key = parts.join('{}'); let i = 0; 
 
 // The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
 // A "{}" in it stands for the language: doc-{} (the language name) tries doc-en-US/, doc-en/, then falls back to doc/ (the "{}" dropped).
-const wanted = (params.get('mdroot') || 'doc/').replace(/\/?$/, '/')
+const kept = await kv.get('mdroot')                         // chosen in the setup dialog: a doc* folder inside the opened folder
+const wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
 const tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 export let root = tried.at(-1), index = {}                  // index: the parsed <root>index.json
-for (const r of tried) { const j = await grab(r + 'index.json', 'json'); if (j) { root = r; index = j; break } }
+for (const r of tried) { let j; try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {} if (j) { root = r; index = j; break } }
+export const ns = root === 'doc/' ? '' : root               // storage prefix for what names docs by "分类/文" (pins, scroll, the chat session, the change ledger)
+
+// The opened folder is laid over wherever the documents come from (the web, or a folder): what the chat writes lands there, the source itself is never touched
+// and index.json is never edited. Documents that exist only in that folder (new categories included) simply join the drawer by being there.
+export const WORK = /^(?:[a-z][\w-]*\.[^./\s]+|tmp)$/i       // the only new folders the chat may make: prefix.分类 (en.PNP, zh.PNP, short.PNP: a copy of 分类 being worked on) or tmp
+let mounted = false
+// pending: a folder is remembered but not readable yet (after a reload Chrome asks again). Its documents are missing from the index for now,
+// so references to them (pins, history, the #hash) must be kept, not pruned as stale — see app.load and rescan.
+export let pending = false
+const overlay = async () => { if (mounted) return null
+  const s = await sh.state(); pending = s === 'prompt' || s === 'denied'; if (s !== 'granted') return null
+  mounted = true                                            // listing needs the folder's permission
+  const out = {}, dirs = (await sh.ls(root, false)).filter(x => x.endsWith('/') && x[0] !== '.')
+  const lists = await Promise.all(dirs.map(c => sh.ls(root + c, false)))
+  dirs.forEach((c, i) => { const fs = lists[i].filter(x => x.endsWith('.md')).map(x => x.slice(0, -3)); if (fs.length || WORK.test(c.slice(0, -1))) out[c.slice(0, -1)] = fs })
+  return out }
+const merge = (idx, extra) => { const out = { ...idx }
+  for (const [c, fs] of Object.entries(extra)) out[c] = [...(out[c] || []), ...fs.filter(f => !(out[c] || []).includes(f))]
+  return out }
+index = merge(index, await overlay() ?? {})
 
 export const LIGHT = ['rose-pine', 'rustbook', 'github']
 export const THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
@@ -36,12 +58,14 @@ export const app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
   left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)
   drawer: false, sticky: false,             // sticky: opened by click (a hover-opened drawer closes when the pointer leaves)
-  barCount: 0, q: '',                        // q: the search box text (a #tag in a document fills it)
+  barCount: 0, q: '', lastQ: '',             // q: the search box text (a #tag in a document fills it) · lastQ: the last query the box was left with (chat >>N)
+  onPin: null,                              // (k, pinned) => …: the chat stages pinned docs as context
   site: {},                                 // {title, logos} from index.json (TI, NAV_LOGOS)
   vt: false,                                // vt: a view transition is animating (leaving panes needn't wait)
 
   get docs() { return Object.entries(this.idx).flatMap(([c, ts]) => ts.map(t => c + '/' + t)) },
-  get barDocs() { return [...this.pins, ...this.history.filter(k => !this.pins.includes(k))] },  // pins, then recents
+  get barDocs() { const d = new Set(this.docs)                // pins, then recents (only those present: some may wait for the folder, see `pending`)
+    return [...this.pins, ...this.history.filter(k => !this.pins.includes(k))].filter(k => d.has(k)) },
   get mostRows() { return Math.max(1, ...Object.values(this.idx).map(ts => ts.length)) },   // rows that show every item of every column
   get hiddenCount() { return this.docs.length - this.barCount },
 
@@ -52,13 +76,19 @@ export const app = {
   hover(k, after) { clearTimeout(this.hovering); this.hovering = setTimeout(() => { this.preview(k); after?.() }, 100) },   // pills, drawer items, search hits
   unhover() { clearTimeout(this.hovering) },
   closePreview() { if (this.right) this.show(this.left) },
-  togglePin(k) { this.pins = this.pins.includes(k) ? this.pins.filter(p => p !== k) : [...this.pins, k] },
+  togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k); this.onPin?.(k, on) },
+  pinHover(e, k) { // Ctrl/⌘ + hover (mouse) toggles the pin instead of previewing; true = handled
+    if (!(e.ctrlKey || e.metaKey) || (e.pointerType && e.pointerType !== 'mouse')) return false
+    this.unhover(); const at = this.pinAt; this.pinAt = [e.clientX, e.clientY]
+    if (!at || Math.abs(e.clientX - at[0]) > 2 || Math.abs(e.clientY - at[1]) > 2) this.togglePin(k)   // same spot: the bar reordered under a still pointer, not a new hover
+    return true },
 
-  load(idx) { // index.json arrived: forget stale keys
-    this.idx = idx; const ok = k => this.docs.includes(k)
-    if (!ok(this.left)) this.left = this.docs[0] || ''
-    this.pins = this.pins.filter(ok); this.history = this.history.filter(ok).slice(0, 5); this.visit(this.left)
-    this.syncUrl(true) },
+  load(idx) { // the whole index replaced (start-up, rescan, docs removed): forget stale keys — unless the folder is still pending (its documents only look stale)
+    this.idx = idx; const ok = k => this.docs.includes(k), lost = !ok(this.left)
+    if (lost) this.left = this.docs[0] || ''
+    if (!pending) { this.pins = this.pins.filter(ok); this.history = this.history.filter(ok).slice(0, 5) }
+    if (!(lost && pending)) this.visit(this.left)        // a stand-in doc does not enter history
+    if (!pending || ok(hashDoc())) this.syncUrl(true) }, // pending: the #hash keeps the wanted doc until rescan can open it
 
   show(left, right = null, transition = true) { // the only place that changes what is open
     const slide = left === this.right && left !== this.left       // promoted pane slides (CSS) instead of cross-fading
@@ -75,23 +105,42 @@ export const app = {
     if (!replace && hashDoc() === this.left) return
     history[replace ? 'replaceState' : 'pushState'](0, '', location.pathname + location.search + (this.left ? '#' + encodeURIComponent(this.left) : '')) },
 }
-Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5, scroll: {} }))
-Object.defineProperties(app, stored({ pins: [], history: [] }, root === 'doc/' ? '' : root))   // pins/history belong to one doc root
+Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5 }))
+Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {} }, ns))   // these name docs by "分类/文": they belong to one doc root
 if (!THEMES.includes(app.theme)) app.theme = THEMES[0]
 app.tldr = app.tldr === true                             // older versions stored "1"/"0"
 
 // Markdown sources: fetched once, cached; `#id:N` index so `#q:N` tags can open that doc.
-export const url = k => root + k.split('/').map(encodeURIComponent).join('/') + '.md'
-const cache = new Map(), pull = k => fetch(url(k)).then(r => r.text(), () => '')
+export const pathOf = k => root + k + '.md'
+const cache = new Map(), pull = k => sh.cat(pathOf(k)).then(t => t ?? '', () => '')
+export const ids = {}
+const idOf = (k, t) => { for (const [n, v] of Object.entries(ids)) if (v === k) delete ids[n]       // each doc's leading "#id:N" → ids[N] = key
+  const id = /^#id:(\d+)/.exec(t ?? '')?.[1]; if (id) ids[id] = k }
+export const put = (k, t) => { cache.set(k, t); idOf(k, t); m.redraw() }          // a document's text changed (written by the chat's tools, or reverted)
+
+// The document set changes only here (and in app.load for a whole new index): the drawer, the text cache and `ids` stay in step.
+export const addCat = c => { if (!(c in app.idx)) { app.idx = { ...app.idx, [c]: [] }; m.redraw() } }
+export const addDoc = (k, t) => { const c = catOf(k), list = app.idx[c] || []; put(k, t)
+  if (!list.includes(titleOf(k))) app.idx = { ...app.idx, [c]: [...list, titleOf(k)] } }
+const forgetText = k => { cache.delete(k); lower.delete(k); idOf(k, null) }
+export const removeDoc = k => { const c = catOf(k), list = (app.idx[c] || []).filter(t => t !== titleOf(k)), idx = { ...app.idx, [c]: list }
+  if (!list.length && !WORK.test(c)) delete idx[c]               // a category left empty goes (a work folder made by mkdir stays, empty)
+  forgetText(k); app.load(idx) }
+export const dropCats = cs => { const idx = { ...app.idx }
+  for (const c of cs) { for (const t of idx[c] || []) forgetText(c + '/' + t); delete idx[c] }
+  app.load(idx) }
+export const rescan = async () => { const extra = await overlay(); if (!extra) return       // the folder became readable later (permission granted after a reload)
+  const want = hashDoc()                                    // read before load() rewrites the #hash
+  app.load(merge(app.idx, extra))
+  if (want && want !== app.left && app.docs.includes(want)) app.show(want)   // the doc the URL asked for was in the folder: open it now
+  for (const k of Object.entries(extra).flatMap(([c, fs]) => fs.map(f => c + '/' + f))) pull(k).then(t => put(k, t)) }
 export const text = k => {                    // string once loaded, null while loading
   if (!cache.has(k)) { cache.set(k, null); pull(k).then(t => { cache.set(k, t); m.redraw() }) }
   return cache.get(k) }
-export const ids = {}
-export async function scan(keys) {            // 6 workers; each doc's leading "#id:N" → ids[N] = key
+export async function scan(keys) {            // 6 workers: load every source, filling `ids`
   let i = 0
   await Promise.all(Array.from({ length: 6 }, async () => { for (let k; (k = keys[i++]);) {
-    const t = cache.get(k) ?? await pull(k); cache.set(k, t)
-    const id = /^#id:(\d+)/.exec(t)?.[1]; if (id) ids[id] = k } }))
+    const t = cache.get(k) ?? await pull(k); cache.set(k, t); idOf(k, t) } }))
   m.redraw() }
 
 // Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.

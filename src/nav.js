@@ -28,14 +28,14 @@ const scrollable = v => v.dom.classList.toggle('scroll', v.dom.scrollHeight > v.
 const ROW = 36                                           // drawer row height, px (also --row in ui.css)
 
 // pills and drawer items alike: hover (mouse, 0.1 s) → preview in the right pane, wheel → scrolls that preview,
-// click → replace the left pane, Ctrl/⌘-click → toggle pin
+// click → replace the left pane, Ctrl/⌘ + hover → toggle pin (no preview then)
 const gestures = (k, { then } = {}) => ({
-  onpointerenter: e => { if (e.pointerType === 'mouse') app.hover(k) },
+  onpointerenter: e => { if (e.pointerType === 'mouse' && !app.pinHover(e, k)) app.hover(k) },
   onpointerleave: () => app.unhover(),
   onwheel: e => { const box = e.currentTarget.closest('.in')       // a drawer that overflows scrolls itself
     if (box && box.scrollHeight > box.clientHeight) { e.redraw = false; return }
     scrollPreview(e) },
-  onclick: e => { app.unhover(); if (e.ctrlKey || e.metaKey) app.togglePin(k); else { app.promote(k); then?.() } } })
+  onclick: () => { app.unhover(); app.promote(k); then?.() } })
 const status = k => cx(k === app.left && 'on', k === app.right && 'pv', app.pins.includes(k) && 'pin')
 
 // Hovering the empty part of the bar for 0.1 s pulls the drawer down (mouse only); it closes when the pointer leaves

@@ -8,6 +8,7 @@ Ctrl K #本站	Ctrl K #site
 本栏未显示的项数 · 点击全部显示	Hidden in this column · click to show all
 拖动: 每栏行数 · 双击: 4 行	Drag: rows per column · double-click: 4 rows
 {} 里没有文档	No documents in {}
-悬停标签 → 在此预览 · 单击 → 替换左栏	Hover a tag → preview here · click → replace left pane
+悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)	Hover a tag → preview here · click → replace left pane · Ctrl+hover → pin (chat context)
 在 Telegram 打开	Open on Telegram
 未收录	Not collected
+Ctrl+悬停:固定 / 选为上文	Ctrl+hover: pin / use as chat context

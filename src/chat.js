@@ -1,0 +1,371 @@
+// Chat pane: lives in the right column while no preview is open (or fullscreen on phones). Everything outside goes through `api`.
+// One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
+// It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \\n---\\n). `>>` commands: see `submit`.
+import { app, titleOf, catOf, text, narrow, root, addDoc, addCat, dropCats, search, rescan, index, WORK } from './store.js'
+import { sh } from './sh.js'
+import { MdView } from './md.js'
+import { bounce } from './scroll.js'
+import { changes, record, revert, revertAll, accept, forget, totals } from './changes.js'
+import { api, MODELS, EFFORTS, TOOLS } from './chat-api.js'
+
+const params = new URLSearchParams(location.search), coarse = matchMedia('(pointer: coarse)')
+export const chat = {
+  ready: false, provider: '', folder: '', mdRoot: '', setup: false, full: false,       // full: phones, the chat covers the document
+  model: params.get('chat') || MODELS[0].id,                                // ?chat=google/gemini-4-neon
+  fold: false,                                                              // Ctrl held: assistant messages collapse
+  input: '', draft: '', staged: null, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · staged: {keys} · effort: one-shot · prefix: >>md
+  effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
+  saved: JSON.parse(localStorage['mdv.prompts'] || '[]'), note: '', showing: '' }   // showing: the doc the visible chat belongs to
+const say = (t, ms = 4500) => { chat.note = t; clearTimeout(say.t); say.t = setTimeout(() => { chat.note = ''; m.redraw() }, ms); m.redraw() }
+api.init().then(s => { Object.assign(chat, s); m.redraw() })
+
+// ---- the session: one for everything, loaded from the autosave ----
+let uid = 0
+const session = { msgs: [], injected: [], busy: null, queued: false, ask: null, good: '', autoed: new Set() }   // good: the file it was saved to by >>good · autoed: documents >>md already sent
+{ const r = api.restore(); if (r) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }) }
+const keep = () => api.keep(session.msgs.length ? session : null)
+const here = () => chat.showing || app.left                                         // the document beside the chat
+
+const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')        // hashline: every line numbered, so replies can cite [[L12-L18]]
+const SYS = `You talk with the reader about the documents they read. The open document is shown with line numbers ("12| text"). When you refer to it, cite lines as [[L12-L18]] (or [[L12-L12]]). Reply in the reader's language.
+Tools: read, grep, ls, viewer, write, edit, mkdir, finish-dirs. Documents are 分类/文.md. Never write into the reader's own categories unless asked. For new documents (a translation, a distillation…) make a work folder first: mkdir /en.分类 (or zh.分类, short.分类, or tmp for scratch), write 分类-named documents there, and when the reader is happy call finish-dirs: each prefix.分类 moves out into a docs root of its own, tmp is deleted. Every change is listed for the reader, who can undo it.`
+const ANCHOR = '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.'
+const context = (doc, t) => [{ role: 'system', content: SYS }, { role: 'system', content: `# DOC ${doc}\n` + hash(text(doc) || '') },
+  ...t.injected.map(k => ({ role: 'system', content: `# CONTEXT ${k}\n` + hash(text(k) || '') }))]
+
+const stick = () => requestAnimationFrame(() => { const l = document.querySelector('.chat .log'); l && (l.scrollTop = l.scrollHeight) })
+// ---- tool calls, pi style. A call and its result live inside the assistant text as one-line-JSON fences, so a saved session stays plain markdown:
+//   ~~~tool\n{"id","name","args"}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
+const FENCE = /~~~(tool|result)\n(.*)\n~~~/g
+const parts = src => { const out = []; let last = 0
+  for (const x of src.matchAll(FENCE)) { if (x.index > last) out.push({ text: src.slice(last, x.index) })
+    let json; try { json = JSON.parse(x[2]) } catch { json = {} } out.push({ kind: x[1], json }); last = x.index + x[0].length }
+  if (last < src.length) out.push({ text: src.slice(last) }); return out }
+const wire = (msgs, cur) => msgs.flatMap(x => {                                // session messages → [{role: user|assistant(toolCalls)|toolResult}]
+  const note = x.doc && x.doc !== cur ? `\n\n(this was about 「${x.doc}」, not the open document)` : ''   // lines cited earlier belong to the document it was about
+  if (x.role !== 'assistant') return [{ role: x.role, content: x.text + note }]
+  const out = []; let a = { role: 'assistant', content: '', toolCalls: [] }, res = []
+  const flush = () => { const ids = new Set(res.map(r => r.toolCallId)); a.toolCalls = a.toolCalls.filter(c => ids.has(c.id)); a.content = a.content.trim() + (a.content.trim() ? note : '')
+    if (a.content || a.toolCalls.length) out.push(a, ...res); a = { role: 'assistant', content: '', toolCalls: [] }; res = [] }
+  for (const s of parts(x.text)) {
+    if (s.text != null) { if (a.toolCalls.length && s.text.trim()) flush(); a.content += s.text }
+    else if (s.kind === 'tool') a.toolCalls.push(s.json)
+    else res.push({ role: 'toolResult', toolCallId: s.json.id, toolName: s.json.name, content: [{ type: 'text', text: s.json.text ?? '' }], isError: !!s.json.isError }) }
+  flush(); return out })
+
+const pathOf = c => { const p = String(c.args?.path ?? '').trim().replace(/^\/+/, '').split('/').filter(Boolean)
+  if (p.some(x => x === '..' || x === '.')) throw new Error('bad path')
+  if (c.name === 'grep' || c.name === 'finish-dirs') return p
+  if (c.name === 'mkdir') { if (p.length !== 1 || !WORK.test(p[0])) throw new Error('mkdir /name: one level, and name must be prefix.分类 (en.PNP, zh.PNP, short.PNP) or tmp'); return p }
+  if (c.name === 'ls') { if (p.length > 1) throw new Error('ls: only "" (categories) or "分类/" (documents)'); return p }
+  if (p.length !== 2) throw new Error('path must be 分类/文.md (the app has no deeper documents)')
+  if (!/\.md$/.test(p[1])) p[1] += '.md'; return p }
+const made = new Set()                                                          // files this session created or already got approval for: write/edit on them need none
+const ask = (c, signal) => new Promise(ok => {                                  // write / edit wait for the reader: click the block = approve, right click = refuse
+  session.ask = { c, ok: v => { session.ask = null; ok(v); m.redraw() } }; signal.addEventListener('abort', () => session.ask?.ok(false)); m.redraw(); stick() })
+const register = (p, content) => addDoc(p[0] + '/' + p[1].replace(/\.md$/, ''), content)   // a new document joins the drawer (index.json is not touched)
+// finish-dirs: en.PNP → <root minus />-en/PNP/ (a docs root of its own, so it is a doc* folder the setup dialog offers); tmp is deleted
+const aim = d => { if (d === 'tmp') return { del: true }; const [prefix, ...rest] = d.split('.'); return { root: root.replace(/\/$/, '') + '-' + prefix + '/', cat: rest.join('.') } }
+const dirsOf = c => [].concat(c.args?.dirs ?? []).map(d => String(d).replace(/^\/+|\/+$/g, '')).filter(Boolean)
+const finishDirs = async (c, signal) => { const dirs = dirsOf(c); if (!dirs.length) throw new Error('finish-dirs: dirs is empty')
+  for (const d of dirs) { if (!WORK.test(d)) throw new Error(`${d}: only prefix.分类 and tmp can be finished`); if (!(d in app.idx)) throw new Error('no such folder: ' + d) }
+  const plan = []
+  for (const d of dirs) { const to = aim(d), files = (await sh.ls(root + d + '/', false)).filter(x => x.endsWith('.md')).map(x => x.slice(0, -3))
+    if (!to.del) for (const f of files) if ((await sh.read(to.root + to.cat + '/' + f + '.md', false)).text != null) throw new Error(`${to.root}${to.cat}/${f}.md already exists`)   // nothing moves if anything would be overwritten
+    plan.push({ d, to, files }) }
+  if (!await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
+  const said = []
+  for (const { d, to, files } of plan) {
+    if (to.del) { await sh.rm(root + d, true); said.push(`deleted ${d}/ (${files.length} docs)`); continue }
+    await sh.mv(root + d, to.root + to.cat)
+    const j = JSON.parse((await sh.read(to.root + 'index.json', false)).text ?? 'null') ?? Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v)))   // a new root carries the site settings along
+    const order = app.idx[d] || []; j[to.cat] = [...new Set([...(j[to.cat] || []), ...order.filter(t => files.includes(t)), ...files])]
+    await sh.set(to.root + 'index.json', JSON.stringify(j, null, 1)); said.push(`${d}/ → ${to.root}${to.cat}/ (${files.length} docs)`) }
+  dropCats(dirs); forget(dirs); for (const f of [...made]) if (dirs.some(d => f.startsWith(root + d + '/'))) made.delete(f)
+  return { text: said.join('\n') + '\nnew docs roots can be chosen in the setup dialog (right-click TLDR)' } }
+const exec = async (c, signal) => {
+  try {
+    const p = pathOf(c), file = root + p.join('/'), key = p.join('/').replace(/\.md$/, ''), a = c.args || {}
+    if (c.name === 'mkdir') { if (p[0] in app.idx) return { text: 'exists: ' + p[0] }
+      await sh.mkdir(root + p[0]); addCat(p[0]); return { text: 'created ' + p[0] + '/' } }
+    if (c.name === 'finish-dirs') return finishDirs(c, signal)
+    if (c.name === 'ls') return { text: (p[0] ? (app.idx[p[0]] || []).map(t => t + '.md') : Object.keys(app.idx).map(k => k + '/')).join('\n') || '(empty)' }   // the drawer's own index: what the reader sees
+    if (c.name === 'read') { const x = await sh.cat(file); return x == null ? { isError: true, text: 'not found: ' + p.join('/') } : { text: x.slice(0, 30000) } }
+    if (c.name === 'grep') { const hits = search(String(a.pattern ?? '').trim()).slice(0, 40)          // the app's full-text search: words, "#" titles only, "##分类 词" inside a category
+      return { text: hits.map(h => h.k + '.md' + (h.snip ? ': ' + h.snip : '')).join('\n') || 'no matches' } }
+    if (c.name === 'viewer') { if (!app.docs.includes(key)) return { isError: true, text: 'no such document: ' + key }
+      app.promote(key); return { text: 'opened ' + key } }
+    if (c.name === 'write') { if (!(p[0] in app.idx)) return { isError: true, text: `no such category: ${p[0]} — mkdir /name first (prefix.分类 such as en.PNP, or tmp)` }
+      const content = String(a.content ?? ''), before = await sh.read(file)    // a new file (or one made this session) is written freely; overwriting an older one asks
+      if (before.text != null && !made.has(file) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
+      await sh.set(file, content); record(file, key, before, content); made.add(file); register(p, content); return { text: `wrote ${content.length} chars to ${p.join('/')}` } }
+    if (c.name === 'edit') { const before = await sh.read(file); if (before.text == null) return { isError: true, text: 'not found: ' + p.join('/') }
+      const n = a.oldText ? before.text.split(a.oldText).length - 1 : 0; if (n !== 1) return { isError: true, text: `oldText must match exactly once, it matches ${n} times` }
+      if (!made.has(file) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
+      const next = before.text.replace(a.oldText, () => a.newText ?? ''); await sh.set(file, next); record(file, key, before, next); made.add(file); register(p, next); return { text: 'edited ' + p.join('/') } }
+    return { isError: true, text: 'unknown tool: ' + c.name }
+  } catch (e) { return { isError: true, text: e.message } } }
+
+const run = async ({ anchor = false, effort = null, at } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
+  const t = session, ctl = new AbortController(), i = at ?? t.msgs.length - 1, doc = t.msgs[i].doc || here(); let reply = t.msgs[i + 1]
+  if (at != null && reply?.role === 'assistant') Object.assign(reply, { text: '', doc }); else t.msgs.splice(i + 1, 0, reply = { role: 'assistant', text: '', id: ++uid, doc })
+  t.busy?.abort(); t.busy = ctl
+  try { for (let round = 0; round < 8; round++) {                              // model → tool calls → results → model … until it answers in text
+      const messages = [...context(doc, t), ...(anchor ? [{ role: 'system', content: ANCHOR }] : []), ...wire(t.msgs.slice(0, i + 2), doc)], calls = []
+      for await (const d of api.complete({ model: chat.model, messages, tools: TOOLS, effort, signal: ctl.signal })) {
+        if (typeof d == 'string') { reply.text += d; m.redraw(); at ?? stick() } else calls.push(d) }
+      if (!calls.length) break
+      for (const c of calls) { reply.text += (reply.text && !reply.text.endsWith('\n\n') ? '\n\n' : '') + `~~~tool\n${JSON.stringify(c)}\n~~~\n\n`; m.redraw(); stick()
+        const r = await exec(c, ctl.signal); reply.text += `~~~result\n${JSON.stringify({ id: c.id, name: c.name, ...r })}\n~~~\n\n`; m.redraw() } } }
+  catch (e) { if (e.name !== 'AbortError') reply.text += `\n\n⚠ ${e.message}` }
+  if (t.busy !== ctl) return                                                   // superseded
+  t.busy = null; keep(); m.redraw(); pump() }
+const send = (content, { anchor = false, extra = [], effort = null } = {}) => {
+  const t = session; t.injected.push(...extra.filter(k => !t.injected.includes(k)))
+  t.msgs.push({ role: 'user', text: content, id: ++uid, doc: here() }); keep(); stick(); return run({ anchor, effort }) }
+const sendNext = content => {                                                   // consumes the one-shot effort and the staged injection
+  const effort = chat.effort ?? chat.effortDefault, extra = chat.staged?.keys ?? []
+  chat.effort = null; chat.staged = null; return send(content, { extra, effort }) }
+const pump = () => { if (session.busy || !session.queued) return                // the textarea is the send queue: items split by "\n---\n", sent one after another
+  const [first, ...rest] = chat.draft.split('\n---\n').map(x => x.trim()).filter(Boolean)
+  chat.draft = rest.join('\n---\n'); session.queued = rest.length > 0; if (first) sendNext(first); m.redraw() }
+const edit = (i, v) => { Object.assign(session.msgs[i], { text: v, id: ++uid }); run({ at: i }) }      // rewriting a question regenerates only the next reply
+
+// ">>md": whenever a document the prefix has not been sent for is open, send "{prefix}\n\n{full text}" (until the page is reloaded)
+const auto = doc => {
+  if (chat.prefix == null || !chat.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
+  session.autoed.add(doc); send(chat.prefix + '\n\n' + text(doc)) }
+
+// ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
+// with no query, the documents opened from search, then history. Never the open one, never one already injected.
+const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && k !== here() && !session.injected.includes(k))
+const pick = n => { const q = app.q.trim() || app.lastQ
+  return fresh(q ? search(q).map(h => h.k) : [...app.searched, ...app.history]).slice(0, n) }
+// Ctrl+hover (pills, drawer, search results) pins a document, and a pinned document is context: pinning adds it to the staged
+// injection (made if there is none), unpinning takes it out. Sending consumes the staging; pins already injected stay out of it.
+app.onPin = (k, on) => { if (!chat.ready || (!on && !chat.staged?.keys.includes(k))) return
+  const keys = on ? fresh([...(chat.staged?.keys ?? []), ...app.pins]) : (chat.staged?.keys ?? []).filter(x => x !== k)
+  chat.staged = keys.length ? { keys } : null
+  say(keys.length ? `上文 · ${keys.length} 篇,下次发送时带上(点预览可撤回)` : on ? '它已在上下文里(打开的文档或已注入)' : '已撤回注入'); stick() }
+const clearTopic = () => { session.busy?.abort(); const n = accept(); made.clear(); chat.confirm = ''                      // a new session: the changes so far are accepted
+  Object.assign(session, { msgs: [], injected: [], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]) })
+  chat.draft = ''; chat.staged = null; keep(); say(n ? `话题已清空 · ${n} 个文件的变更已保留` : '话题已清空'); m.redraw() }
+// ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
+const good = async name => { const t = session; if (!t.msgs.length) return say('还没有内容可存')
+  try { name = name?.replace(/^\/+|\.md$/g, ''); const base = t.msgs[0].doc || here(); let path = name || t.good || base
+    if (!name && !t.good) for (let n = 2; await api.exists(path); n++) path = base + '-' + n
+    await api.save(path, t); t.good = path; archives.clear(); keep(); say('已存为 chat/' + path + '.md') }
+  catch (e) { say('保存失败: ' + e.message) } m.redraw() }
+
+// A document that already has a saved session (>>good) shows it read-only above the live one; "(继续对话?)" on its divider replaces the live session with it
+const archives = new Map()                                                      // doc → {path, msgs, injected} | null
+const archiveOf = doc => { if (!archives.has(doc)) { archives.set(doc, null)
+  api.find(doc).then(r => { archives.set(doc, r && { ...r, msgs: r.msgs.map(x => ({ ...x, id: ++uid })) }); m.redraw() }).catch(() => {}) }
+  return archives.get(doc) }
+const resume = a => { session.busy?.abort(); accept(); made.clear()
+  Object.assign(session, { msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.path, queued: false, ask: null, busy: null, autoed: new Set([here()]) })
+  chat.staged = null; chat.confirm = ''; keep(); say('继续对话 · chat/' + a.path + '.md'); stick(); m.redraw() }
+
+const COMPLETE = () => [...MODELS.map(x => '>>sw ' + x.short), ...chat.saved.map(s => '>>rm ' + s), ...chat.saved.map(s => '>>' + s), '>>good', '>>0', '>>1', '>>2', '>>3']   // a datalist pick of these submits at once
+const keepPrompts = () => localStorage['mdv.prompts'] = JSON.stringify(chat.saved)
+const submit = async () => {
+  await api.ensure(); rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
+  const value = chat.input.trim(), t = session, d = chat.draft
+  chat.input = ''
+  let rest = value, x
+  const cmd = value.startsWith('>>') && value.slice(2).trim()
+  if (value.startsWith('>>') && !cmd) return
+  if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
+    if ((x = /^sw(?:\s+(.*))?$/.exec(cmd))) { const k = x[1]?.trim(), mod = MODELS.find(y => y.short === k || y.id === k)
+      return mod ? (chat.model = mod.id, say('模型: ' + mod.id)) : say('当前: ' + chat.model + ' · 可选: ' + MODELS.map(y => y.short).join(' ')) }
+    if ((x = /^rm\s+(.*)$/s.exec(cmd))) { const had = chat.saved.length; chat.saved = chat.saved.filter(s => s !== x[1].trim()); keepPrompts(); return say(had > chat.saved.length ? '已删除' : '没有这条') }
+    if ((x = /^good(?:\s+(.*))?$/s.exec(cmd))) return good(x[1]?.trim())
+    if ((x = /^md(?:\s+(.*))?$/s.exec(cmd))) { chat.prefix = x[1]?.trim() ?? null
+      if (chat.prefix != null && t.msgs.length) t.autoed.add(here())                // a conversation is going on: it starts with the next document
+      return say(chat.prefix == null ? '>>md 已关闭' : '>>md: 之后每打开一篇没发过的文档,自动发送「' + chat.prefix + '」+ 全文(刷新页面前有效)') }
+    if ((x = /^(10|\d)\b\s*(.*)$/s.exec(cmd))) { const keys = pick(+x[1]); chat.staged = keys.length ? { keys } : null      // takes effect at once (shown above the input)
+      say(keys.length ? `将注入 ${keys.length} 篇,点预览可撤回` : '没有可注入的文档'); stick(); rest = x[2].trim(); if (!rest && !d.trim()) return }
+    else if ((x = /^([LMHXY])\b\s*(.*)$/s.exec(cmd))) { const e = EFFORTS[x[1]]; rest = x[2].trim()
+      if (rest || d.trim()) chat.effort = e
+      else { chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
+        return say(chat.effortDefault ? '默认推理深度: ' + e : '默认推理深度已取消') } }
+    else if (chat.saved.includes(cmd)) rest = cmd
+    else { chat.saved = [...chat.saved, cmd]; keepPrompts(); return say('已记住,点输入框即可复用') } }
+  if (t.busy) { const item = rest.trim()                                       // non-blocking: it joins the queue in the textarea
+    if (item || d.trim()) { chat.draft = [d.trim(), item].filter(Boolean).join('\n---\n'); t.queued = true } return }
+  const all = [d, rest].filter(x => x.trim()).join('\n').split('\n---\n').map(x => x.trim()).filter(Boolean); if (!all.length) return
+  chat.draft = all.slice(1).join('\n---\n'); t.queued = all.length > 1
+  sendNext(all[0]) }
+
+// ---- anchors: lines ↔ rendered text ----
+const plain = l => l.replace(/<[^>]+>/g, '').replace(/^[\s#>*\-+\d.|]+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim()
+const norm = s => s.replace(/\s+/g, '').toLowerCase()
+const rangeFor = (doc, a, b) => {                                  // match whitespace-free text across inline elements
+  const pane = [...document.querySelectorAll('.pane')].find(p => p.dataset.doc === doc), src = (text(doc) || '').split('\n'); if (!pane) return
+  const live = src.slice(a - 1, b).map(l => norm(plain(l))).filter(l => l.length > 1); if (!live.length) return
+  const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT), at = []; let buf = ''
+  for (let n; (n = w.nextNode());) for (let i = 0; i < n.data.length; i++) if (!/\s/.test(n.data[i])) { buf += n.data[i].toLowerCase(); at.push([n, i]) }
+  let s = -1; for (const l of live) if ((s = buf.indexOf(l.slice(0, 14))) >= 0) break; if (s < 0) return
+  const tail = live.at(-1).slice(-14), t = buf.indexOf(tail, s), e = t >= 0 ? t + tail.length - 1 : s, r = document.createRange()
+  r.setStart(...at[s]); r.setEnd(at[e][0], at[e][1] + 1); return { r, pane } }
+const jump = (doc, a, b, opened) => {
+  if (doc !== chat.showing && !opened) { if (narrow.matches) chat.full = false; app.promote(doc); return void setTimeout(() => jump(doc, a, b, true), 450) }   // the anchor belongs to another document: open it, then point
+  const hit = rangeFor(doc, a, b); if (!hit) return say('原文里找不到第 ' + a + ' 行(可能是代码块或图片)')
+  const { r, pane } = hit, at = r.getBoundingClientRect(), box = pane.getBoundingClientRect()
+  pane.scrollTo({ top: pane.scrollTop + at.top - box.top - Math.min(at.height, box.height) / 2 - box.height / 3, behavior: 'smooth' })
+  if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), 3500) }
+  else { const s = getSelection(); s.removeAllRanges(); s.addRange(r) } }
+const linesOf = (doc, sel) => {                                     // selected text → [first, last] source lines
+  const src = (text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean); if (!want.length) return
+  const find = (needle, from) => src.findIndex((l, i) => i >= from && norm(l).includes(needle))
+  const a = find(want[0].slice(0, 16), 0); if (a < 0) return
+  const b = find(want.at(-1).slice(-16), a); return [a + 1, (b < 0 ? a : b) + 1] }
+
+// ---- document-side gestures: double Ctrl+C quotes the selection · right click without selection flashes the chat ----
+let lastCopy = 0
+document.addEventListener('copy', () => {
+  if (!chat.ready || !chat.showing) return
+  const s = getSelection(); if (s.isCollapsed) return
+  const pane = s.anchorNode?.parentElement?.closest('.pane'); if (!pane?.querySelector('.doc') || pane.dataset.doc !== chat.showing) return
+  const now = Date.now(); if (now - lastCopy > 500) return void (lastCopy = now)
+  lastCopy = 0; const doc = chat.showing, sel = s.toString().trim(), ln = linesOf(doc, sel)
+  const quote = (ln ? `[[L${ln[0]}-L${ln[1]}]]\n` : '') + sel.split('\n').map(l => '> ' + l).join('\n')
+  const d = chat.draft
+  if (!chat.input.trim() && !d.trim() && !session.busy) { send(quote, { anchor: true }); say('已发送引用;回复末尾会带一个锚元素指回原文') }   // nothing typed: send it, ask for one anchor
+  else { chat.draft = [d, chat.input.trim(), quote].filter(Boolean).join('\n'); chat.input = ''; say('已追加到输入框') }
+  m.redraw() })
+addEventListener('contextmenu', e => {
+  if (!chat.ready || !chat.showing || !getSelection().isCollapsed) return
+  const pane = e.target.closest?.('.pane'); if (!pane?.querySelector('.doc') || pane.dataset.doc !== chat.showing || !session.msgs.length) return
+  e.preventDefault(); const c = document.querySelector('.chat'); c.classList.remove('bulb'); void c.offsetWidth; c.classList.add('bulb'); setTimeout(() => c.classList.remove('bulb'), 1000) })
+addEventListener('keydown', e => {
+  if (e.key === 'Control' && !chat.fold) { chat.fold = true; m.redraw() }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && chat.ready && chat.showing) { e.preventDefault(); clearTopic() }
+  if (e.key === 'Escape' && chat.full && !e.target.closest?.('[contenteditable],.modal')) { chat.full = false; m.redraw() } })
+addEventListener('keyup', e => { if (e.key === 'Control' && chat.fold) { chat.fold = false; m.redraw() } })
+addEventListener('blur', () => { if (chat.fold) { chat.fold = false; m.redraw() } })
+
+// TLDR: right click = setup; long press = (phones) fullscreen chat, or setup when not configured yet
+export const longPress = () => { if (!chat.ready) openSetup(); else if (narrow.matches) chat.full = !chat.full }
+
+// ---- views ----
+const copyAll = (e, s) => { e.preventDefault(); getSelection().removeAllRanges(); navigator.clipboard?.writeText(s)
+  const el = e.currentTarget; el.classList.remove('copied'); void el.offsetWidth; el.classList.add('copied') }
+const withAnchors = s => s.replace(/\[\[L(\d+)(?:-L?(\d+))?\]\]/g, (_, a, b) => `[L${a}${b ? '-L' + b : ''}](#anchor:${a}-${b || a})`)
+
+const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
+  contenteditable: 'plaintext-only', spellcheck: false, title: 'Enter 提交修改 · Esc / 离开 撤销 · 双击复制',
+  ondblclick: e => { e.redraw = false; const el = e.currentTarget; if (el.textContent !== msg.text) return    // double click while typing is just selecting a word
+    navigator.clipboard?.writeText(msg.text); el.classList.remove('copied'); void el.offsetWidth; el.classList.add('copied') },
+  onkeydown: e => { const el = e.currentTarget; e.redraw = false
+    if (e.isComposing) return
+    if (e.key === 'Escape') { e.preventDefault(); el.blur() }                      // blur reverts
+    else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.dataset.ok = 1; const v = el.textContent.trim(); el.blur(); if (v && v !== msg.text) edit(i, v); else m.redraw() } },
+  onblur: e => { const el = e.currentTarget; e.redraw = false
+    if (el.dataset.ok) return void delete el.dataset.ok
+    if (!document.hasFocus()) return                                              // the window lost focus (alt-tab, devtools): keep the edit
+    el.textContent = msg.text } }, m.trust(msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))) }
+
+const open = new Set()                                                            // tool blocks the reader expanded
+const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}
+  const detail = call.name === 'write' ? a.content : call.name === 'edit' ? `- ${a.oldText}\n+ ${a.newText}`
+    : call.name === 'finish-dirs' ? dirsOf(call).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root}${aim(d).cat}/`).join('\n') : ''
+  return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', (ask || open.has(call.id)) && 'open'].filter(Boolean).join(' '),
+    title: ask ? '点击批准 · 右键拒绝' : '',
+    onclick: () => { if (ask) t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },
+    oncontextmenu: e => { if (ask) { e.preventDefault(); t.ask.ok(false) } } }, [
+    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', a.path ?? dirsOf(call).join(' '), ask && m('em', ' 点击批准 · 右键拒绝')),
+    (ask || open.has(call.id)) && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
+
+const Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text)
+  if (!msg.text) return m('.msg.a', m('.body', m('.typing', '…')))
+  return ps.flatMap((s, i) => s.text != null ? (s.text.trim() ? [m('.msg.a', { key: 'a' + i, 'data-doc': msg.doc, ondblclick: e => copyAll(e, s.text.trim()) }, m('.body', m(MdView, { src: withAnchors(s.text) })))] : [])   // data-doc: where its anchors point
+    : s.kind === 'tool' ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []) } }
+
+const Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
+  const risky = session.msgs.length > 0 && !session.good                          // the live session was never saved: replacing it would lose it, so ask twice
+  return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · 已存的话题(只读)'),
+      m('button', { title: 'chat/' + a.path + '.md', class: chat.confirm === a.path ? 'warn' : '',
+        onclick: () => risky && chat.confirm !== a.path ? (chat.confirm = a.path) : resume(a) }, chat.confirm === a.path ? `替换当前 ${session.msgs.length} 条未保存的对话?` : '(继续对话?)')]),
+    ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x }))]) }
+
+// top right: "+a −b" over everything the tools changed this session; click for the list (file · lines · undo)
+const Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals()
+  if (!fs.length) { changes.open = false; return [null, null] }
+  const undo = f => revert(f).catch(e => say('撤回失败: ' + e.message))
+  return [m('button.chg', { title: '会话变更 · 点击查看', class: changes.open ? 'on' : '', onclick: () => changes.open = !changes.open }, m('b.add', '+' + add), m('b.del', '−' + del)),
+    changes.open && m('.chgs', [m('.list', fs.map(([f, c]) => m('.f', { key: f }, [
+        m('a.n', { title: f + ' · 点击打开', onclick: () => app.promote(c.key) }, c.key, c.base == null && m('i.new', '新')),
+        m('span.d', m('b.add', '+' + c.add), m('b.del', '−' + c.del)),
+        m('button.rv', { title: '撤回这一个', onclick: () => undo(f) }, '↶')]))),
+      m('.all', [m('span', fs.length + ' 个文件'), m('button', { onclick: () => revertAll().catch(e => say('撤回失败: ' + e.message)) }, '全部撤回')])])] }
+
+export const Chat = {
+  oncreate: v => { v.dom.querySelector('.say')?.focus(); stick() },
+  onupdate: v => auto(v.attrs.doc),
+  view: ({ attrs: { doc } }) => {
+    chat.showing = doc
+    const t = session, d = chat.draft, st = chat.staged, v = chat.input
+    const sw = v.startsWith('>>sw'), rm = v.startsWith('>>rm')
+    const opts = sw ? MODELS.map(x => ['>>sw ' + x.short, x.id])                  // each command is one help line; its arguments only show once you type it
+      : rm ? chat.saved.map(s => ['>>rm ' + s, '删除'])
+      : [['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'], ['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'],
+        ['>>rm ', '删除你用 >>文字 记住了的 prompt'], ['>>md ', '打开新文档时自动发送的 前缀+全文'], ['>>good', '把这段会话存成 chat/分类/文.md (或你选名字)'],
+        ...MODELS.map(x => ['>>sw ' + x.short, '问问 ' + x.id])]
+    const mine = chat.saved.map(s => ['>>' + s, '您定义的任务'])                  // remembered prompts: last, but first on phones (touch, no typing)
+    if (!sw && !rm) opts.splice(coarse.matches ? 0 : opts.length, 0, ...mine)
+    const [chip, panel] = Changes(), arch = Archive(doc)
+    let at = ''                                                                   // the session spans documents: a divider where the open one changes
+    const log = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, title: '点击打开', onclick: () => app.promote(x.doc) }, m('span', titleOf(x.doc)))]) : []
+      return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
+    return m('.chat', { class: [chat.fold && 'fold', chat.full && narrow.matches && 'full'].filter(Boolean).join(' '),
+      onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
+        e.preventDefault(); const [x, y] = a.getAttribute('href').slice(8).split('-').map(Number); jump(a.closest('[data-doc]')?.dataset.doc || doc, x, y) } }, [
+      m('.head', [m('span.ttl', { title: t.good ? '' : '只有 >>good 才会存成文件' }, t.good ? '★ chat/' + t.good + '.md' : t.msgs.length ? '话题 · 未保存' : '话题'),
+        m('.hr', [chip, m('span.mod', (MODELS.find(x => x.id === chat.model)?.short ?? chat.model) + (chat.effortDefault ? ' · ' + chat.effortDefault : ''))])]),
+      panel,
+      m('.log.scroll', { oncreate: v => bounce(v.dom) }, m('.doc', [                // the same scroller as the document panes: native scroll + elastic overscroll
+        arch,
+        t.injected.length > 0 && m('.inj', { key: 'inj' }, '上文 · ' + t.injected.map(titleOf).join('、')),
+        !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文 · >>3 = 注入搜索结果前 3 篇 · Ctrl J 清空 · 按住 Ctrl 折叠回复 · >>good 存成文件'),
+        log,
+        st && m('.msg.t', { key: 'inject', title: '点击撤回', onclick: () => { chat.staged = null; say('已撤回注入') } },       // >>N: a centred preview in the log; click withdraws it
+          m('.k', '注入 · 下次发送时带上'), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k'))))].flat().filter(Boolean))),
+      m('.foot', [
+        chat.note && m('.note', chat.note),
+        chat.effort && m('.stage', '推理深度 · ' + chat.effort),
+        (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送(--- 分隔多条)', title: 'Ctrl+Enter 发送 · Esc 返回输入框',
+          oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
+          onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),
+        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: '>> 命令 · Enter 发送 · Shift+Enter 换行', name: 'say', autocomplete: 'off', spellcheck: false,
+          oninput: e => { chat.input = e.target.value
+            if ((!e.inputType || e.inputType === 'insertReplacementText') && COMPLETE().includes(chat.input)) submit() },        // picked from the datalist
+          onkeydown: e => {
+            if (e.isComposing) return
+            if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n'); chat.input = '' } }
+            else if (e.key === 'Enter') { e.preventDefault(); submit() }
+            else if (e.key === 'Backspace' && !chat.input && d) { e.preventDefault(); const l = d.split('\n'); chat.input = l.pop(); chat.draft = l.join('\n') }
+            else if (e.key === 'Escape') { e.stopPropagation(); changes.open ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : chat.full ? chat.full = false : t.busy?.abort() } } }),
+        m('datalist#chat-opts', opts.map(([value, label]) => m('option', { value, label })))])]) } }
+
+// ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
+const form = { token: '', err: '', docs: [], pick: '' }
+const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes('doc/') ? 'doc/' : form.docs[0] || ''; m.redraw() }
+export const openSetup = () => { chat.setup = true; form.err = ''; loadDocs() }
+const finish = async () => { Object.assign(chat, await api.setup(form.token)); chat.setup = false; form.token = ''
+  if (form.pick && form.pick !== (chat.mdRoot || 'doc/')) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
+  m.redraw(); if (chat.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪' : '已保存 token') }
+export const Setup = { view: () => chat.setup && m('.modal', { onclick: e => { if (e.target === e.currentTarget) chat.setup = false } },
+  m('.setup', { onkeydown: e => { if (e.key === 'Escape') chat.setup = false } }, [          // no <form>/password field: Chrome would offer to save a "password"
+    m('h3', 'Chat 初始设置'),
+    m('label', 'token', m('input.secret', { type: 'text', autofocus: true, name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,
+      placeholder: 'token(自动识别) · mock', value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
+    m('.det', form.token ? (api.detect(form.token) ? '已识别' : '无法识别前缀') : '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'),
+    m('.row', [
+      m('button[type=button]', { onclick: async () => { try { chat.folder = await api.pickFolder(); form.err = ''; await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)' } } },
+        chat.folder ? '文件夹: ' + chat.folder : '打开 chat 文件夹…'),
+      m('button[type=button]', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试')]),
+    form.docs.length > 0 && m('label', 'mdRoot(文档目录)', m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
+      form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
+    form.err && m('.det', form.err),
+    m('.row', [m('button[type=button]', { onclick: () => chat.setup = false }, '取消'), m('button.go[type=button]', { onclick: finish }, '完成')])])) }
