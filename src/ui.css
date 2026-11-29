@@ -8,6 +8,15 @@ header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:
 .side{flex:none;display:flex;gap:.5rem;align-items:center;height:32px}
 
 /* ---- bulb: elastic flicker-on, for the colour-mode switch (whole page) and the TLDR toggle ---- */
+/* veil (kit.js): where a reply's anchors point. Each link carries its colour as --c (kit.js PALETTE). Fades in like a bulb, stays until the reader scrolls */
+.veil{position:fixed;inset:0;width:100%;height:100%;z-index:60;pointer-events:none;animation:veil .9s both}
+.veil.out{animation:veilout .25s both}
+.veil path{fill:none;stroke:var(--c);stroke-width:1.6;stroke-linecap:round;opacity:.75}
+.veil rect{fill:color-mix(in srgb,var(--c) 18%,transparent);stroke:color-mix(in srgb,var(--c) 60%,transparent)}
+.veil circle{fill:var(--c)}
+@keyframes veil{0%{opacity:0}12%{opacity:1}22%{opacity:.3}34%{opacity:1}48%{opacity:.7}100%{opacity:1}}
+@keyframes veilout{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.veil{animation:veilout .3s reverse both}}
 @keyframes bulb{0%{filter:brightness(.2)}9%{filter:brightness(1.35)}17%{filter:brightness(.4)}29%{filter:brightness(1.22)} 54%{filter:brightness(1.1)}72%{filter:brightness(.95)}100%{filter:none}}
 html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR: the button and the blocks that fade */
 @media (prefers-reduced-motion:reduce){html.flick,html.tflick .tldr,html.tflick .tgq.fold{animation:none}}
@@ -81,7 +90,7 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .pane{grid-area:1/1;box-sizing:border-box;height:100%;overflow:auto;
   transform:translateX(calc(var(--slot) * var(--split)));
   transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
-.pane,.scroll{overscroll-behavior:contain;overflow:auto;background:        /* accent glow while overscrolling (--gt/--gb: strength 0…1, --gy: the slide in px; set by bounce() in scroll.js; .scroll = any scroller that uses it: the chat log) — the glow fills the strip the slide uncovers */
+.pane,.scroll{overscroll-behavior:contain;overflow:auto;background:        /* accent glow while overscrolling (--gt/--gb: strength 0…1, --gy: the slide in px; set by bounce() in kit.js; .scroll = any scroller that uses it: the chat log) — the glow fills the strip the slide uncovers */
   radial-gradient(ellipse 65% calc(var(--gy,0px) * .9 + .5rem) at 50% 0,color-mix(in srgb,var(--accent) calc(var(--gt,0) * 70%),transparent),transparent) no-repeat,
   radial-gradient(ellipse 110% calc(var(--gy,0px) * 1.8 + 1.5rem) at 50% 100%,color-mix(in srgb,var(--accent) calc(var(--gb,0) * 70%),transparent),transparent) no-repeat}
 .pane.l{width:var(--split);min-width:15cqw;max-width:85cqw;resize:horizontal}      /* the browser's own drag handle sits mid-screen */

@@ -2,7 +2,7 @@
 // (top right of the chat) and can take any of them back. The ledger survives reloads (IndexedDB); Ctrl+J / a new session accepts what is in it.
 //   files[path] = { key: "分类/文", base: text | null (the file did not exist), from: 'folder' | 'web' | null, now, add, del }
 import { sh, kv } from './sh.js'
-import { put, removeDoc, catOf, WORK, ns } from './store.js'
+import { reader, WORK, ns } from './kit.js'                             // the chat's side of the seam: the reader only through `reader`
 
 export const changes = { files: {}, open: false }
 const KEY = ns + 'changes'                                               // one ledger per docs root (the default root keeps the old key)
@@ -35,10 +35,10 @@ export const record = (file, key, before, now) => {
 
 export const revert = async file => { const c = changes.files[file]; if (!c) return
   if (c.from === 'folder') await sh.set(file, c.base)                    // the folder had its own copy: put that back
-  else { await sh.rm(file); if (!WORK.test(catOf(c.key))) await sh.rm(file.slice(0, file.lastIndexOf('/'))).catch(() => {}) }   // our copy was the only one in the folder: removing it uncovers the web version (or nothing); a copy-on-write folder left empty goes too
-  if (c.base == null) removeDoc(c.key)                                   // a document the chat made: it leaves the drawer
-  else put(c.key, c.base)
+  else { await sh.rm(file); if (!WORK.test(reader.catOf(c.key))) await sh.rm(file.slice(0, file.lastIndexOf('/'))).catch(() => {}) }   // our copy was the only one in the folder: removing it uncovers the web version (or nothing); a copy-on-write folder left empty goes too
+  if (c.base == null) reader.removeDoc(c.key)                                   // a document the chat made: it leaves the drawer
+  else reader.put(c.key, c.base)
   delete changes.files[file]; keep(); m.redraw() }
 export const revertAll = async () => { for (const f of Object.keys(changes.files)) await revert(f) }
 export const accept = () => { const n = Object.keys(changes.files).length; changes.files = {}; changes.open = false; keep(); return n }
-export const forget = cats => { for (const [f, c] of Object.entries(changes.files)) if (cats.includes(catOf(c.key))) delete changes.files[f]; keep() }   // those folders were finished (moved away / deleted)
+export const forget = cats => { for (const [f, c] of Object.entries(changes.files)) if (cats.includes(reader.catOf(c.key))) delete changes.files[f]; keep() }   // those folders were finished (moved away / deleted)

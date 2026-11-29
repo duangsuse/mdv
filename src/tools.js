@@ -1,18 +1,18 @@
 // Small header widgets.
-import { app, T, THEMES, LIGHT, titleOf, catOf, text, search, coarse, PIN, XREF, transition } from './store.js'
-import { docItem, menu, locate, scrollPreview, flash } from './kit.js'
+import { app, T, THEMES, LIGHT, titleOf, catOf, text, lookup, coarse, PIN, XREF, transition } from './store.js'
+import { docItem, menu, locate, scrollPreview, flash, emit } from './kit.js'
 import { foldedCount } from './md.js'
-import { tldrMain, openSetup } from './chat.js'
 
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 const flick = cls => flash(document.documentElement, cls)
-// TLDR. Desktop: click = the toggle, right click = chat setup. Phones (touch) are the other way round: tap = the chat (setup / fullscreen: tldrMain in chat.js), long press = the toggle
+// TLDR. Desktop: click = the toggle, right click = chat setup. Phones (touch) are the other way round: tap = the chat (setup / fullscreen), long press = the toggle.
+// The chat is told by an event (kit.js: the chat seam): 'chat' 'main' | 'setup'.
 let hold = 0, held = false
 const toggle = () => { app.tldr = !app.tldr; flick('tflick') }
 export const Tldr = { view: () =>
   m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明 · 右键:Chat 设置'.T,
-    onclick: () => { if (held) return held = false; coarse.matches ? tldrMain() : toggle() },
-    oncontextmenu: e => { e.preventDefault(); if (!coarse.matches) openSetup() },
+    onclick: () => { if (held) return held = false; coarse.matches ? emit('chat', 'main') : toggle() },
+    oncontextmenu: e => { e.preventDefault(); if (!coarse.matches) emit('chat', 'setup') },
     onpointerdown: e => { held = false; clearTimeout(hold); if (e.pointerType !== 'mouse') hold = setTimeout(() => { held = true; toggle(); m.redraw() }, 450) },   // touch / pen: long press
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
@@ -41,10 +41,8 @@ export const Search = () => {
         ...docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }) },
       [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))), h.snip && m('.rs', h.w ? mark(h) : h.snip)])
   return { view() {
-    const q = app.q, typing = /^##(\S*)$/.exec(q)                // "##" + a partial name: complete the category (##pin = the pinned docs, first)
-    const hits = !focused ? [] : typing
-      ? [...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase())).map(cat => ({ cat }))
-      : search(q).slice(0, q.startsWith('#') ? 40 : 12)
+    const q = app.q, found = focused ? lookup(q) : {}              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
+    const hits = found.cats ? found.cats.map(cat => ({ cat })) : found.hits ?? []
     return m('.searchbox', [
       m('input.search', { type: 'search', value: q, placeholder: focused ? '搜索时移到这下滚'.T : 'Ctrl K #本站'.T, autocomplete: 'off', name: 'q',
         onwheel: scrollPreview,                                                          // wheel on the box = wheel on the preview

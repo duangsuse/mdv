@@ -1,4 +1,5 @@
 /* Chat pane: sits in the (otherwise empty) right column; theme variables only */
+.chat-host,.chat-setup-host{display:contents}      /* the reader's empty Host divs (kit.js): the chat's own roots render inside, laid out as if they were not there */
 .chat{position:absolute;z-index:2;top:0;bottom:0;left:var(--split);right:0;display:flex;flex-direction:column;background:var(--bg);border-left:1px solid var(--line);font-size:14px;line-height:1.55;animation:chatin .3s both}
 @keyframes chatin{from{opacity:0;transform:translateX(24px)}}
 .chat.full{left:0;border:0}
@@ -7,7 +8,9 @@
 .chat.bulb .msg.u,.chat.bulb .msg.a>.body{animation:bulbsoft .8s linear}
 .chat .head{flex:none;position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 1rem;font:12px ui-monospace,monospace;color:var(--dim);border-bottom:1px solid var(--line)}
 .chat .clk{flex:none;min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums} .chat .clk.on{color:var(--accent)}
-.chat .ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat .mod{color:var(--accent);flex:none}
+.chat .ttlw{position:relative;min-width:0} .chat .ttlw .menu{left:0;top:calc(100% + 8px);width:min(26rem,calc(100vw - 2rem))}
+.chat .ttl{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer} .chat .ttl:hover,.chat .ttl[aria-expanded=true]{color:var(--accent)}
+.chat .ttl .n{margin-left:.5em;font-style:normal;padding:0 .45em;border-radius:99px;border:1px solid var(--line)} .chat .mod{color:var(--accent);flex:none}
 /* the log is a .scroll (ui.css: native scroll + elastic overscroll glow) whose one child is a .doc, the same column the articles use */
 .log{flex:1;min-height:0} .log.has{overflow-y:scroll}   /* with messages the scrollbar is always there (no width jump when the log grows past one screen) */
 .log>.doc{box-sizing:border-box;min-height:100%;padding:1rem 1rem 1.2rem;display:flex;flex-direction:column;gap:.8rem}
@@ -55,7 +58,8 @@
 .msg.t .i span{margin-left:.5em;color:var(--dim);font:11px ui-monospace,monospace}
 
 /* tool calls (.msg.c): one folded line; write/edit wait for approval */
-.msg.c{align-self:flex-start;max-width:92%;font:12px/1.5 ui-monospace,monospace;color:var(--dim);border:1px solid var(--line);border-radius:10px;padding:.25rem .7rem;cursor:pointer;transition:border-color .2s}
+.msg.c{align-self:flex-start;max-width:92%;max-height:40em;overflow:hidden;transform-origin:top left;font:12px/1.5 ui-monospace,monospace;color:var(--dim);border:1px solid var(--line);border-radius:10px;padding:.25rem .7rem;cursor:pointer;transition:border-color .2s,max-height .28s cubic-bezier(.2,.8,.2,1),padding .28s,transform .28s cubic-bezier(.2,.8,.2,1),opacity .28s}
+.chat.fold .msg.c{max-height:.5rem;padding-block:0;transform:scale(1,.3);opacity:.45;border-color:var(--accent)}      /* Ctrl held: tool calls fold away with the replies */
 .msg.c:hover{border-color:var(--accent)} .msg.c .cl i{font-style:normal;display:inline-block;width:1.3em;color:var(--green)} .msg.c b{color:var(--fg);font-weight:600;margin-right:.3em}
 .msg.c.err .cl i{color:var(--red)} .msg.c .cl em{color:var(--accent)}
 .msg.c pre{margin:.3rem 0 .1rem;max-height:14em;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--fg)}

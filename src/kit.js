@@ -1,9 +1,12 @@
-// Reusable view pieces. Data flows one way: views read `app` (store.js) / `chat`, events call their actions, Mithril redraws.
-// Nothing here keeps app state; the only state is per-gesture (pinAt) or per-popup (the selected row).
+// Reusable view pieces, and the seam between the reader and the chat. Data flows one way: views read `app` (store.js) / `chat`, events call their actions, Mithril redraws.
+// Nothing here keeps app state; the only state is per-gesture (pinAt) or per-popup (the selected row), plus `slot` (what the chat tells the reader).
 //   docItem — one document in any of its three lists (bar pill, drawer row, search hit): the same gestures, the same state classes
 //   menu    — the completion popup under the search box (the chat input keeps a native <datalist>: Android keyboards show it as suggestions)
-//   paneOf / scrollToRange / locate / scrollPreview / flash — small DOM helpers
-import { app, cx } from './store.js'
+//   scrollArea / bounce — every scroller (document panes, the chat log): elastic overscroll + scroll memory
+//   paneOf / scrollToRange / locate / scrollPreview / flash / showVeil — small DOM helpers
+//   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
+import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, search, lookup, quotedBy, PIN, XREF, addDoc, addCat, dropCats, removeDoc, put, rescan } from './store.js'
+import { MdView, IcoChev } from './md.js'
 
 export const paneOf = doc => [...document.querySelectorAll('.pane')].find(p => p.dataset.doc === doc)
 // put a range at `frac` of its pane's height (the top, when it is taller than that)
@@ -25,6 +28,88 @@ export const scrollPreview = e => { e.preventDefault(); e.redraw = false
 // replay a one-shot CSS animation class (bulb flicker, copied…)
 export const flash = (el, cls, ms = 1000) => { if (!el) return
   el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); clearTimeout(el['_' + cls]); el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms) }
+
+// ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
+// Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
+// is ours. It accumulates, maps to an offset that is soft for the first 4rem (÷2.5) and ×20 stiffer after, and on release
+// springs back as (x0 + v0·amplitude·t)·e^(−stiffness/period·t), at most 1 s (v0 zeroed after 100 ms of stillness).
+// The document slides (never stretches) and the edge glows in the accent colour.
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+const BAND = 20, SOFT = 2.5, AMPLITUDE = .31, PERIOD = 1.6, RETURN_MS = 1000, ZERO_V_MS = 100, MAX_V = 6000
+const clamp = (x, m) => Math.max(-m, Math.min(m, x))
+const accOf = (o, d) => o <= d ? o * SOFT : d * SOFT + (o - d) * BAND                // overscroll → accumulated push
+const overOf = (a, d) => a <= d * SOFT ? a / SOFT : d + (a - d * SOFT) / BAND        // accumulated push → overscroll
+export const bounce = pane => {
+  const doc = pane.firstChild, rem = () => 4 * parseFloat(getComputedStyle(document.documentElement).fontSize)   // 4rem
+  let acc = 0, y = 0, v = 0, at = 0, side = 0, spring = 0, idle   // y: offset px (+ past the top, − past the bottom)
+  const draw = () => {
+    doc.style.transform = y ? `translateY(${y}px)` : ''
+    const glow = Math.min(1, Math.abs(y) / rem()) ** .7                    // quick to show, saturating at 4rem
+    pane.style.setProperty('--gy', Math.abs(y) + 'px')
+    pane.style.setProperty('--gt', side > 0 ? glow : 0); pane.style.setProperty('--gb', side < 0 ? glow : 0) }
+  const bounceBack = (x0, v0) => { const t0 = performance.now(); acc = 0; cancelAnimationFrame(spring)
+    spring = requestAnimationFrame(function step(now) {
+      const t = (now - t0) / 1000
+      y = t * 1000 >= RETURN_MS ? 0 : (x0 + v0 * AMPLITUDE * t) * Math.exp(-BAND / PERIOD * t)
+      if (Math.abs(y) < .3) y = 0
+      draw(); spring = y ? requestAnimationFrame(step) : 0 }) }
+  const release = () => bounceBack(y, performance.now() - at > ZERO_V_MS ? 0 : v)
+  const push = dy => {                                      // dy > 0 scrolls down. true = used (the pane itself must not scroll)
+    const top = pane.scrollTop <= 0, end = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
+    if (!y && !((top && dy < 0) || (end && dy > 0))) return false
+    if (spring) { cancelAnimationFrame(spring); spring = 0; acc = Math.sign(y) * accOf(Math.abs(y), rem()) }   // caught mid-spring
+    side = side && y ? side : dy < 0 ? 1 : -1
+    acc = Math.max(0, side * acc - dy * side) * side         // pushing back in shrinks it, never past 0
+    const prev = y, now = performance.now()
+    y = side * overOf(Math.abs(acc), rem())
+    v = clamp((y - prev) / Math.max(.001, (now - at) / 1000), MAX_V); at = now
+    draw(); return true }
+  if (reduced.matches) return
+  pane.addEventListener('wheel', e => { if (!push(e.deltaY * (e.deltaMode === 1 ? 16 : 1))) return
+    e.preventDefault(); clearTimeout(idle); idle = setTimeout(() => y && release(), 90) }, { passive: false })
+  let last = 0
+  pane.addEventListener('touchstart', e => last = e.touches[0].clientY, { passive: true })
+  pane.addEventListener('touchmove', e => { const now = e.touches[0].clientY, d = last - now; last = now; if (push(d)) e.preventDefault() }, { passive: false })
+  const lift = () => y && release()
+  pane.addEventListener('touchend', lift); pane.addEventListener('touchcancel', lift) }
+// The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
+// memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }. `at` is asked on create and on each update until it answers once.
+const placed = new WeakMap()                             // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
+const place = (dom, memo) => { if (!memo || placed.has(dom)) return; const top = memo.at(); if (top == null) return
+  placed.set(dom, performance.now()); dom.scrollTop = top; requestAnimationFrame(() => dom.scrollTop = top) }
+export const scrollArea = memo => ({
+  oncreate: ({ dom }) => { place(dom, memo); bounce(dom); if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop, performance.now() - (placed.get(dom) ?? Infinity) > 1000 ? dom.scrollTop / Math.max(1, dom.scrollHeight - dom.clientHeight) : null)) },
+  onupdate: ({ dom }) => place(dom, memo) })
+
+// ---- veil: where a reply's anchors point, in one full-screen SVG ----
+// showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of PALETTE:
+// a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
+// (transparent) where they meet. Off screen, the curve ends at the pane's edge the passage lies beyond. It fades in like a bulb and stays until the reader scrolls (or resizes / Esc).
+export const PALETTE = ['var(--accent)', 'var(--yellow)', 'var(--magenta)', 'var(--green)', 'var(--red)', 'var(--cyan)']   // the themes' own colours, so it reads on dark and light alike
+let veil = null, veilId = 0
+export const unveil = () => { const v = veil; veil = null; if (!v) return; v.classList.add('out'); setTimeout(() => v.remove(), 260) }
+document.addEventListener('scroll', e => { if (veil && (e.target === document || e.target.matches?.('.pane,.scroll'))) unveil() }, true)
+addEventListener('resize', unveil); addEventListener('keydown', e => { if (e.key === 'Escape') unveil() })
+const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+export const showVeil = links => { unveil()
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), id = ++veilId
+  const el = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n }
+  const shape = links.map(({ from, box, pane }, i) => { const on = box.bottom > pane.top && box.top < pane.bottom, top = Math.max(box.top, pane.top), bottom = Math.min(box.bottom, pane.bottom)
+    return { i, color: PALETTE[i % PALETTE.length], on, from,
+      rect: { x: box.left - 4, y: top - 2, w: box.width + 8, h: bottom - top + 4 },
+      to: { x: Math.min(box.right + 6, pane.right - 8), y: on ? (top + bottom) / 2 : box.top < pane.top ? pane.top + 6 : pane.bottom - 6 } } })
+  const shown = shape.filter(s => s.on).sort((p, q) => q.rect.w * q.rect.h - p.rect.w * p.rect.h)      // biggest first: the smaller ones are drawn over it
+  const defs = el('defs', {})
+  for (const s of shown) {
+    const g = el('g', { style: `--c:${s.color}` }), cut = shown.filter(o => o !== s && o.rect.w * o.rect.h < s.rect.w * s.rect.h && hits(o.rect, s.rect))
+    if (cut.length) { const mk = el('mask', { id: `veil${id}-${s.i}`, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: innerWidth, height: innerHeight }, defs)
+      el('rect', { x: 0, y: 0, width: innerWidth, height: innerHeight, fill: '#fff' }, mk); for (const o of cut) el('rect', { x: o.rect.x, y: o.rect.y, width: o.rect.w, height: o.rect.h, rx: 5, fill: '#000' }, mk)
+      g.setAttribute('mask', `url(#veil${id}-${s.i})`) }
+    el('rect', { x: s.rect.x, y: s.rect.y, width: s.rect.w, height: s.rect.h, rx: 5 }, g) }
+  for (const s of shape) { const g = el('g', { style: `--c:${s.color}` }), ax = s.from.left, ay = s.from.top + s.from.height / 2, { x, y } = s.to
+    el('path', { d: `M${ax} ${ay}C${ax - 70} ${ay} ${x + 70} ${y} ${x} ${y}` }, g); el('circle', { cx: x, cy: y, r: 3 }, g); el('circle', { cx: ax, cy: ay, r: 2.5 }, g) }
+  if (!shape.length) return
+  svg.setAttribute('class', 'veil'); document.body.append(svg); veil = svg }
 
 // ---- a document in a list ----
 //   hover (mouse, 0.1 s) → preview it, then `found` (e.g. scroll to the hit) · Ctrl/⌘ + hover → pin / unpin instead, no preview
@@ -63,3 +148,37 @@ export const menu = (first = 0) => { const s = { sel: first, dom: null,
     onmousedown: e => { e.preventDefault(); e.redraw = false }, oncreate: v => s.dom = v.dom, onremove: () => s.dom = null },
   items.length ? items.map((x, i) => row(x, { class: cx(i === s.sel && 'sel'), onpointerenter: () => s.sel = i, onclick: () => pick(x) }, i)) : empty) }
   return s }
+
+// ---- the chat seam ----
+// The chat (chat.js, chat-api.js, changes.js) is a guest: it imports only this file and sh.js, and nothing of the reader imports it (index.html just loads it).
+// The two share
+//   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its dialog);
+//            the guest mounts its own Mithril root in it (hostOf / the 'host' event). Mithril redraws every root together.
+//   files  — sh.js: documents, saved topics
+//   events — emit / on, DOM CustomEvents "mdv:<type>" on window:
+//              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' | 'setup' (the TLDR button) · 'host' {name, dom | null}
+// and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
+export const emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
+export const on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
+const hosts = {}
+export const hostOf = name => hosts[name] ?? null
+export const Host = {
+  oncreate: ({ dom, attrs: { name } }) => { hosts[name] = dom; emit('host', { name, dom }) },
+  onremove: ({ dom, attrs: { name } }) => { if (hosts[name] === dom) { delete hosts[name]; emit('host', { name, dom: null }) } },
+  view: ({ attrs: { name } }) => m('div', { class: name + '-host' }) }        // never any children of its own: the guest's root renders into it
+// slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
+export const slot = { ready: false, full: false }
+// Where the chat sits, derived (never stored): beside the left doc while no preview is open; on phones, fullscreen over the open one. '' = not shown.
+export const chatDoc = () => !slot.ready || !app.left ? '' : narrow.matches ? (slot.full ? app.right || app.left : '') : app.right ? '' : app.left
+// reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
+export const reader = {
+  get left() { return app.left },                                             // the document open in the left pane
+  get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
+  get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
+  get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins },
+  text, titleOf, catOf, lookup, quotedBy, PIN, XREF,
+  progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
+  open: k => app.promote(k), openMany: ks => app.openMany(ks),
+  candidates: () => { const q = app.q.trim() || app.lastQ; return q ? search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
+  addDoc, addCat, dropCats, removeDoc, put, rescan }                         // the document set: a document written / categories made or finished / the opened folder re-read
+export { T, transition, narrow, coarse, WORK, ns, lsKey, MdView, IcoChev }

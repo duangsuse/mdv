@@ -16,11 +16,11 @@ Ctrl+悬停:固定 / 选为上文	Ctrl+hover: pin / add to Chat context
 删除	Delete
 L/M/H/X/Y = 推理 low/medium/high/xhigh/max	L/M/H/X/Y = reasoning effort (low / medium / high / xhigh / max)
 0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档	0–10 = inject top N search results · or Ctrl+hover a doc
-删除你用 >>文字 记住了的 prompt · 单独输入: 清除阅读进度	Delete a prompt saved with >>text · alone: forget reading progress
+删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度	Delete a saved prompt or model (>>rm sw name) · alone: forget reading progress
 已清除阅读进度	Reading progress cleared
 预期阅读耗时	Expected reading time
 打开新文档时自动发送的 前缀+全文	Auto-send prefix + full text on each new doc
-把这段会话存成 chat/分类/文.md (或你选名字)	Save topic to chat/category/doc.md (or custom name)
+把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类	Save topic to chat/category/doc.md · >>good name: into the all category of the docs
 您定义的任务	Saved prompt
 >>md 已关闭	>>md off
 已记住,点输入框即可复用	Saved · Pick from input suggestions
@@ -62,7 +62,6 @@ mdRoot(文档目录)	Docs folder (mdRoot)
 >>md: 之后每打开一篇没发过的文档,自动发送「{}」+ 全文(刷新页面前有效)	>>md: auto-send "{}" + full text whenever you open a new doc (until reload)
 将注入 {} 篇,点预览可撤回	Queued {} doc(s) · Click preview to remove
 默认推理深度: {}	Default reasoning effort: {}
-替换当前 {} 条未保存的对话?	Replace {} unsaved message(s)?
 撤回失败: {}	Revert failed: {}
 {} 个文件	{} file(s)
 上文 · {}	Context · {}
@@ -73,3 +72,11 @@ mdRoot(文档目录)	Docs folder (mdRoot)
 OpenRouter / ZenMux token · Magpie本机	OpenRouter / ZenMux token · local Magpie (sk-magpie-…)
 推理	Thinking
 ⚠ 已到 {} 轮上限 · 说「继续」接着做	⚠ Reached the {}-round limit · say "continue" to go on
+已删除模型: {}	Removed model: {}
+话题已存档 · 点左上角切回	Topic filed away · click the title (top left) to switch back
+还没有存档的话题 · Ctrl J 新建	No filed topics yet · Ctrl+J starts a new one
+最近话题 · Ctrl J 新建	Recent topics · Ctrl+J for a new one
+最近话题 · 只有 >>good 才会存成文件	Recent topics · only >>good makes a file
+切到话题 · {}	Switched to topic · {}
+已存为 {}	Saved as {}
+已有同名文档: {}	A document of that name exists: {}

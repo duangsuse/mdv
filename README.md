@@ -45,7 +45,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
 
 ## AI Companion & Editing
 
-Continue a single topic across multiple articles. Press `Ctrl+J` to clear and start fresh.
+Continue a single topic across multiple articles. Press `Ctrl+J` to file the topic away and start fresh: the 8 most recent topics wait under the title (top left of the chat) and can be switched back to. `>>good` saves the topic as a file (`chat/…`); `>>good <name>` makes it a document `all/<name>` in the docs.
 
 On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: enter an API token (OpenRouter `sk-or-…`, ZenMux `sk-payg-…`/`sk-subs-…`, or the Magpie app on this machine `sk-magpie-…`, which listens on `127.0.0.1:3425`) to enable, or click **Try mock mode** for zero-config testing.
 
@@ -57,10 +57,10 @@ On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: e
   - Click `[L12-L18]` anchors in replies to jump back and highlight the matching passage in the left pane (opens the article automatically when referencing another doc).
   - Right-click any paragraph in the body (with no text selected) to flash the matching reference in the chat pane; right-click again to cycle to the next occurrence.
 - **Input & controls**: `Enter` sends, `Shift+Enter` enters the multiline draft area; sending while generating automatically queues your next message.
-- Double-click a message to copy; click your own sent message to edit and resubmit; hold `Ctrl` to temporarily fold AI replies for easier review of your prompts.
+- Double-click a message to copy (for a reply with anchors, a colour-coded overlay shows where each anchor points in the document until you scroll); click your own sent message to edit and resubmit; hold `Ctrl` to temporarily fold AI replies and tool calls for easier review of your prompts.
 - **Common `>>` commands** (type `>>` in the input box to pick directly):
   - `>>L` / `>>M` / `>>H` / `>>X` / `>>Y`: set reasoning effort (append a question for one turn; send alone to set as default, send again to clear)
-  - `>>sw <name>`: switch model (`neon`, `grok`, `haiku`, `dpsc`)
+  - `>>sw <name>`: switch model (`neon`, `astra`, `haiku`, `dpsc`); an id it has not seen (`>>sw vendor/model`) is remembered like a prompt, and `>>rm sw <name>` removes any model, presets included
   - `>><custom prompt>`: save a frequent instruction to the quick list for reuse; `>>rm <prompt>` deletes it; a bare `>>rm` forgets reading progress
 
 ## Self-Hosting & Site Admin
@@ -75,7 +75,7 @@ python3 -m http.server 8765
 # Open http://localhost:8765/
 ```
 
-The offline cache name (`CACHE` in `sw.js`) is bumped by a commit hook: run `git config core.hooksPath .githooks` once per clone.
+The offline cache of the app's own code (`CACHE` in `sw.js`) is renamed by a commit hook, and the old one is deleted on upgrade; documents, `index.json` and fonts sit in a separate unversioned cache that survives upgrades. Run `git config core.hooksPath .githooks` once per clone.
 
 Common URL parameters:
 

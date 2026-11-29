@@ -1,6 +1,6 @@
 // The app model + document sources: a plain object. Views read it; Mithril redraws after every event, so views just declare.
 // One way: state lives here (and in chat.js's `chat`), only actions change it, views never write it while rendering.
-// Gesture state and reusable view pieces are in kit.js; the scroll area in scroll.js.
+// Gesture state, reusable view pieces, scroll areas and the seam to the chat are in kit.js.
 // Persisted fields are accessors (assign to save), so nothing has to remember to call save().
 // ?lang= (default: the browser's language) picks <lang>.tsv (next to the page, or in the repo root for a gh/ mdroot), then its short form (en-US → en); Chinese is the source language.
 // i18n: `"中文".T` / T`余下${n}项` look the text up there ("key⇥value" per line; {} marks a ${} slot); a missing file or key shows the literal.
@@ -27,7 +27,7 @@ export const lsKey = 'mdv.'                                // localStorage prefi
 
 // The opened folder is laid over wherever the documents come from (the web, or a folder): what the chat writes lands there, the source itself is never touched
 // and index.json is never edited. Documents that exist only in that folder (new categories included) simply join the drawer by being there.
-export const WORK = /^(?:[a-z][\w-]*\.[^./\s]+|tmp)$/i       // the only new folders the chat may make: prefix.分类 (en.PNP, zh.PNP, short.PNP: a copy of 分类 being worked on) or tmp
+export const WORK = /^(?:tmp|my\.[^/\\.][^/\\]*|[a-z][\w-]*\.[^./\s]+)$/i       // the only new folders the chat may make: prefix.分类 (en.PNP, zh.PNP, short.PNP: a copy of 分类 being worked on), my.目录 (any name: the reader's own folder, finished by dropping "my.") or tmp
 let mounted = false
 // pending: a folder is remembered but not readable yet (after a reload Chrome asks again). Its documents are missing from the index for now,
 // so references to them (pins, history, the #hash) must be kept, not pruned as stale — see app.load and rescan.
@@ -68,7 +68,6 @@ export const app = {
   left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)
   drawer: false, sticky: false,             // sticky: opened by click (a hover-opened drawer closes when the pointer leaves)
   barCount: 0, q: '', lastQ: '',             // q: the search box text (a #tag in a document fills it) · lastQ: the last query the box was left with (chat >>N)
-  onPin: null,                              // (k, pinned) => …: the chat stages pinned docs as context
   site: {},                                 // {title, logos} from index.json (TI, NAV_LOGOS)
   vt: false,                                // vt: a view transition is animating (leaving panes needn't wait)
 
@@ -85,7 +84,8 @@ export const app = {
   hover(k, after) { clearTimeout(this.hovering); this.hovering = setTimeout(() => { this.preview(k); after?.() }, 100) },   // pills, drawer items, search hits
   unhover() { clearTimeout(this.hovering) },
   closePreview() { if (this.right) this.show(this.left) },
-  togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k); this.onPin?.(k, on) },
+  togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
+    dispatchEvent(new CustomEvent('mdv:pin', { detail: { k, on } })) },        // the chat stages pinned docs as context (kit.js: the chat seam)
   markRead(k) { if ((this.read[k] || 0) < 100) this.read = Object.fromEntries(Object.entries({ ...this.read, [k]: 100 }).slice(-200)) },     // read without scrolling: it fits one screen and stayed open for its expected reading time
   keepScroll(k, top, frac = null) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
     const { [k]: _, ...rest } = this.scroll; this.scroll = Object.fromEntries(Object.entries({ ...rest, [k]: top }).slice(-60))
@@ -171,6 +171,10 @@ const xrefs = () => { if (refs) return refs; refs = new Map()
   for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]; if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
   return refs }
 export const quotedBy = k => [...xrefs().get(k) ?? []]
+// What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories (##pin first, then ##xref), anything else is hits (capped; `more` = how many were cut)
+export const lookup = q => { const typing = /^##(\S*)$/.exec(q)
+  if (typing) return { cats: [...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase())) }
+  const all = search(q), cap = q.startsWith('#') ? 40 : 12; return { hits: all.slice(0, cap), more: Math.max(0, all.length - cap) } }
 export const search = q => {                  // all terms must appear (title or body); title matches first
   const cat = /^##(\S*)\s*/.exec(q), xref = cat?.[1].toLowerCase() === XREF, titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
   const pool = !cat ? app.docs : cat[1].toLowerCase() === PIN ? app.pins.filter(k => app.docs.includes(k))   // pins that exist, in pin order
