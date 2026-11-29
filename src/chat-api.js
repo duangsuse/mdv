@@ -1,6 +1,6 @@
 // The one seam between the chat UI (chat.js) and the outside world: models, token, folder, completion, topic storage.
-// Phase 1: completion is a MOCK (a dictionary of canned replies). To go live, replace `api.complete` (OpenAI-compatible
-// /chat/completions + SSE for openrouter / zenmux, see `request`) — nothing else in the UI changes.
+// completion: the token's provider (openrouter / zenmux) is called for real (`live`: OpenAI-compatible /chat/completions + SSE + tool calls);
+// the token "mock" answers from a small dictionary of canned replies instead.
 
 import { sh, kv } from './sh.js'
 import { WORK, ns, lsKey } from './store.js'
@@ -15,7 +15,9 @@ const BUDGET = { low: 1024, medium: 4096, high: 16384, xhigh: 32768, max: 65536 
 
 // provider from the key prefix
 const PROVIDERS = [[/^sk-or-/, 'openrouter', 'https://openrouter.ai/api/v1/chat/completions'],
-  [/^sk-(payg|subs)-/, 'zenmux', 'https://zenmux.ai/api/v1/chat/completions'], [/^mock$/i, 'mock', '']]
+  [/^sk-(payg|subs)-/, 'zenmux', 'https://zenmux.ai/api/v1/chat/completions'],
+  [/^sk-magpie-/, 'magpie', 'http://127.0.0.1:3425/v1/chat/completions'],   // Magpie on this machine (its gateway key)
+  [/^mock$/i, 'mock', '']]   // "mock": canned replies (the setup dialog's "Try mock mode")
 const detect = tok => PROVIDERS.find(([re]) => re.test(tok.trim()))
 
 // the request body a real implementation would POST (shown in the mock's reasoning block, so the effort mapping is visible)
@@ -55,7 +57,7 @@ const DICT = [
   [/上文|context|注入/i, (q, L, ctx) => ctx.length ? `当前上下文里有 ${ctx.length} 篇额外文档:\n\n${ctx.map(c => '- ' + c).join('\n')}` : '没有额外注入的文档。试试输入 `>>2` 回车,再提问。'],
 ]
 const reasoningOf = (req, effort) => { if (!effort) return ''
-  const r = body(req).reasoning; return `<details open><summary>推理 · ${effort}</summary>\n\n${r.max_tokens ? 'thinking budget ' + r.max_tokens + ' tokens(Gemini)' : 'reasoning effort ' + r.effort}\n\n</details>\n\n` }
+  const r = body(req).reasoning; return `${effort}: ${r.max_tokens ? 'thinking budget ' + r.max_tokens + ' tokens (Gemini)' : 'reasoning effort ' + r.effort}\n` }
 
 const sleep = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok, ms)
   signal?.addEventListener('abort', () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')) }) })
@@ -83,12 +85,12 @@ export const fromMd = md => {
 // ---- tools, pi style: read / write / edit / ls. Paths are relative to mdRoot and at most 分类/文.md deep (chat.js runs them through sh) ----
 export const TOOLS = [
   { name: 'read', description: 'Read a document. path: 分类/文.md', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
-  { name: 'write', description: 'Create or overwrite a document (overwriting an existing one: the reader approves first). path: 分类/文.md — the category must exist: make a work folder with mkdir first. Every change is listed for the reader, who can undo it.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-  { name: 'edit', description: 'Replace one exact occurrence of oldText with newText in a document (the reader approves first).', parameters: { type: 'object', properties: { path: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' } }, required: ['path', 'oldText', 'newText'] } },
+  { name: 'write', description: 'Create or overwrite a document (overwriting an existing one: the reader approves first; pinned documents are read-only). One document per call. path: 分类/文.md — the category must exist: make a work folder with mkdir first. Every change is listed for the reader, who can undo it.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
+  { name: 'edit', description: 'Replace one exact occurrence of oldText with newText in a document (the reader approves first; pinned documents are read-only).', parameters: { type: 'object', properties: { path: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' } }, required: ['path', 'oldText', 'newText'] } },
   { name: 'grep', description: 'Full-text search over all documents. Plain words must all appear; "# words" searches titles only; "##分类 words" searches inside one category.', parameters: { type: 'object', properties: { pattern: { type: 'string' } }, required: ['pattern'] } },
-  { name: 'viewer', description: 'Open a document in the reader\'s viewer (it becomes the left pane). path: 分类/文.md', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
+  { name: 'viewer', description: 'Open documents in the reader\'s viewer, for a spot check: the first becomes the left pane, and all (up to 5) replace the reader\'s recent-history entries. paths: ["分类/文.md", …]', parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' } } }, required: ['paths'] } },
   { name: 'mkdir', description: 'Make a work folder for new documents, e.g. a translation or a distillation of a category. path: "/name" — one level only, and name must be prefix.分类 (en.PNP, zh.PNP, short.PNP) or tmp.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
-  { name: 'finish-dirs', description: 'Finish work folders (the reader approves first): each prefix.分类 is moved out of the current docs root into a root of its own (en.PNP → <root>-en/PNP/, with an index.json), tmp is deleted.', parameters: { type: 'object', properties: { dirs: { type: 'array', items: { type: 'string' } } }, required: ['dirs'] } },
+  { name: 'finish-dirs', description: 'Finish work folders (the reader approves first): each prefix.分类 is moved out of the current docs root into a root of its own (en.PNP → <root>-en/PNP/, with an index.json), tmp is deleted. This cannot be undone.', parameters: { type: 'object', properties: { dirs: { type: 'array', items: { type: 'string' } } }, required: ['dirs'] } },
   { name: 'ls', description: 'List a folder: "" = categories, "分类/" = documents. A trailing / marks a folder.', parameters: { type: 'object', properties: { path: { type: 'string' } } } }]
 
 // mock scripts: [pattern, steps]. A step gets the tool results so far (strings) and returns calls [[name, args]…] or the final text.
@@ -101,7 +103,7 @@ const SCRIPTS = [
   [/^\s*(完成|整理|finish)/i, [() => [['ls', { path: '' }]], r => { const dirs = r[0].split('\n').map(x => x.replace(/\/$/, '')).filter(x => WORK.test(x)); return dirs.length ? [['finish-dirs', { dirs }]] : '没有 prefix.分类 / tmp 工作文件夹可整理(mock)。' }, r => `整理好了(mock):\n\n\`\`\`\n${r.at(-1)}\n\`\`\``]],
   [/改写|润色|\brewrite\b/i, [(r, d) => [['read', { path: d + '.md' }]], (r, d) => { const l = r[0].split('\n').find(x => x.trim()) ?? ''; return [['edit', { path: d + '.md', oldText: l, newText: l + ' ✎' }]] }, r => `改写结果(mock): ${r.at(-1)}`]],
   [/搜索|查找|\bgrep\b/i, [() => [['grep', { pattern: '#math' }]], r => `搜索 \`#math\`(mock):\n\n\`\`\`\n${r[0]}\n\`\`\``]],
-  [/打开|\bviewer\b/i, [() => [['grep', { pattern: 'forif' }]], r => [['viewer', { path: /^(.*?\.md)/.exec(r[0])?.[1] ?? '' }]], r => `已打开(mock): ${r.at(-1)}`]],
+  [/打开|\bviewer\b/i, [() => [['grep', { pattern: 'forif' }]], r => [['viewer', { paths: r[0].split('\n').map(x => /^(.*?\.md)/.exec(x)?.[1]).filter(Boolean).slice(0, 3) }]], r => `已打开(mock): ${r.at(-1)}`]],
   [/列出|\bls\b|\blist\b/i, [() => [['ls', { path: '' }]], r => [['ls', { path: first(r[0]) }]], r => `目录(mock):\n\n${r.map(x => '```\n' + x + '\n```').join('\n\n')}`]],
   [/读取|\bread\b/i, [(r, d) => [['read', { path: d + '.md' }]], r => `读到了 ${r[0].length} 个字符(mock)。开头:\n\n> ${r[0].replace(/\s+/g, ' ').slice(0, 80)}`]],
   [/写入|\bwrite\b|新建|创建/i, [() => [['write', { path: '草稿/笔记一.md', content: '# 笔记一\n\n这是 mock 写入的第一份文档。\n' }], ['write', { path: '草稿/笔记二.md', content: '# 笔记二\n\n这是 mock 写入的第二份文档。\n' }]], r => `处理了 ${r.length} 个文件(mock):\n\n${r.map(x => '- ' + x).join('\n')}`]],
@@ -121,8 +123,34 @@ export const api = {
   setMdRoot: name => kv.set('mdroot', name || null),
   ensure: () => sh.ensure(),                                            // needs a user gesture: call from Enter
 
+  // the real thing: OpenAI-compatible /chat/completions, streamed (SSE). Yields the same as the mock: text deltas, then the tool calls.
+  async *live({ model, messages, effort, signal }, url, token) {
+    const wire = messages.map(x => x.role === 'toolResult' ? { role: 'tool', tool_call_id: x.toolCallId, content: x.content.map(c => c.text).join('') }
+      : x.toolCalls?.length ? { role: 'assistant', content: x.content || null, tool_calls: x.toolCalls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) } })) } : x)
+    if (/^sk-magpie-/.test(token.trim())) model = 'auto/' + model.split('/').pop()     // Magpie names its models auto/<name>
+    const res = await fetch(url, { method: 'POST', signal, headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token.trim() },
+      body: JSON.stringify({ ...body({ model, messages: wire, effort }), tools: TOOLS.map(t => ({ type: 'function', function: t })) }) })
+    if (!res.ok) throw new Error(res.status + ' ' + (await res.text().catch(() => '')).slice(0, 300))
+    const dec = new TextDecoder(), calls = []; let buf = ''
+    for await (const chunk of res.body) { buf += dec.decode(chunk, { stream: true })
+      const lines = buf.split('\n'); buf = lines.pop()
+      for (const l of lines) { if (!l.startsWith('data:')) continue                        // ": PROCESSING" keep-alives and blank lines
+        const data = l.slice(5).trim(); if (!data || data === '[DONE]') continue
+        let j; try { j = JSON.parse(data) } catch { continue }
+        if (j.error) throw new Error(j.error.message ?? JSON.stringify(j.error))
+        const d = j.choices?.[0]?.delta; if (!d) continue
+        const r = d.reasoning_content ?? d.reasoning; if (r) yield { think: r }          // thinking tokens (openrouter: reasoning, others: reasoning_content)
+        if (d.content) yield d.content
+        for (const t of d.tool_calls ?? []) { const c = calls[t.index ?? 0] ??= { id: '', name: '', raw: '' }
+          if (t.id) c.id = t.id; if (t.function?.name) c.name += t.function.name; if (t.function?.arguments) c.raw += t.function.arguments } } }
+    for (const c of calls) { let args = {}; try { args = JSON.parse(c.raw || '{}') } catch {} yield { id: c.id || 'call_' + Math.random().toString(36).slice(2, 8), name: c.name, args } } },
+
   // async-iterate the reply text. messages: [{role, content}] (system messages carry the hashline-numbered documents)
-  async *complete({ model, messages, effort, signal }) {            // yields text deltas (strings) and tool calls ({id, name, args})
+  async *complete(req) {                                               // yields text deltas (strings), thinking deltas ({think}) and tool calls ({id, name, args})
+    const token = (await kv.get('token')) ?? '', p = detect(token)
+    if (p && p[1] !== 'mock') return yield* this.live(req, p[2], token)
+    if (!p && token.trim()) throw new Error('unknown token: sk-or-… (OpenRouter), sk-payg-/sk-subs-… (ZenMux) or mock')
+    const { model, messages, effort, signal } = req
     const lastUser = messages.findLastIndex(x => x.role === 'user'), q = strOf(messages[lastUser] ?? { content: '' })
     const results = messages.slice(lastUser + 1).filter(x => x.role === 'toolResult').map(x => x.content[0].text)
     const doc = messages.find(x => strOf(x).startsWith('# DOC '))?.content ?? ''
@@ -139,7 +167,9 @@ export const api = {
         if (!used) yield '好的,我来处理。(mock)\n'
         for (const [n, a] of o) yield call(n, a)
         return } }
-    let slow = false, out = reasoningOf({ model, messages: [], effort }, effort)
+    let slow = false, out = ''
+    const think = reasoningOf({ model, messages: [], effort }, effort)
+    if (think) for (const w of think.match(/.{1,12}/gs)) { yield { think: w }; await sleep(40, signal) }      // the reasoning stream (own deltas, not part of the text)
     if (only && anchors.length) out += `这是对所选原文的解读(mock):它在讲上面引用的这一段。\n\n${anchors.at(-1)}`
     else if (anchors.length) out += `你引用了原文的 ${anchors.join('、')}。(mock)这一段的大意是:先提出观点,再给例子。\n\n${anchors.at(-1)}`
     else { const hit = DICT.find(([re]) => re.test(q)); slow = hit?.[2] === 'slow'; out += hit ? hit[1](q, L, ctx) : `${human(q)}\n\n(mock · 说「你好」看我会什么 · 文章开头 [[L${lineNo(L, 0)}-L${lineNo(L, 1)}]])` }

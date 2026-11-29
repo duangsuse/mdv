@@ -84,7 +84,7 @@ const Html = { view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
 
 const IcoQuote = () => m('svg.q-ico', { viewBox: '0 0 24 24' },
   m('path', { d: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z' }))
-const IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
+export const IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
   m('path', { d: 'M7 10l5 5 5-5', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
 
 // Expand/collapse animation, reflow-conscious: layout is read twice per toggle (before/after the state

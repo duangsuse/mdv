@@ -107,6 +107,7 @@ export const app = {
       this.syncUrl(); m.redraw.sync() }
     this.vt = transition && !slide && !!document.startViewTransition
     this.vt ? document.startViewTransition(apply) : apply() },
+  openMany(ks) { this.history = [...new Set([...ks, ...this.history])].slice(0, 5); this.promote(ks[0]) },   // the chat's viewer: several docs at once, they take the places of the recent-history entries (pins stay)
   visit(k) { if (!this.history.includes(k)) this.history = [k, ...this.history].slice(0, 5) },   // new docs enter at the front; revisits never reorder
   openDrawer(sticky) { this.drawer = true; this.sticky = sticky },
   expandAll() { this.rows = this.mostRows; this.openDrawer(true) },            // 余下N项: show everything

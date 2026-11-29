@@ -47,7 +47,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
 
 Continue a single topic across multiple articles. Press `Ctrl+J` to clear and start fresh.
 
-On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: enter an API token (supports OpenRouter / ZenMux / desktop `usemagpie.ai`) to enable, or click **Try mock mode** for zero-config testing.
+On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: enter an API token (OpenRouter `sk-or-…`, ZenMux `sk-payg-…`/`sk-subs-…`, or the Magpie app on this machine `sk-magpie-…`, which listens on `127.0.0.1:3425`) to enable, or click **Try mock mode** for zero-config testing.
 
 **To save chats, edit articles, or batch-generate new documents, open your local collection folder in a Chromium-based browser.**
 

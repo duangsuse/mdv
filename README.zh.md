@@ -47,7 +47,7 @@
 
 同一话题可跨多篇文章连续聊。 `Ctrl+J` 清空重开。
 
-桌面端**右键 `TLDR`**（手机端轻点 `TLDR`）打开 Chat 设置：填入 API Token（支持 OpenRouter / ZenMux / 桌面 usemagpie.ai）即可启用，或点「用 mock 试试」零配置体验。
+桌面端**右键 `TLDR`**（手机端轻点 `TLDR`）打开 Chat 设置：填入 API Token（OpenRouter `sk-or-…`、ZenMux `sk-payg-…`/`sk-subs-…`，或本机 Magpie 应用 `sk-magpie-…`，监听 `127.0.0.1:3425`）即可启用，或点「用 mock 试试」零配置体验。
 
 **若需保存对话、编辑或批量生成新文档，可在 Chromium 系浏览器中点击打开本地文集文件夹。**
 

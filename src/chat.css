@@ -6,9 +6,10 @@
 @keyframes bulbsoft{0%{filter:brightness(.7)}12%{filter:brightness(1.3)}26%{filter:brightness(.8)}42%{filter:brightness(1.18)}64%{filter:brightness(.95)}100%{filter:none}}
 .chat.bulb .msg.u,.chat.bulb .msg.a>.body{animation:bulbsoft .8s linear}
 .chat .head{flex:none;position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 1rem;font:12px ui-monospace,monospace;color:var(--dim);border-bottom:1px solid var(--line)}
+.chat .clk{flex:none;min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums} .chat .clk.on{color:var(--accent)}
 .chat .ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat .mod{color:var(--accent);flex:none}
 /* the log is a .scroll (ui.css: native scroll + elastic overscroll glow) whose one child is a .doc, the same column the articles use */
-.log{flex:1;min-height:0}
+.log{flex:1;min-height:0} .log.has{overflow-y:scroll}   /* with messages the scrollbar is always there (no width jump when the log grows past one screen) */
 .log>.doc{box-sizing:border-box;min-height:100%;padding:1rem 1rem 1.2rem;display:flex;flex-direction:column;gap:.8rem}
 .log>.doc>*{flex:none}
 .hint,.inj{color:var(--dim);font:12px/1.6 ui-monospace,monospace;text-align:center;margin:auto 0}
@@ -58,6 +59,9 @@
 .msg.c:hover{border-color:var(--accent)} .msg.c .cl i{font-style:normal;display:inline-block;width:1.3em;color:var(--green)} .msg.c b{color:var(--fg);font-weight:600;margin-right:.3em}
 .msg.c.err .cl i{color:var(--red)} .msg.c .cl em{color:var(--accent)}
 .msg.c pre{margin:.3rem 0 .1rem;max-height:14em;overflow:auto;white-space:pre-wrap;word-break:break-word;color:var(--fg)}
+.tgq.th{align-self:stretch;margin:0} .tgq.th .q-body{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--dim);font-size:.92em;line-height:var(--lh)}
+.tgq.th:not(.expanded) .q-body{height:calc(var(--lines) * var(--lh))}      /* fixed: never grows while streaming */
+.tgq.th.expanded .q-body{max-height:24em;overflow:auto}
 .msg.c.ask{border:1px dashed var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--fg)} .msg.c.ask .cl i{color:var(--accent)}
 
 /* session changes (top right): +a −b chip, the file list under it */

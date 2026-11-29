@@ -44,7 +44,6 @@ Ctrl+Enter 发送 · Esc 返回输入框	Ctrl+Enter: send · Esc: return to inpu
 mock 模式已就绪	Mock mode ready
 已保存 token	Token saved
 Chat 初始设置	Chat setup
-OpenRouter / ZenMux token · mock	OpenRouter / ZenMux token or "mock"
 话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md	Topics save only via >>good to chat/<category>/<name>.md
 此浏览器不能打开文件夹(需要 Chromium)	Folder access requires a Chromium browser
 打开 chat 文件夹…	Open local folder…
@@ -71,3 +70,6 @@ mdRoot(文档目录)	Docs folder (mdRoot)
 文件夹: {}	Folder: {}
 最近与固定	Pins and recent
 被引用	quoted
+OpenRouter / ZenMux token · Magpie本机	OpenRouter / ZenMux token · local Magpie (sk-magpie-…)
+推理	Thinking
+⚠ 已到 {} 轮上限 · 说「继续」接着做	⚠ Reached the {}-round limit · say "continue" to go on
