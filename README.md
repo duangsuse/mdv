@@ -14,8 +14,10 @@ A dual-pane reader built for long-form essays and note collections: instant hove
   - `# term`: search titles only (space after `#`)
   - `##category term`: search within a specific category (type `##` to autocomplete categories)
   - `##pin term`: search only among pinned articles
+  - `##xref`: the articles other articles quote with `#q:ID`, most quoted first, with who quotes them; `##xref term` searches among them, and the term may also name a quoting article (reverse lookup)
   - `#tag` pills in the body are clickable; `#q:ID` points to the quoted article in the collection (dimmed if not collected); `#id` opens the source link resolved via `?T_ME=…`
 - **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinned articles stay on the left of the top bar and are automatically added to the AI chat context.
+- **Keyboard & progress**: `[` `]` step through the bar (pins, then recents), `j` `k` the previous / next article of the current category (not while typing). Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
 - **TLDR skim**: Long quote blocks collapse to 4 lines by default; click to expand or fold. Click `TLDR:N` in the top bar (long-press on mobile) to fade out all folded long blocks and skim the main text.
 - **Themes**: Click the moon icon (top right) to switch between 4 dark themes (`ristretto`, `tokyo-night`, `gruvbox`, `osaka-jade`) and 3 light themes (`rose-pine`, `rustbook`, `github`); your choice is saved automatically.
 
@@ -59,7 +61,7 @@ On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: e
 - **Common `>>` commands** (type `>>` in the input box to pick directly):
   - `>>L` / `>>M` / `>>H` / `>>X` / `>>Y`: set reasoning effort (append a question for one turn; send alone to set as default, send again to clear)
   - `>>sw <name>`: switch model (`neon`, `grok`, `haiku`, `dpsc`)
-  - `>><custom prompt>`: save a frequent instruction to the quick list for reuse; `>>rm <prompt>` deletes it
+  - `>><custom prompt>`: save a frequent instruction to the quick list for reuse; `>>rm <prompt>` deletes it; a bare `>>rm` forgets reading progress
 
 ## Self-Hosting & Site Admin
 
@@ -72,6 +74,8 @@ python3 -m http.server 8765
 #http-server -p 8765 -c 1 &
 # Open http://localhost:8765/
 ```
+
+The offline cache name (`CACHE` in `sw.js`) is bumped by a commit hook: run `git config core.hooksPath .githooks` once per clone.
 
 Common URL parameters:
 

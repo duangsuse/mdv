@@ -1,7 +1,7 @@
 // Stale-while-revalidate, nothing hard-coded: every same-or-cross-origin GET is answered from the cache at once and refreshed in the background,
 // so whatever was read once (app files, index.json, documents, the icon font) keeps working offline. The first visit caches as it loads.
 // Never on localhost (index.html does not register it there, and removes one registered earlier): development must see its edits.
-const CACHE = 'mdv-v4', local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
+const CACHE = 'mdv-2611291508', local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
 
 addEventListener('install', () => skipWaiting())
 addEventListener('activate', e => e.waitUntil(

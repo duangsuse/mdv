@@ -1,0 +1,6 @@
+#!/bin/sh
+# Bump the service worker's cache name (sw.js: CACHE = 'mdv-…') whenever the app shell is part of the commit,
+# so browsers drop the previous cache on activate. Enable once per clone: git config core.hooksPath .githooks
+git diff --cached --name-only | grep -Eq '^(src/|vendor/|index\.html$|[^/]+\.tsv$)' || exit 0
+v=$(date +%y%m%d%H%M)
+sed -i "s/CACHE = 'mdv-[^']*'/CACHE = 'mdv-$v'/" sw.js && git add sw.js

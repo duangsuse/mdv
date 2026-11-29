@@ -17,6 +17,11 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .more{color:var(--accent);border-style:dashed}
 .pill:hover,.more:hover{color:var(--accent);border-color:var(--accent)}
 .pill.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+/* reading progress (--p set by docItem): a tint that fills the pill / row from the left */
+.pill[style*="--p"]{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 22%,transparent) var(--p),transparent 0)}
+.pill.on[style*="--p"]{background:linear-gradient(90deg,var(--accent) var(--p),color-mix(in srgb,var(--accent) 72%,var(--bg)) 0)}
+.it[style*="--p"]{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent) var(--p),transparent 0)}
+.it[style*="--p"]:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,var(--surface2)) var(--p),var(--surface2) 0)}
 .pill.pv{color:var(--accent);border-color:var(--accent);border-style:dashed;font-style:italic}      /* temporary right pane */
 .pill.pin::before{content:"";width:5px;height:5px;margin-right:.6em;border-radius:50%;background:currentColor}
 .bar{flex:1;min-width:0;height:32px;display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -28,7 +33,7 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 
 /* ---- drawer: category columns, pulled down over the panes ---- */
 .drawer{position:absolute;left:0;right:0;top:100%;display:grid;grid-template-rows:0fr;visibility:hidden;--row:36px;
-  background:var(--bg);touch-action:none;user-select:none;-webkit-user-select:none;
+  background:var(--bg);user-select:none;-webkit-user-select:none;
   transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1),visibility 0s .26s}
 .drawer.open{grid-template-rows:1fr;visibility:visible;transition-delay:0s;border-bottom:1px solid var(--line)}
 .drawer.open::after{content:"";position:absolute;left:0;right:0;top:100%;height:14px;background:linear-gradient(#0005,transparent);pointer-events:none}   /* narrow shade instead of dimming: the preview below stays readable */
@@ -41,7 +46,9 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .it{display:flex;align-items:center;width:100%;height:var(--row);box-sizing:border-box;padding:0 .8rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:14px "Noto Sans CJK SC",system-ui,sans-serif;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:background .15s}
 .it:hover{background:var(--surface2)}
 .it.on{color:var(--accent);font-weight:600} .it.pv{color:var(--accent);font-style:italic}
-.it.pin::after{content:"";margin-left:auto;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd{flex:none;margin-left:auto;padding-left:.8em;color:var(--dim);font:11px ui-monospace,monospace;font-weight:400;font-style:normal}   /* expected reading time */
+.it.pin::after{content:"";margin-left:.6em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
 .grip{height:16px;cursor:ns-resize;touch-action:none;position:relative}
 .grip::after{content:"";position:absolute;left:40%;right:40%;top:6px;height:3px;border-radius:3px;background:var(--line);transition:background .15s}
 .grip:hover::after,.grip.drag::after{background:var(--accent)}
@@ -78,7 +85,7 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
   radial-gradient(ellipse 65% calc(var(--gy,0px) * .9 + .5rem) at 50% 0,color-mix(in srgb,var(--accent) calc(var(--gt,0) * 70%),transparent),transparent) no-repeat,
   radial-gradient(ellipse 110% calc(var(--gy,0px) * 1.8 + 1.5rem) at 50% 100%,color-mix(in srgb,var(--accent) calc(var(--gb,0) * 70%),transparent),transparent) no-repeat}
 .pane.l{width:var(--split);min-width:15cqw;max-width:85cqw;resize:horizontal}      /* the browser's own drag handle sits mid-screen */
-.pane.r{width:calc(100cqw - var(--split));border-left:1px solid var(--line)}
+.pane.r{width:calc(100cqw - var(--split));border-left:1px solid var(--line);margin-top:var(--dh,0px);height:calc(100% - var(--dh,0px))}      /* starts below the open drawer (--dh, nav.js) */
 .panes.sizing .pane{transition:none}
 .panes.solo .pane{resize:none}
 @starting-style{.pane{opacity:0;transform:translateX(calc(var(--slot) * var(--split) + 36px))}}
@@ -100,7 +107,6 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 @media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important}::view-transition-group(root){animation-duration:0s}}
 
 /* ---- phones: one column (see narrow in store.js), header wraps, drawer scrolls ---- */
-.drawer .in.scroll{touch-action:pan-y}
 @media (max-width:860px){
   header{flex-wrap:wrap;gap:.5rem .6rem;padding:.5rem .7rem}
   .searchbox{order:1;flex:1} .search,.search:focus{width:100%}

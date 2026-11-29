@@ -1,5 +1,5 @@
 // Small header widgets.
-import { app, T, THEMES, LIGHT, titleOf, catOf, text, search, coarse, PIN, transition } from './store.js'
+import { app, T, THEMES, LIGHT, titleOf, catOf, text, search, coarse, PIN, XREF, transition } from './store.js'
 import { docItem, menu, locate, scrollPreview, flash } from './kit.js'
 import { foldedCount } from './md.js'
 import { tldrMain, openSetup } from './chat.js'
@@ -18,7 +18,7 @@ export const Tldr = { view: () =>
     `TLDR:${foldedCount()}`) }
 
 export const More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
-  m('button.more', { title: '展开全部分类 · 向上甩收回'.T, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
+  m('button.more', { title: '展开全部分类'.T, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
     app.drawer ? '收起'.T : T`余下${app.hiddenCount}项`) }
 
 // Ctrl K: title + full-text search ("#…" = titles only, "##分类 …" inside a category, "##pin …" inside the pinned docs). Results are a menu (kit.js) under the box; each hit is a docItem:
@@ -36,14 +36,14 @@ export const Search = () => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
     close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); app.q = ''; document.activeElement.blur() }
   const row = (h, at) => h.cat
-    ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.cat === PIN ? T`已固定 ${app.pins.length} 篇` : app.idx[h.cat].length)))
+    ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.cat === PIN ? T`已固定 ${app.pins.length} 篇` : h.cat === XREF ? T`被引用` : app.idx[h.cat].length)))
     : m('button.res', { key: h.k, title: 'Ctrl+悬停:固定 / 选为上文'.T,
         ...docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }) },
-      [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))), h.snip && m('.rs', mark(h))])
+      [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))), h.snip && m('.rs', h.w ? mark(h) : h.snip)])
   return { view() {
     const q = app.q, typing = /^##(\S*)$/.exec(q)                // "##" + a partial name: complete the category (##pin = the pinned docs, first)
     const hits = !focused ? [] : typing
-      ? [...app.pins.length ? [PIN] : [], ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase())).map(cat => ({ cat }))
+      ? [...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase())).map(cat => ({ cat }))
       : search(q).slice(0, q.startsWith('#') ? 40 : 12)
     return m('.searchbox', [
       m('input.search', { type: 'search', value: q, placeholder: focused ? '搜索时移到这下滚'.T : 'Ctrl K #本站'.T, autocomplete: 'off', name: 'q',

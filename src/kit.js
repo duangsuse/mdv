@@ -36,6 +36,8 @@ const pinHover = (e, k) => { if (!(e.ctrlKey || e.metaKey)) return false
   if (!at || Math.abs(e.clientX - at[0]) > 2 || Math.abs(e.clientY - at[1]) > 2) app.togglePin(k)
   return true }
 export const docItem = (k, { cls, enter, pick, found } = {}) => ({
+  'aria-current': k === app.left ? 'page' : null,
+  style: app.read[k] > 1 ? { '--p': app.read[k] + '%' } : null,       // reading progress: ui.css paints it behind the label
   class: cx(cls, k === app.left && 'on', k === app.right && 'pv', app.pins.includes(k) && 'pin'),
   onpointerenter: e => { enter?.(); if (e.pointerType === 'mouse' && !pinHover(e, k)) app.hover(k, found) },
   onpointerleave: () => app.unhover(),

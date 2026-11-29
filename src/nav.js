@@ -1,17 +1,8 @@
 // Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
-import { app, cx, titleOf } from './store.js'
+import { app, cx, titleOf, readLabel } from './store.js'
 import { docItem } from './kit.js'
 
 // Attrs to spread on an element. Use with CSS `touch-action:none; user-select:none` on that element.
-// Fling up: quick upward swipe. Listens on window, no pointer capture (capture would retarget the click).
-const flingUp = (onFling, { dist = 60, speed = .4 } = {}) => ({
-  onpointerdown(e) {
-    if (e.button || e.target.closest('[data-nofling]')) return
-    const y0 = e.clientY, t0 = e.timeStamp
-    addEventListener('pointerup', ev => {
-      const dy = y0 - ev.clientY
-      if (dy > dist && dy / (ev.timeStamp - t0 || 1) > speed) onFling() }, { once: true }) } })
-
 // Drag a handle vertically; reports whole `step`s moved since pointerdown.
 const dragSteps = (step, onSteps) => ({
   onpointerdown(e) {
@@ -23,8 +14,8 @@ const dragSteps = (step, onSteps) => ({
 
 let gridRows = 1                                         // rows of columns the drawer wraps into (measured)
 const measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offsetTop)).size
-// touch: a drawer that overflows must be pan-able (CSS .scroll); one that fits keeps touch-action:none so a fling closes it
-const scrollable = v => v.dom.classList.toggle('scroll', v.dom.scrollHeight > v.dom.clientHeight + 1)
+// The drawer lies over the panes: its height (animated, so measured as it changes) is published as --dh, and the right pane starts below it (ui.css), so a preview is never hidden behind the table
+const trackHeight = ({ dom }) => new ResizeObserver(() => document.documentElement.style.setProperty('--dh', dom.getBoundingClientRect().height + 'px')).observe(dom)
 const ROW = 36                                           // drawer row height, px (also --row in ui.css)
 
 // pills and drawer rows are docItems (kit.js): hover previews, Ctrl+hover pins, wheel scrolls the preview, click opens
@@ -46,7 +37,7 @@ export const Bar = {
     const box = bar.getBoundingClientRect()
     const n = [...bar.children].filter(p => { const r = p.getBoundingClientRect(); return r.top < box.top + 4 && r.right <= box.right + 1 }).length
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
-  view: () => m('.bar', { ...peek }, app.barDocs.map((k, i) =>
+  view: () => m('nav.bar', { 'aria-label': '最近与固定'.T, ...peek }, app.barDocs.map((k, i) =>
     m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }
 
 export const Drawer = {
@@ -55,14 +46,14 @@ export const Drawer = {
     const cols = Object.entries(app.idx).filter(([, ts]) => ts.length)
     const rows = Math.max(1, Math.min(app.rows, app.mostRows))
     return [
-      m('.drawer', { class: cx(app.drawer && 'open'), ...flingUp(close) },
-      m('.in', { 'data-scrolls': '', oncreate: scrollable, onupdate: scrollable }, [
+      m('.drawer', { class: cx(app.drawer && 'open'), oncreate: trackHeight },
+      m('.in', { 'data-scrolls': '' }, [
         m('.cols', { oncreate: measureGrid, onupdate: measureGrid }, cols.map(([cat, titles]) => m('.col', { key: cat }, [
           m('.ch', cat, titles.length > rows &&               // how many this column doesn't show
-            m('button.hid', { 'data-nofling': 1, title: '本栏未显示的项数 · 点击全部显示'.T, onclick: () => app.rows = titles.length }, '+' + (titles.length - rows))),
+            m('button.hid', { onclick: () => app.rows = titles.length }, '+' + (titles.length - rows))),
           titles.slice(0, rows).map(t => { const k = cat + '/' + t
-            return m('button.it', { key: t, ...docItem(k, { pick: () => { app.promote(k); close() } }) }, t) }),
+            return m('button.it', { key: t, ...docItem(k, { pick: () => { app.promote(k); close() } }) }, [m('span.nm', t), m('span.rd', { title: '预期阅读耗时'.T }, readLabel(k))]) }),
         ]))),
-        m('.grip', { 'data-nofling': 1, title: '拖动: 每栏行数 · 双击: 4 行'.T, ondblclick: () => app.rows = 4,
+        m('.grip', { title: '拖动: 裁剪行数 · 双击: 4 行'.T, ondblclick: () => app.rows = 4,
           ...dragSteps(ROW * gridRows, d => app.rows = Math.max(1, Math.min(app.mostRows, rows + d))) }),
       ]))] } }

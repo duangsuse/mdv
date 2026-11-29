@@ -86,8 +86,11 @@ export const app = {
   unhover() { clearTimeout(this.hovering) },
   closePreview() { if (this.right) this.show(this.left) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k); this.onPin?.(k, on) },
-  keepScroll(k, top) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
-    const { [k]: _, ...rest } = this.scroll; this.scroll = Object.fromEntries(Object.entries({ ...rest, [k]: top }).slice(-60)) }, 250) },
+  markRead(k) { if ((this.read[k] || 0) < 100) this.read = Object.fromEntries(Object.entries({ ...this.read, [k]: 100 }).slice(-200)) },     // read without scrolling: it fits one screen and stayed open for its expected reading time
+  keepScroll(k, top, frac = null) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
+    const { [k]: _, ...rest } = this.scroll; this.scroll = Object.fromEntries(Object.entries({ ...rest, [k]: top }).slice(-60))
+    if (frac != null) this.read = Object.fromEntries(Object.entries({ ...this.read, [k]: Math.round(Math.max(0, Math.min(1, frac)) * 100) }).slice(-200))   // read: where each scrollable doc was left, in % (the tint on pills / rows; null while the layout settles = unchanged)
+    m.redraw() }, 250) },
 
   load(idx) { // the whole index replaced (start-up, rescan, docs removed): forget stale keys — unless the folder is still pending (its documents only look stale)
     this.idx = idx; const ok = k => this.docs.includes(k), lost = !ok(this.left)
@@ -112,7 +115,7 @@ export const app = {
     history[replace ? 'replaceState' : 'pushState'](0, '', location.pathname + location.search + (this.left ? '#' + encodeURIComponent(this.left) : '')) },
 }
 Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5 }, lsKey))
-Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {} }, ns || lsKey))   // these name docs by "分类/文": they belong to one doc root
+Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {}, read: {} }, ns || lsKey))   // these name docs by "分类/文": they belong to one doc root
 if (!THEMES.includes(app.theme)) app.theme = THEMES[0]
 app.tldr = app.tldr === true                             // older versions stored "1"/"0"
 
@@ -122,13 +125,13 @@ const cache = new Map(), pull = k => sh.cat(pathOf(k)).then(t => t ?? '', () => 
 export const ids = {}
 const idOf = (k, t) => { for (const [n, v] of Object.entries(ids)) if (v === k) delete ids[n]       // each doc's leading "#id:N" → ids[N] = key
   const id = /^#id:(\d+)/.exec(t ?? '')?.[1]; if (id) ids[id] = k }
-export const put = (k, t) => { cache.set(k, t); idOf(k, t); m.redraw() }          // a document's text changed (written by the chat's tools, or reverted)
+export const put = (k, t) => { cache.set(k, t); idOf(k, t); refs = null; m.redraw() }          // a document's text changed (written by the chat's tools, or reverted)
 
 // The document set changes only here (and in app.load for a whole new index): the drawer, the text cache and `ids` stay in step.
 export const addCat = c => { if (!(c in app.idx)) { app.idx = { ...app.idx, [c]: [] }; m.redraw() } }
 export const addDoc = (k, t) => { const c = catOf(k), list = app.idx[c] || []; put(k, t)
   if (!list.includes(titleOf(k))) app.idx = { ...app.idx, [c]: [...list, titleOf(k)] } }
-const forgetText = k => { cache.delete(k); lower.delete(k); idOf(k, null) }
+const forgetText = k => { cache.delete(k); lower.delete(k); idOf(k, null); refs = null }
 export const removeDoc = k => { const c = catOf(k), list = (app.idx[c] || []).filter(t => t !== titleOf(k)), idx = { ...app.idx, [c]: list }
   if (!list.length && !WORK.test(c)) delete idx[c]               // a category left empty goes (a work folder made by mkdir stays, empty)
   forgetText(k); app.load(idx) }
@@ -147,24 +150,38 @@ export async function scan(keys) {            // 6 workers: load every source, f
   let i = 0
   await Promise.all(Array.from({ length: 6 }, async () => { for (let k; (k = keys[i++]);) {
     const t = cache.get(k) ?? await pull(k); cache.set(k, t); idOf(k, t) } }))
-  m.redraw() }
+  refs = null; m.redraw() }
 
 // Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.
 // Lower-cased copies are built lazily, on the first query (and rebuilt if a source changes).
 const lower = new Map()
+// Expected reading time in seconds: ~400 CJK characters or ~220 words a minute, never under 5 s (a hover must not count as reading).
+const secsMemo = new Map()
+export const readSecs = k => { const t = cache.get(k); if (!t) return 0
+  let e = secsMemo.get(k); if (e?.src !== t) { const cjk = (t.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length, words = (t.replace(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
+    secsMemo.set(k, e = { src: t, secs: Math.max(5, Math.round(cjk / 400 * 60 + words / 220 * 60)) }) }
+  return e.secs }
+export const readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 const lo = k => { const s = text(k); if (!s) return ''
   let e = lower.get(k); if (e?.src !== s) lower.set(k, e = { src: s, low: s.toLowerCase() }); return e.low }
-export const PIN = 'pin'                       // ##pin: the pseudo-category of pinned docs
+export const PIN = 'pin', XREF = 'xref'        // ##pin: the pseudo-category of pinned docs · ##xref: of the docs other docs quote (#q:ID), with who quotes them
+let refs = null                                // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
+const xrefs = () => { if (refs) return refs; refs = new Map()
+  for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]; if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
+  return refs }
+export const quotedBy = k => [...xrefs().get(k) ?? []]
 export const search = q => {                  // all terms must appear (title or body); title matches first
-  const cat = /^##(\S*)\s*/.exec(q), titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
+  const cat = /^##(\S*)\s*/.exec(q), xref = cat?.[1].toLowerCase() === XREF, titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
   const pool = !cat ? app.docs : cat[1].toLowerCase() === PIN ? app.pins.filter(k => app.docs.includes(k))   // pins that exist, in pin order
+    : xref ? app.docs.filter(k => quotedBy(k).length).sort((a, b) => quotedBy(b).length - quotedBy(a).length)   // most quoted first
     : app.docs.filter(k => catOf(k).toLowerCase().includes(cat[1].toLowerCase()))
   const terms = q.slice(cat ? cat[0].length : titleOnly ? 1 : 0).toLowerCase().split(/\s+/).filter(Boolean)
-  if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: '' })) : []
-  return pool.flatMap(k => {
-    const t = titleOf(k).toLowerCase(), b = titleOnly ? '' : lo(k)
-    if (!terms.every(w => t.includes(w) || b.includes(w))) return []
+  const who = k => { const by = quotedBy(k); return '← ' + by.length + ' · ' + by.map(titleOf).join(' · ') }      // ##xref: how many quote it, and who
+  if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: xref ? who(k) : '' })) : []
+  const hits = pool.flatMap(k => {
+    const t = titleOf(k).toLowerCase(), b = titleOnly ? '' : lo(k), by = xref ? quotedBy(k).map(x => titleOf(x).toLowerCase()).join('\n') : ''   // reverse lookup: a term can also name a quoting doc
+    if (!terms.every(w => t.includes(w) || b.includes(w) || by.includes(w))) return []
     const w = terms.find(w => b.includes(w)), i = w ? b.indexOf(w) : -1
     return [{ k, w, title: terms.every(w => t.includes(w)),
-      snip: i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
-    .sort((a, b) => b.title - a.title) }
+      snip: xref && i < 0 ? who(k) : i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
+  return xref ? hits : hits.sort((a, b) => b.title - a.title) }

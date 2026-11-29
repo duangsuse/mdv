@@ -43,11 +43,11 @@ export const bounce = pane => {
   pane.addEventListener('touchend', lift); pane.addEventListener('touchcancel', lift) }
 
 // The scroll area every scroller uses (document panes, the chat log): attrs to spread on it. Elastic overscroll; with `memo`
-// it also goes back to where it was left: memo = { at: () => top | null (content not there yet), save: top => … }.
+// it also goes back to where it was left: memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }.
 // `at` is asked on create and on each update until it answers once.
-const placed = new WeakSet()
+const placed = new WeakMap()                             // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
 const place = (dom, memo) => { if (!memo || placed.has(dom)) return; const top = memo.at(); if (top == null) return
-  placed.add(dom); dom.scrollTop = top; requestAnimationFrame(() => dom.scrollTop = top) }
+  placed.set(dom, performance.now()); dom.scrollTop = top; requestAnimationFrame(() => dom.scrollTop = top) }
 export const scrollArea = memo => ({
-  oncreate: ({ dom }) => { place(dom, memo); bounce(dom); if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop)) },
+  oncreate: ({ dom }) => { place(dom, memo); bounce(dom); if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop, performance.now() - (placed.get(dom) ?? Infinity) > 1000 ? dom.scrollTop / Math.max(1, dom.scrollHeight - dom.clientHeight) : null)) },
   onupdate: ({ dom }) => place(dom, memo) })

@@ -111,7 +111,6 @@ const strOf = x => typeof x.content === 'string' ? x.content : ''
 
 export const api = {
   models: MODELS,
-  detect: tok => detect(tok)?.[1] ?? '',
   body,
   async init() { const token = await kv.get('token'), dir = await kv.get('dir')
     return { ready: !!token, provider: token ? detect(token)?.[1] ?? '' : '', folder: dir?.name ?? '', mdRoot: await kv.get('mdroot') ?? '' } },

@@ -50,7 +50,16 @@ const BARE = /(?<![\w"'(<\]=])https?:\/\/[^\s<>"'）)\]，。、；：！？」�
 const park = (md, urls) => md.split(/(```[\s\S]*?```|`[^`\n]*`|\]\([^)\n]*\)|<[^>\n]+>)/).map((x, i) => i % 2 ? x : x.replace(BARE, u => {
   const tail = /[.,;:!?]+$/.exec(u)?.[0] ?? ''; urls.push(tail ? u.slice(0, -tail.length) : u); return `\u0001${urls.length - 1}\u0001${tail}` })).join('')
 const unpark = (html, urls) => html.replace(/\u0001(\d+)\u0001/g, (_, i) => { const u = urls[i].replace(/&/g, '&amp;'); return `<a href="${u}" target="_blank" rel="noopener">${u}</a>` })
-const renderNow = md => tags(fix(blocks(md).map(b => { const urls = [], h = unpark(gfm.parse(park(b, urls)), urls); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join('')))
+// Sanitize: the corpus may come from anywhere (?mdroot=gh/…, a pasted AI reply), and raw HTML passes through MiniGFM (`unsafe`), so the result goes through
+// the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
+const KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
+const ATTR = ['href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']      // + every data-* (the tag pills' data-find / data-q)
+const native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
+export const sanitize = html => { const d = document.createElement('div')
+  if (!native) { d.textContent = html; return d.innerHTML }
+  d.setHTML(html, { sanitizer: native })
+  d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
+const renderNow = md => sanitize(tags(fix(blocks(md).map(b => { const urls = [], h = unpark(gfm.parse(park(b, urls)), urls); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join(''))))
 
 // Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
 const memo = fn => { const c = new Map(); let rev = -1

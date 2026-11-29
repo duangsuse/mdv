@@ -150,7 +150,7 @@ const pick = n => { const q = app.q.trim() || app.lastQ
 app.onPin = (k, on) => { if (!chat.ready || (!on && !chat.staged?.keys.includes(k))) return
   const keys = on ? fresh([...(chat.staged?.keys ?? []), ...app.pins]) : (chat.staged?.keys ?? []).filter(x => x !== k)
   chat.staged = keys.length ? { keys } : null
-  say(keys.length ? T`上文 · ${keys.length} 篇,下次发送时带上 · 点预览(↩️)` : on ? '它已在上下文里'.T : '已撤回注入'.T); stick() }
+  if (keys.length) say(T`上文 · ${keys.length} 篇,下次发送时带上 · 点预览(↩️)`); stick() }
 const clearTopic = () => { session.busy?.abort(); const n = accept(); made.clear(); chat.confirm = ''                      // a new session: the changes so far are accepted
   Object.assign(session, { msgs: [], injected: [], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]) })
   chat.draft = ''; chat.staged = null; keep(); say(n ? T`话题已清空 · ${n} 个文件的变更已保留` : '话题已清空'.T); m.redraw() }
@@ -177,7 +177,7 @@ const commands = v => {
   if (v.startsWith('>>sw')) return MODELS.map(x => ['>>sw ' + x.short, x.id])                // each command is one help line; its arguments only show once you type it
   if (v.startsWith('>>rm')) return chat.saved.map(s => ['>>rm ' + s, '删除'.T])
   const all = [['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T], ['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T],
-    ['>>rm ', '删除你用 >>文字 记住了的 prompt'.T], ['>>md ', '打开新文档时自动发送的 前缀+全文'.T], ['>>good', '把这段会话存成 chat/分类/文.md (或你选名字)'.T],
+    ['>>rm ', '删除你用 >>文字 记住了的 prompt · 单独输入: 清除阅读进度'.T], ['>>md ', '打开新文档时自动发送的 前缀+全文'.T], ['>>good', '把这段会话存成 chat/分类/文.md (或你选名字)'.T],
     ...MODELS.map(x => ['>>sw ' + x.short, T`问问 ${x.id}`])]
   all.splice(coarse.matches ? 0 : all.length, 0, ...chat.saved.map(s => ['>>' + s, '您定义的任务'.T]))   // remembered prompts: last, but first on phones (touch, no typing)
   return all }
@@ -192,17 +192,18 @@ const submit = async () => {
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
     if ((x = /^sw(?:\s+(.*))?$/.exec(cmd))) { const k = x[1]?.trim(), mod = MODELS.find(y => y.short === k || y.id === k)
       return mod ? (chat.model = mod.id, say(T`模型: ${mod.id}`)) : say(T`当前: ${chat.model} · 可选: ${MODELS.map(y => y.short).join(' ')}`) }
-    if ((x = /^rm\s+(.*)$/s.exec(cmd))) { const had = chat.saved.length; chat.saved = chat.saved.filter(s => s !== x[1].trim()); keepPrompts(); return say(had > chat.saved.length ? '已删除'.T : '没有这条'.T) }
+    if (cmd === 'rm') { app.read = {}; return say('已清除阅读进度'.T) }                  // a bare >>rm forgets how far each document was read (the pill / row tint)
+    if ((x = /^rm\s+(.*)$/s.exec(cmd))) { chat.saved = chat.saved.filter(s => s !== x[1].trim()); keepPrompts(); return }
     if ((x = /^good(?:\s+(.*))?$/s.exec(cmd))) return good(x[1]?.trim())
     if ((x = /^md(?:\s+(.*))?$/s.exec(cmd))) { chat.prefix = x[1]?.trim() ?? null
       if (chat.prefix != null && t.msgs.length) t.autoed.add(here())                // a conversation is going on: it starts with the next document
       return say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」+ 全文(刷新页面前有效)`) }
     if ((x = /^(10|\d)\b\s*(.*)$/s.exec(cmd))) { const keys = pick(+x[1]); chat.staged = keys.length ? { keys } : null      // takes effect at once (shown above the input)
-      say(keys.length ? T`将注入 ${keys.length} 篇,点预览可撤回` : '没有可注入的文档'.T); stick(); rest = x[2].trim(); if (!rest && !d.trim()) return }
+      if (keys.length) say(T`将注入 ${keys.length} 篇,点预览可撤回`); stick(); rest = x[2].trim(); if (!rest && !d.trim()) return }
     else if ((x = /^([LMHXY])\b\s*(.*)$/s.exec(cmd))) { const e = EFFORTS[x[1]]; rest = x[2].trim()
       if (rest || d.trim()) chat.effort = e
       else { chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
-        return say(chat.effortDefault ? T`默认推理深度: ${e}` : '默认推理深度已取消'.T) } }
+        if (chat.effortDefault) say(T`默认推理深度: ${e}`); return } }
     else if (chat.saved.includes(cmd)) rest = cmd
     else { chat.saved = [...chat.saved, cmd]; keepPrompts(); return say('已记住,点输入框即可复用'.T) } }
   if (t.busy) { const item = rest.trim()                                       // non-blocking: it joins the queue in the textarea
@@ -226,7 +227,7 @@ const jump = (doc, a, b, opened) => {
   const same = doc === chatDoc()
   if (narrow.matches && chat.full) { chat.full = false; m.redraw.sync() }          // phones: an anchor leads to the document, so the chat steps aside
   if (!same && !opened) { app.promote(doc); return void setTimeout(() => jump(doc, a, b, true), 450) }   // the anchor belongs to another document: open it, then point
-  const hit = rangeFor(doc, a, b); if (!hit) return say(T`原文里找不到第 ${a} 行(可能是代码块或图片)`)
+  const hit = rangeFor(doc, a, b); if (!hit) return
   const { r, pane } = hit; scrollToRange(pane, r, .4)
   if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), 3500) }
   else { const s = getSelection(); s.removeAllRanges(); s.addRange(r) } }
@@ -245,8 +246,8 @@ document.addEventListener('copy', () => {
   lastCopy = 0; const sel = s.toString().trim(), ln = linesOf(doc, sel)
   const quote = (ln ? `[[L${ln[0]}-L${ln[1]}]]\n` : '') + sel.split('\n').map(l => '> ' + l).join('\n')
   const d = chat.draft
-  if (!chat.input.trim() && !d.trim() && !session.busy) { send(quote, { anchor: true }); say('已发送引用;回复末尾会带一个锚元素指回原文'.T) }   // nothing typed: send it, ask for one anchor
-  else { chat.draft = [d, chat.input.trim(), quote].filter(Boolean).join('\n'); chat.input = ''; say('已追加到输入框'.T) }
+  if (!chat.input.trim() && !d.trim() && !session.busy) { send(quote, { anchor: true }) }   // nothing typed: send it, ask for one anchor
+  else { chat.draft = [d, chat.input.trim(), quote].filter(Boolean).join('\n'); chat.input = '' }
   m.redraw() })
 // Right click in the open document, with nothing selected (a selection keeps the browser's own menu): the chat scrolls to (and flashes) the anchor nearest to
 // where you clicked, up to NEAR lines away; again = the next nearest. Blank space counts: the nearest paragraph stands in.
@@ -304,7 +305,6 @@ const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.a
   const detail = call.name === 'write' ? a.content : call.name === 'edit' ? `- ${a.oldText}\n+ ${a.newText}`
     : call.name === 'finish-dirs' ? dirsOf(call).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root}${aim(d).cat}/`).join('\n') : ''
   return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', (ask || open.has(call.id)) && 'open'].filter(Boolean).join(' '),
-    title: ask ? '点击批准 · 右键拒绝'.T : '',
     onclick: () => { if (ask) t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },
     oncontextmenu: e => { if (ask) { e.preventDefault(); t.ask.ok(false) } } }, [
     m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', a.path ?? dirsOf(call).join(' '), ask && m('em', ' ' + '点击批准 · 右键拒绝'.T)),
@@ -317,7 +317,7 @@ const Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = part
 
 const Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
   const risky = session.msgs.length > 0 && !session.good                          // the live session was never saved: replacing it would lose it, so ask twice
-  return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + '已存的话题(只读)'.T),
+  return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + '旧话题只读'.T),
       m('button', { title: 'chat/' + a.path + '.md', class: chat.confirm === a.path ? 'warn' : '',
         onclick: () => risky && chat.confirm !== a.path ? (chat.confirm = a.path) : resume(a) }, chat.confirm === a.path ? T`替换当前 ${session.msgs.length} 条未保存的对话?` : '(继续对话?)'.T)]),
     ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x }))]) }
@@ -328,7 +328,7 @@ const Changes = () => { const fs = Object.entries(changes.files), { add, del } =
   const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))
   return [m('button.chg', { title: '会话变更 · 点击查看'.T, class: chgOpen() ? 'on' : '', onclick: () => changes.open = !chgOpen() }, m('b.add', '+' + add), m('b.del', '−' + del)),
     chgOpen() && m('.chgs', [m('.list', fs.map(([f, c]) => m('.f', { key: f }, [
-        m('a.n', { title: f + ' · ' + '点击打开'.T, onclick: () => app.promote(c.key) }, c.key, c.base == null && m('i.new', '新'.T)),
+        m('a.n', { title: f, onclick: () => app.promote(c.key) }, c.key, c.base == null && m('i.new', '新'.T)),
         m('span.d', m('b.add', '+' + c.add), m('b.del', '−' + c.del)),
         m('button.rv', { title: '撤回这一个'.T, onclick: () => undo(f) }, '↶')]))),
       m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
@@ -340,7 +340,7 @@ export const Chat = {                                                           
     const t = session, d = chat.draft, st = chat.staged
     const [chip, panel] = Changes(), arch = Archive(doc)
     let at = ''                                                                   // the session spans documents: a divider where the open one changes
-    const log = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, title: '点击打开'.T, onclick: () => app.promote(x.doc) }, m('span', titleOf(x.doc)))]) : []
+    const log = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => app.promote(x.doc) }, m('span', titleOf(x.doc)))]) : []
       return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
     return m('.chat', { class: [chat.fold && 'fold', chat.full && narrow.matches && 'full'].filter(Boolean).join(' '),
       onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
@@ -353,7 +353,7 @@ export const Chat = {                                                           
         t.injected.length > 0 && m('.inj', { key: 'inj' }, T`上文 · ${t.injected.map(titleOf).join('、'.T)}`),
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
         log,
-        st && m('.msg.t', { key: 'inject', title: '点击撤回'.T, onclick: () => { chat.staged = null; say('已撤回注入'.T) } },       // >>N: a centred preview in the log; click withdraws it
+        st && m('.msg.t', { key: 'inject', onclick: () => chat.staged = null },       // >>N: a centred preview in the log; click withdraws it
           m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k'))))].flat().filter(Boolean))),
       m('.foot', [
         chat.note && m('.note', chat.note),
@@ -385,7 +385,7 @@ export const Setup = { view: () => chat.setup && m('.modal', { onclick: e => { i
     m('h3', 'Chat 初始设置'.T),
     m('label', 'token', m('input.secret', { type: 'text', autofocus: true, name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,
       placeholder: 'OpenRouter / ZenMux token · mock'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
-    m('.det', form.token ? (api.detect(form.token) ? '已识别'.T : '无法识别前缀'.T) : '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
+    m('.det', '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
     m('.row', [
       m('button[type=button]', { onclick: async () => { try { chat.folder = await api.pickFolder(); form.err = ''; await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
         chat.folder ? T`文件夹: ${chat.folder}` : '打开 chat 文件夹…'.T),

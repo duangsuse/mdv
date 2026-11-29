@@ -1,11 +1,12 @@
 <!doctype html><meta charset=utf-8><title>mdv</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>" type="image/svg+xml">
+<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net; font-src 'self' https://cdn.bootcdn.net data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name=viewport content="width=device-width,initial-scale=1">
 <link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css><link rel=stylesheet href=src/chat.css>
 <body><script src=vendor/mithril.js></script>
 <script type=module>
 // Wiring: load the index, keyboard, mount.
-import { app, index, titleOf, ids, scan } from './src/store.js'
+import { app, index, titleOf, catOf, ids, scan } from './src/store.js'
 import { cfg, setTme } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Panes } from './src/panes.js'
@@ -30,7 +31,12 @@ if (navigator.serviceWorker) {                             // offline cache (sw.
 addEventListener('hashchange', () => { const k = app.docs.find(k => k === decodeURIComponent(location.hash.slice(1))); k && app.promote(k) })
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch() }
-  else if (e.key === 'Escape' && !e.target.closest('input')) app.drawer ? app.drawer = false : app.closePreview() })
+  else if (e.key === 'Escape' && !e.target.closest('input')) app.drawer ? app.drawer = false : app.closePreview()
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input,textarea,select,[contenteditable]')) {   // [ ] = previous / next of the bar (pins, then recents) · j k = previous / next in the category
+    const step = (list, d) => { const i = list.indexOf(app.left); if (i >= 0 && list.length > 1) { app.promote(list[(i + d + list.length) % list.length]); e.preventDefault() } }
+    const cat = () => (app.idx[catOf(app.left)] || []).map(t => catOf(app.left) + '/' + t)
+    if (e.key === '[') step(app.barDocs, -1); else if (e.key === ']') step(app.barDocs, 1)
+    else if (e.key === 'j') step(cat(), -1); else if (e.key === 'k') step(cat(), 1) } })
 
 m.mount(document.body, { view: () => {
   document.documentElement.dataset.theme = app.theme
