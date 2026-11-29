@@ -1,14 +1,83 @@
-隐去长段:折叠的长块变透明	Hide long blocks: folded quotes fade out
-展开全部分类 · 向上甩收回	Show every category · fling up to close
+隐去长段:折叠的长块变透明 · 右键:Chat 设置	TLDR: fade folded quotes · Right-click: Chat setup
+展开全部分类 · 向上甩收回	Show all categories · Swipe up to close
 收起	Close
 余下{}项	{} more
-搜索时移到这下滚	Hover here to scroll the preview
-Ctrl K #本站	Ctrl K #site
+搜索时移到这下滚	Wheel here to scroll preview
+Ctrl K #本站	Ctrl+K Find
 无结果	No results
-本栏未显示的项数 · 点击全部显示	Hidden in this column · click to show all
-拖动: 每栏行数 · 双击: 4 行	Drag: rows per column · double-click: 4 rows
+本栏未显示的项数 · 点击全部显示	Hidden items · Click to show all
+拖动: 每栏行数 · 双击: 4 行	Drag to resize rows · Double-click for 4 rows
 {} 里没有文档	No documents in {}
-悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)	Hover a tag → preview here · click → replace left pane · Ctrl+hover → pin (chat context)
-在 Telegram 打开	Open on Telegram
-未收录	Not collected
-Ctrl+悬停:固定 / 选为上文	Ctrl+hover: pin / use as chat context
+悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)	Hover to preview · Click to open on left · Ctrl+hover to pin (Chat context)
+未收录	Not in collection
+Ctrl+悬停:固定 / 选为上文	Ctrl+hover: pin / add to Chat context
+已固定 {} 篇	{} pinned
+它已在上下文里	Already in context
+已撤回注入	Injection removed
+话题已清空	Topic cleared
+还没有内容可存	Nothing to save yet
+删除	Delete
+L/M/H/X/Y = 推理 low/medium/high/xhigh/max	L/M/H/X/Y = reasoning effort (low / medium / high / xhigh / max)
+0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档	0–10 = inject top N search results · or Ctrl+hover a doc
+删除你用 >>文字 记住了的 prompt	Delete a prompt saved with >>text
+打开新文档时自动发送的 前缀+全文	Auto-send prefix + full text on each new doc
+把这段会话存成 chat/分类/文.md (或你选名字)	Save topic to chat/category/doc.md (or custom name)
+您定义的任务	Saved prompt
+已删除	Deleted
+没有这条	Prompt not found
+>>md 已关闭	>>md off
+没有可注入的文档	No documents to inject
+默认推理深度已取消	Default reasoning effort cleared
+已记住,点输入框即可复用	Saved · Pick from input suggestions
+已发送引用;回复末尾会带一个锚元素指回原文	Quote sent · Reply will link back to this passage
+已追加到输入框	Added to draft
+Enter 提交修改 · Esc / 离开 撤销 · 双击复制	Enter: resubmit · Esc / click away: cancel · Double-click: copy
+点击批准 · 右键拒绝	Click to approve · Right-click to deny
+已存的话题(只读)	Saved topic (read-only)
+(继续对话?)	Continue?
+会话变更 · 点击查看	Session changes · Click to view
+点击打开	Click to open
+新	new
+撤回这一个	Revert file
+全部撤回	Revert all
+只有 >>good 才会存成文件	Use >>good to save to a file
+话题 · 未保存	Topic · unsaved
+话题	Topic
+、	, 
+问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文	Ask anything. Double-press Ctrl+C on selected text to quote · Ctrl+hover pills, drawer, or search results to add context
+点击撤回	Click to remove
+注入 · 下次发送时带上	Queued context · Sent with next message
+待发送	Draft
+Ctrl+Enter 发送 · Esc 返回输入框	Ctrl+Enter: send · Esc: return to input
+>> 命令 · Enter 发送 · Shift+Enter 换行	>> commands · Enter: send · Shift+Enter: new line
+mock 模式已就绪	Mock mode ready
+已保存 token	Token saved
+Chat 初始设置	Chat setup
+OpenRouter / ZenMux token · mock	OpenRouter / ZenMux token or "mock"
+已识别	Recognized
+无法识别前缀	Unrecognized prefix
+话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md	Topics save only via >>good to chat/<category>/<name>.md
+此浏览器不能打开文件夹(需要 Chromium)	Folder access requires a Chromium browser
+打开 chat 文件夹…	Open local folder…
+用 mock 试试	Try mock mode
+mdRoot(文档目录)	Docs folder (mdRoot)
+取消	Cancel
+完成	Done
+上文 · {} 篇,下次发送时带上 · 点预览(↩️)	Context: {} doc(s) queued for next message · Click preview (↩️)
+话题已清空 · {} 个文件的变更已保留	Topic cleared · Changes to {} file(s) kept
+已存为 chat/{}.md	Saved as chat/{}.md
+保存失败: {}	Save failed: {}
+继续对话 · chat/{}.md	Continuing · chat/{}.md
+问问 {}	Switch to {}
+模型: {}	Model: {}
+当前: {} · 可选: {}	Current: {} · Available: {}
+>>md: 之后每打开一篇没发过的文档,自动发送「{}」+ 全文(刷新页面前有效)	>>md: auto-send "{}" + full text whenever you open a new doc (until reload)
+将注入 {} 篇,点预览可撤回	Queued {} doc(s) · Click preview to remove
+默认推理深度: {}	Default reasoning effort: {}
+原文里找不到第 {} 行(可能是代码块或图片)	Line {} not found in document (may be a code block or image)
+替换当前 {} 条未保存的对话?	Replace {} unsaved message(s)?
+撤回失败: {}	Revert failed: {}
+{} 个文件	{} file(s)
+上文 · {}	Context · {}
+推理深度 · {}	Reasoning effort · {}
+文件夹: {}	Folder: {}

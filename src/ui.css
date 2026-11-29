@@ -50,10 +50,13 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 
 /* ---- search / theme ---- */
 .searchbox{position:relative;flex:none}
-.results{position:absolute;left:0;top:calc(100% + 8px);width:min(36rem,92vw);max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
+/* .menu: the completion popup (kit.js) — under the search box, above the chat input; .res = one row */
+.menu{position:absolute;max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
+.searchbox .menu{left:0;top:calc(100% + 8px);width:min(36rem,92vw)}
 .res{display:block;width:100%;box-sizing:border-box;padding:.5rem .9rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);text-align:left;cursor:pointer;font:14px "Noto Sans CJK SC",system-ui,sans-serif}
 .res:first-child{border-top:0} .res.sel{background:var(--surface2)}
 .res.pin{box-shadow:inset 3px 0 var(--accent)}   /* pinned = context for the chat */
+.res.on .rt{color:var(--accent)} .res.pv .rt{color:var(--accent);font-style:italic}   /* open on the left / previewed: as on the pills */
 .rt{display:flex;justify-content:space-between;gap:1rem;color:var(--strong);font-weight:600}
 .rc{color:var(--dim);font:12px ui-monospace,monospace;font-weight:400}
 .rs{margin-top:.15rem;color:var(--dim);font-size:13px;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -84,6 +87,13 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .title{margin:0 0 1.2rem;font:600 1.5rem/1.3 'Noto Sans CJK SC',system-ui,sans-serif;color:var(--strong)} .empty{color:var(--dim);padding:2rem}
 .panes.solo::after{content:attr(data-hint);position:absolute;left:var(--split);right:0;top:50%;text-align:center;color:var(--dim);font:13px ui-monospace,monospace;pointer-events:none}
 @media (max-width:860px){.pane.l,.pane.r{width:100%;min-width:0;max-width:none;resize:none}}
+
+/* search results and the setup dialog: named, so they pop in / out on their own while the page behind cross-fades (transition() in store.js) */
+.searchbox .menu{view-transition-name:results} .setup{view-transition-name:setup}
+::view-transition-group(results),::view-transition-group(setup){animation-duration:.11s}
+::view-transition-new(results):only-child,::view-transition-new(setup):only-child{animation:vt-pop .11s both}
+::view-transition-old(results):only-child,::view-transition-old(setup):only-child{animation:vt-pop .08s reverse both}
+@keyframes vt-pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 
 /* document switch (View Transition API; browsers without it just skip this) */
 ::view-transition-group(root){animation-duration:.14s}

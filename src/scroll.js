@@ -1,4 +1,4 @@
-// Elastic overscroll, shared by the document panes (panes.js) and the chat log (chat.js): any scroller whose first child is its content.
+// Elastic overscroll (+ scroll memory: scrollArea below), shared by the document panes (panes.js) and the chat log (chat.js): any scroller whose first child is its content.
 // Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
 // is ours. It accumulates, maps to an offset that is soft for the first 4rem (÷2.5) and ×20 stiffer after, and on release
 // springs back as (x0 + v0·amplitude·t)·e^(−stiffness/period·t), at most 1 s (v0 zeroed after 100 ms of stillness).
@@ -41,3 +41,13 @@ export const bounce = pane => {
   pane.addEventListener('touchmove', e => { const now = e.touches[0].clientY, d = last - now; last = now; if (push(d)) e.preventDefault() }, { passive: false })
   const lift = () => y && release()
   pane.addEventListener('touchend', lift); pane.addEventListener('touchcancel', lift) }
+
+// The scroll area every scroller uses (document panes, the chat log): attrs to spread on it. Elastic overscroll; with `memo`
+// it also goes back to where it was left: memo = { at: () => top | null (content not there yet), save: top => … }.
+// `at` is asked on create and on each update until it answers once.
+const placed = new WeakSet()
+const place = (dom, memo) => { if (!memo || placed.has(dom)) return; const top = memo.at(); if (top == null) return
+  placed.add(dom); dom.scrollTop = top; requestAnimationFrame(() => dom.scrollTop = top) }
+export const scrollArea = memo => ({
+  oncreate: ({ dom }) => { place(dom, memo); bounce(dom); if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop)) },
+  onupdate: ({ dom }) => place(dom, memo) })

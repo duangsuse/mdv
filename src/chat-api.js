@@ -3,7 +3,7 @@
 // /chat/completions + SSE for openrouter / zenmux, see `request`) — nothing else in the UI changes.
 
 import { sh, kv } from './sh.js'
-import { WORK, ns } from './store.js'
+import { WORK, ns, lsKey } from './store.js'
 
 export const MODELS = [                     // `>>sw` cycles among these (short = what you type)
   { id: 'google/gemini-4-neon', short: 'neon' },
@@ -24,8 +24,29 @@ const body = ({ model, messages, effort }) => ({ model, messages, stream: true,
 
 // ---- mock replies: [pattern, reply(text of last user message, lines of the open doc)] ----
 const lineNo = (lines, k) => lines[Math.min(lines.length - 1, k)]?.n ?? 1
+const HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
+
+**直接回答的关键词**:\`总结\`、\`翻译\`、\`代码\`、\`慢\`(约 5 秒吐完)、\`长\`、\`上文\`(看注入了哪些文档)
+
+**会调用工具的**:\`蒸馏\`、\`全文翻译\`、\`完成\`(整理工作文件夹)、\`改写\`、\`搜索\`、\`打开\`、\`列出\`、\`读取\`、\`写入\`、\`编辑\`
+
+**\`>>\` 命令**:
+
+- \`>>L\` \`>>M\` \`>>H\` \`>>X\` \`>>Y\` + 问题:只这一条用该推理深度;单独输入则设为默认(再输入一次取消)
+- \`>>0\` … \`>>10\`:注入搜索结果前 N 篇(没有搜索词就用搜过、看过的)
+- \`>>sw 名\`:换模型 · \`>>md 前缀\`:之后每打开一篇新文档,自动发送前缀 + 全文
+- \`>>good [名]\`:把会话存成文件 · \`>>文字\`:记住一个 prompt · \`>>rm 文字\`:删掉它
+
+**手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 清空话题 · 按住 Ctrl 折叠回复
+
+别的话我只会学舌。`
+const human = q => { let s = q.split('\n')[0].trim().replace(/[?？!！。.,，\s]+$/, '').slice(0, 60)     // the dumb echo: 你能听懂吗 → 能听懂! · 请整理文档 → 我在整理文档!
+  if (/^(请|麻烦|帮我|帮忙|给我)/.test(s)) s = '我在' + s.replace(/^(请你?|麻烦你?|帮我|帮忙|给我)/, '')
+  else if (/[吗嘛么呢]$/.test(s)) s = s.replace(/[吗嘛么呢]$/, '').replace(/^你/, '').replace(/(.)不\1/, '$1').replace('有没有', '有')
+  else s = s.replace(/[你我]/g, c => c === '你' ? '我' : '你')
+  return s + '!' }
 const DICT = [
-  [/^(你好|hi|hello)/i, () => '你好!我是 **mock** 模型,回复来自一本小字典。\n\n可以试试:`总结`、`翻译`、`长`、`代码`,或者选中原文双击 Ctrl+C。'],
+  [/^(你好|hi|hello)/i, () => HELLO],
   [/总结|概括|tldr|summar/i, (q, L) => `这篇文章的要点(mock):\n\n1. 开头先交代背景 [[L${lineNo(L, 0)}-L${lineNo(L, 2)}]]\n2. 中段展开论证 [[L${lineNo(L, Math.floor(L.length / 2))}-L${lineNo(L, Math.floor(L.length / 2) + 2)}]]\n3. 结尾收束 [[L${lineNo(L, L.length - 3)}-L${lineNo(L, L.length - 1)}]]\n\n点击上面的行号范围,左栏会滚动并高亮对应原文。`],
   [/翻译|translate/i, () => 'Translation (mock): *the quick brown fox jumps over the lazy dog.*'],
   [/代码|code/i, () => '```js\nconst answer = 42 // mock\nconsole.log(answer)\n```\n\n这是一段字典里的代码。'],
@@ -39,7 +60,7 @@ const reasoningOf = (req, effort) => { if (!effort) return ''
 const sleep = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok, ms)
   signal?.addEventListener('abort', () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')) }) })
 
-const LS = 'mdv.' + ns + 'session'                          // one live session per docs root: its messages name docs by "分类/文"
+const LS = (ns || lsKey) + 'session'                          // one live session per docs root: its messages name docs by "分类/文"
 
 // A session on disk is markdown: a user turn is ">> one line", or ">>" + lines + "---" when it spans several; everything else is the assistant.
 // "<!-- injected: [...] -->" on top remembers which documents were injected as context; "<!-- doc: 分类/文 -->" marks the document that was open from there on.
@@ -122,7 +143,7 @@ export const api = {
     let slow = false, out = reasoningOf({ model, messages: [], effort }, effort)
     if (only && anchors.length) out += `这是对所选原文的解读(mock):它在讲上面引用的这一段。\n\n${anchors.at(-1)}`
     else if (anchors.length) out += `你引用了原文的 ${anchors.join('、')}。(mock)这一段的大意是:先提出观点,再给例子。\n\n${anchors.at(-1)}`
-    else { const hit = DICT.find(([re]) => re.test(q)); slow = hit?.[2] === 'slow'; out += hit ? hit[1](q, L, ctx) : `你说:「${q.slice(0, 40).replace(/\n/g, ' ')}」\n\n(mock)字典里没有这个问题,我只会复述。文章开头在这里 [[L${lineNo(L, 0)}-L${lineNo(L, 1)}]]。` }
+    else { const hit = DICT.find(([re]) => re.test(q)); slow = hit?.[2] === 'slow'; out += hit ? hit[1](q, L, ctx) : `${human(q)}\n\n(mock · 说「你好」看我会什么 · 文章开头 [[L${lineNo(L, 0)}-L${lineNo(L, 1)}]])` }
     await sleep(250, signal)
     if (slow) {                                          // 【慢】: paragraph by paragraph, random gaps adding up to ~5 s
       const ps = out.split('\n\n'), w = ps.map(() => .2 + Math.random()), sum = w.reduce((a, b) => a + b)

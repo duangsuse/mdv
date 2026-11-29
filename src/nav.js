@@ -1,6 +1,6 @@
 // Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
 import { app, cx, titleOf } from './store.js'
-import { scrollPreview } from './panes.js'
+import { docItem } from './kit.js'
 
 // Attrs to spread on an element. Use with CSS `touch-action:none; user-select:none` on that element.
 // Fling up: quick upward swipe. Listens on window, no pointer capture (capture would retarget the click).
@@ -27,16 +27,7 @@ const measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offse
 const scrollable = v => v.dom.classList.toggle('scroll', v.dom.scrollHeight > v.dom.clientHeight + 1)
 const ROW = 36                                           // drawer row height, px (also --row in ui.css)
 
-// pills and drawer items alike: hover (mouse, 0.1 s) → preview in the right pane, wheel → scrolls that preview,
-// click → replace the left pane, Ctrl/⌘ + hover → toggle pin (no preview then)
-const gestures = (k, { then } = {}) => ({
-  onpointerenter: e => { if (e.pointerType === 'mouse' && !app.pinHover(e, k)) app.hover(k) },
-  onpointerleave: () => app.unhover(),
-  onwheel: e => { const box = e.currentTarget.closest('.in')       // a drawer that overflows scrolls itself
-    if (box && box.scrollHeight > box.clientHeight) { e.redraw = false; return }
-    scrollPreview(e) },
-  onclick: () => { app.unhover(); app.promote(k); then?.() } })
-const status = k => cx(k === app.left && 'on', k === app.right && 'pv', app.pins.includes(k) && 'pin')
+// pills and drawer rows are docItems (kit.js): hover previews, Ctrl+hover pins, wheel scrolls the preview, click opens
 
 // Hovering the empty part of the bar for 0.1 s pulls the drawer down (mouse only); it closes when the pointer leaves
 // the header, unless it was opened by a click (sticky). Pills themselves only preview.
@@ -56,7 +47,7 @@ export const Bar = {
     const n = [...bar.children].filter(p => { const r = p.getBoundingClientRect(); return r.top < box.top + 4 && r.right <= box.right + 1 }).length
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
   view: () => m('.bar', { ...peek }, app.barDocs.map((k, i) =>
-    m('button.pill', { key: k, title: k, class: cx(status(k), i && i === app.pins.length && 'sep'), ...gestures(k) }, titleOf(k)))) }
+    m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }
 
 export const Drawer = {
   view() {
@@ -65,11 +56,12 @@ export const Drawer = {
     const rows = Math.max(1, Math.min(app.rows, app.mostRows))
     return [
       m('.drawer', { class: cx(app.drawer && 'open'), ...flingUp(close) },
-      m('.in', { oncreate: scrollable, onupdate: scrollable }, [
+      m('.in', { 'data-scrolls': '', oncreate: scrollable, onupdate: scrollable }, [
         m('.cols', { oncreate: measureGrid, onupdate: measureGrid }, cols.map(([cat, titles]) => m('.col', { key: cat }, [
           m('.ch', cat, titles.length > rows &&               // how many this column doesn't show
             m('button.hid', { 'data-nofling': 1, title: '本栏未显示的项数 · 点击全部显示'.T, onclick: () => app.rows = titles.length }, '+' + (titles.length - rows))),
-          titles.slice(0, rows).map(t => m('button.it', { key: t, class: status(cat + '/' + t), ...gestures(cat + '/' + t, { then: close }) }, t)),
+          titles.slice(0, rows).map(t => { const k = cat + '/' + t
+            return m('button.it', { key: t, ...docItem(k, { pick: () => { app.promote(k); close() } }) }, t) }),
         ]))),
         m('.grip', { 'data-nofling': 1, title: '拖动: 每栏行数 · 双击: 4 行'.T, ondblclick: () => app.rows = 4,
           ...dragSteps(ROW * gridRows, d => app.rows = Math.max(1, Math.min(app.mostRows, rows + d))) }),

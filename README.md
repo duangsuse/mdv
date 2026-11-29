@@ -1,51 +1,125 @@
-# mdv — essay (文集) markdown viewer
+# mdv — Essay & Notes Reader
 
-Mithril + [MiniGFM](https://github.com/OblivionOcean/MiniGFM), Omarchy-style dark themes, Telegram-Desktop-style quotes.
-Phase 1: markdown renderer + themes + clipboard collector. (MDI tiling / nav pills: next phase.)
+A dual-pane reader built for long-form essays and note collections: instant hover preview, site-wide full-text search, one-click long-quote hiding, plus built-in AI reading companion and batch rewriting/translation workflows.
 
 [中文](README.zh.md)
 
-## Collect messages from Telegram Desktop
+## Reading Experience
+
+- **Dual-pane reading & instant preview**: Focus on the current article in the left pane; hover top bar pills, category drawer items, or search results to preview immediately in the right pane. Mouse wheel scrolls the right pane while hovering, preserving scroll positions.
+- **Nav bar & category drawer**: A single top row keeps your 5 most recently read articles and Ctrl-pinned articles.
+  - Automatically switches to a single-pane layout on mobile. Move the pointer to the blank space on the right side of the nav bar to drop down the category drawer (move away to close).
+  - Both panes are resizable; drag the bottom edge of the drawer to adjust rows per column (double-click the handle to reset to 4 rows).
+- **Rich full-text search (`Ctrl+K` / `⌘+K`)**: Multi-term full-text search; hovering a result previews it in the right pane and scrolls straight to the matched passage.
+  - `# term`: search titles only (space after `#`)
+  - `##category term`: search within a specific category (type `##` to autocomplete categories)
+  - `##pin term`: search only among pinned articles
+  - `#tag` pills in the body are clickable; `#q:ID` points to the quoted article in the collection (dimmed if not collected); `#id` opens the source link resolved via `?T_ME=…`
+- **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinned articles stay on the left of the top bar and are automatically added to the AI chat context.
+- **TLDR skim**: Long quote blocks collapse to 4 lines by default; click to expand or fold. Click `TLDR:N` in the top bar (long-press on mobile) to fade out all folded long blocks and skim the main text.
+- **Themes**: Click the moon icon (top right) to switch between 4 dark themes (`ristretto`, `tokyo-night`, `gruvbox`, `osaka-jade`) and 3 light themes (`rose-pine`, `rustbook`, `github`); your choice is saved automatically.
+
+## Example Workflows
+
+### 1. Cross-read multiple articles with a question
+
+1. Press `Ctrl+K` to search keywords, sweep the pointer over the results to preview matched passages in real time in the right pane, and scroll directly with the mouse wheel.
+2. Hold `Ctrl` and sweep across the most relevant articles to pin them in one go (or enter `>>3` to inject the top 3 search results).
+3. Click to open the primary article; select a key passage and double-press `Ctrl+C` to ask follow-up questions, then click line-number anchors in replies to cross-check across articles.
+4. **Once the conversation reaches a valuable conclusion, enter `>>good` to formally archive it as that article's companion note.**
+
+### 2. Batch-translate or distill a category into a standalone edition
+
+1. Right-click `TLDR` to open your local collection folder and enter Chat.
+2. Ask the AI to translate or distill the target category — it creates a staging folder first (e.g., `en.<category>`, `short.<category>`) and writes articles one by one. New docs appear in the drawer immediately for side-by-side comparison, and unwanted edits can be reverted in one click from the changes panel at the top right.
+3. Once satisfied, tell the AI you are done and click to approve.
+4. The staging folder is automatically organized into a standalone document set (e.g., `doc-en/`, `doc-short/`). You can then switch the docs folder in settings or switch editions directly via URL.
+
+### 3. Process articles one by one with `>>md` (AI summaries)
+
+1. Enter in the chat box: `>>md Summarize the core argument in three sentences and point out the most debatable premise`.
+2. Open an unprocessed article from the drawer or top bar — the AI automatically generates the summary; follow up on anything interesting at any time.
+3. After finishing a batch, enter `>>md` to turn auto-send off (reloading the page also resets it).
+
+## AI Companion & Editing
+
+Continue a single topic across multiple articles. Press `Ctrl+J` to clear and start fresh.
+
+On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: enter an API token (supports OpenRouter / ZenMux / desktop `usemagpie.ai`) to enable, or click **Try mock mode** for zero-config testing.
+
+**To save chats, edit articles, or batch-generate new documents, open your local collection folder in a Chromium-based browser.**
+
+- **Safe edits & revert**: Before overwriting existing articles or reorganizing folders, the AI shows a confirmation bar (left-click to approve, right-click to deny). All session changes are summarized in `+a −b` at the top right of the chat pane — click to inspect per file, revert a single file, or revert all.
+- **Passage quotes & bidirectional anchors**:
+  - Select body text and double-press `Ctrl+C`: sends directly to the AI for explanation with a line anchor appended if the input is empty; appends to the draft if the input already has text.
+  - Click `[L12-L18]` anchors in replies to jump back and highlight the matching passage in the left pane (opens the article automatically when referencing another doc).
+  - Right-click any paragraph in the body (with no text selected) to flash the matching reference in the chat pane; right-click again to cycle to the next occurrence.
+- **Input & controls**: `Enter` sends, `Shift+Enter` enters the multiline draft area; sending while generating automatically queues your next message.
+- Double-click a message to copy; click your own sent message to edit and resubmit; hold `Ctrl` to temporarily fold AI replies for easier review of your prompts.
+- **Common `>>` commands** (type `>>` in the input box to pick directly):
+  - `>>L` / `>>M` / `>>H` / `>>X` / `>>Y`: set reasoning effort (append a question for one turn; send alone to set as default, send again to clear)
+  - `>>sw <name>`: switch model (`neon`, `grok`, `haiku`, `dpsc`)
+  - `>><custom prompt>`: save a frequent instruction to the quick list for reuse; `>>rm <prompt>` deletes it
+
+## Self-Hosting & Site Admin
+
+### Run & Deploy
+
+Any static file server works (must be served over HTTP; cannot be opened via `file://`):
+
+```sh
+python3 -m http.server 8765
+#http-server -p 8765 -c 1 &
+# Open http://localhost:8765/
+```
+
+Common URL parameters:
+
+- `#category/title`: open a specific article directly
+- `?lang=en`: switch UI language (follows browser language by default; reads `<lang>.tsv` from the root directory)
+- `?mdroot=doc-{}`: set the docs directory (`{}` tries language-specific folders such as `doc-en/` and falls back to `doc/`); `?mdroot=gh/user/repo[@ref]/doc-{}` reads it from GitHub (`<lang>.tsv` from `gh/user/repo[@ref]/`)
+- `?chat=google/gemini-4-neon`: set the default chat model
+- `?T_ME=https://t.me/dsuse/23927`: temporarily override the source message link template (only `#id:N` uses it; default `t.me/wtf/1`)
+
+### Collect Messages from Telegram Desktop
 
 ```sh
 T_ME=https://t.me/dsuse/23927 ./tools/clip.mjs & ./tools/tg-copy.sh; kill %1
-# the same one-liner you may know:  (./tools/tg-copy.sh & ./tools/clip.mjs ); fg
 ```
 
-Hover a TG message and press **Ctrl+D**. `tg-copy.sh` (a *temporary* keyd binding) right-clicks and picks, by
-`↓×N` + Enter, menu item 6 (copy link) and then item 5 (copy text). `clip.mjs` watches the clipboard
-(`wl-paste --watch`) and writes the doc:
+Once running, hover over a message in Telegram Desktop and press **Ctrl+D**: the script right-clicks to copy the message link and body in sequence, saves to `doc/<category>/<title>.md` (overwriting matching titles), and prepends `#id:ID #pic:N` to the body.
 
-1. a copied `t.me/…/ID` link is remembered as the pending message id for 10 s;
-2. the next copied text/html is converted to md (TG header `[date] author…` / `> reply` / `[ N 张图片 ]` dropped,
-   blockquotes → `<details>`). It needs a **title**, otherwise it is ignored:
-   - the first line contains `《书名::分类》` (anywhere in the line) → **the whole line is removed** (pure `#tag` lines before it are kept in the body); or
-   - the text ends with `##书名::分类` (`##` + non-space) → that token is removed.
-   `::分类` is optional (default `all`). Saved to `doc/<分类>/<书名>.md`; same title = overwritten.
-3. The tags go **inline at the start of the body**: `#id:ID #pic:N text…` (`N` = images in the message; on their own
-   line only if the body starts with a block such as a quote/list/heading).
-4. **On exit** (Ctrl-C / `kill`) `doc/index.json` is generated once, flat: `{"T_ME":"https://t.me/dsuse/{id}", "all":[书名…], "杂谈":[…]}` — string values are config variables (env; currently `T_ME` = a sample link or a template with `{id}`), array values are categories. New docs show up in the viewer after the next exit.
+A message must contain a **title** to be collected, in either of two formats:
 
-Setup / notes
+- First line contains `《Title::Category》` anywhere: that title line is removed on save (pure `#tag` lines before it are kept in the body).
+- Text ends with `##Title::Category` (no space after `##`): that marker is removed on save.
+- Omitting `::Category` defaults to `all`.
 
-- `sudo usermod -aG keyd $USER` (then re-login), or run the script with sudo. Needs `keyd` ≥ 2.4, `wl-clipboard`, `node` ≥ 20.
-- Menu positions: `LINK=6 TEXT=5 ./tools/tg-copy.sh`; other key: `./tools/tg-copy.sh control.f9`.
-- **Ctrl-C and `( a & b )`:** a background job inside a `( … )` subshell ignores SIGINT, so with
-  `(tg-copy & clip)` Ctrl-C stops only `clip.mjs` and the keyd binding stays. Use the form above (`tg-copy.sh` in the
-  foreground, `clip.mjs` as a job). If it did stay: `keyd bind reset`.
-- While bound, Ctrl+D is taken in every window (terminal EOF too).
+Press **Ctrl+C** when finished collecting; the script automatically regenerates `doc/index.json` — press F5 to refresh.
 
-## View
+**Setup & Notes:**
 
-```sh
-python3 -m http.server 8765      # ES modules + fetch need http, not file://
-# http://localhost:8765/?doc=all/c3&theme=gruvbox      (moon icon, top right: theme select)
+- ⚠️ Context menu positions vary depending on whether text is selected: defaults to `LINK=5 TEXT=2`; when no text is selected, run `LINK=6 TEXT=5 ./tools/tg-copy.sh`. Change the trigger hotkey with `./tools/tg-copy.sh control.f1`.
+- ⚠️ While active, `Ctrl+D` is captured in all windows (including terminal EOF).
+- Requires `keyd` ≥ 2.4, `wl-clipboard`, and `node` ≥ 20. For first-time use, add your user to the `keyd` group (`sudo usermod -aG keyd $USER`, then re-login) or run with `sudo`.
+
+### Site Configuration (`doc/index.json`)
+
+**String keys** are site configuration options; **array keys** are categories and their lists of article titles:
+
+```json
+{
+  "TI": "My Collection",
+  "T_ME": "https://t.me/dsuse/0",
+  "NAV_LOGOS": "[:telegram:](https://t.me/dsuse) [:!rss:](https://example.com/rss.xml)",
+  "Essays": ["Article One", "Article Two"]
+}
 ```
 
-- **Themes** (from `~/.local/share/omarchy/themes/*/colors.toml`, `src/themes.css`): dark `ristretto` (default), `tokyo-night`, `gruvbox`, `osaka-jade`; light `rose-pine`, `flexoki-light`. Pick with the moon icon (top right); the choice is remembered (`localStorage`), `?theme=` overrides once.
-- **Nav**: one pill per doc (`?doc=<分类>/<书名>`), grouped by category label. Wheel over the nav = previous / next doc. Drag the bottom edge to set the height in rows (double-click: 1 row; remembered). The tail shows **余下N项** (pills not visible); click to expand / collapse (animated, ≤60vh).
-- **Search**: `Ctrl K` focuses the box; titles complete via `<datalist>`; Enter opens the exact or first partial match.
-- `<details>` = expandable quote, clamped to 4 lines with fade + chevron, animated open *and* close. Expanding adds ≤3 lines → starts expanded; more → starts folded and counts toward the TLDR pill. `open` = starts expanded; `<summary>` = title.
-- **TLDR** (pill before 收起): `TLDR:N 隐去长段` hides the bodies of the N folded long blocks on the page (title and chevron stay); off by default; remembered (`localStorage` `mdv.tldr`). Default-open blocks are exempt.
-- `#tag`, `#id:123`, `#pic:3` render as pills; `#id:N` links to `T_ME`. `#q:N` (quoted message id) is a pill that opens the doc whose first tag is `#id:N` (same as its nav pill); if that doc isn't collected it opens the Telegram message via `T_ME`, dimmed. `?T_ME=https://t.me/dsuse/23927` overrides the config.
-- `src/md.js`: `m(MdView, {src})`. Sample docs: `doc/all/c3…c6.md`.
+- `TI`: webpage title suffix.
+- `T_ME`: any Telegram link, used to resolve `#id:N` and uncollected `#q:N` links.
+- `NAV_LOGOS`: external links on the right side of the top bar, using Markdown link syntax.
+
+Icon syntax is `[:icon-name:]` (brand icon picker: [Font Awesome Brands](https://icones.js.org/collection/fa-brands)).
+
+Prefix with `!` such as `[:!rss:]` for a solid icon; outline is used by default.

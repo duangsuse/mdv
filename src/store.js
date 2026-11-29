@@ -1,25 +1,29 @@
 // The app model + document sources: a plain object. Views read it; Mithril redraws after every event, so views just declare.
+// One way: state lives here (and in chat.js's `chat`), only actions change it, views never write it while rendering.
+// Gesture state and reusable view pieces are in kit.js; the scroll area in scroll.js.
 // Persisted fields are accessors (assign to save), so nothing has to remember to call save().
-// ?lang= (default: the browser's language) picks <lang>.tsv, then its short form (en-US → en); Chinese is the source language.
+// ?lang= (default: the browser's language) picks <lang>.tsv (next to the page, or in the repo root for a gh/ mdroot), then its short form (en-US → en); Chinese is the source language.
 // i18n: `"中文".T` / T`余下${n}项` look the text up there ("key⇥value" per line; {} marks a ${} slot); a missing file or key shows the literal.
 import { sh, kv } from './sh.js'
 const params = new URLSearchParams(location.search)
 const want = params.get('lang') || navigator.language, names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
 const langs = want.split('-')[0] === 'zh' ? [] : names
-const grab = (url, as = 'text') => fetch(url).then(r => r.ok ? r[as]() : null, () => null)
 const dict = new Map()
-for (const l of langs) { const tsv = await grab(l + '.tsv'); if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v)); document.documentElement.lang = l; break } }
+// The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
+// "{}" in it stands for the language: doc-{} tries doc-en-US/, doc-en/, then falls back to doc/ (the "{}" dropped).
+// gh/user/repo[@ref]/dir takes them from GitHub (raw.githubusercontent.com, ref defaults to HEAD); {} and <lang>.tsv (from gh/user/repo[@ref]/) work there too.
+const kept = await kv.get('mdroot')                         // chosen in the setup dialog: a doc* folder inside the opened folder
+const wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
+const base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''  // where <lang>.tsv lives
+for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv'); if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v)); document.documentElement.lang = l; break } }
 Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
 export const T = (parts, ...vals) => { const key = parts.join('{}'); let i = 0; return (dict.get(key) ?? key).replace(/\{\}/g, () => vals[i++]) }
 
-// The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
-// A "{}" in it stands for the language: doc-{} (the language name) tries doc-en-US/, doc-en/, then falls back to doc/ (the "{}" dropped).
-const kept = await kv.get('mdroot')                         // chosen in the setup dialog: a doc* folder inside the opened folder
-const wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
 const tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 export let root = tried.at(-1), index = {}                  // index: the parsed <root>index.json
 for (const r of tried) { let j; try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {} if (j) { root = r; index = j; break } }
-export const ns = root === 'doc/' ? '' : root               // storage prefix for what names docs by "分类/文" (pins, scroll, the chat session, the change ledger)
+export const ns = root === 'doc/' ? '' : root               // names the root for what names docs by "分类/文" (the change ledger)
+export const lsKey = 'mdv.'                                // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
 
 // The opened folder is laid over wherever the documents come from (the web, or a folder): what the chat writes lands there, the source itself is never touched
 // and index.json is never edited. Documents that exist only in that folder (new categories included) simply join the drawer by being there.
@@ -48,11 +52,16 @@ export const catOf = k => k.split('/')[0], titleOf = k => k.split(/\/(.*)/s)[1] 
 const ls = localStorage
 export const narrow = matchMedia('(max-width: 860px)')      // phones: one column, no preview pane
 narrow.onchange = () => m.redraw()
+export const coarse = matchMedia('(pointer: coarse)')       // touch: no hover, long press instead of right click
+const scrolling = {}
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+// change state under a View Transition (CSS: view-transition-name on what should animate; see ui.css). Without the API it just runs.
+export const transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
 const hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
 const stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
-  let v; try { v = JSON.parse(ls['mdv.' + ns + k]) } catch {}
+  let v; try { v = JSON.parse(ls[ns + k]) } catch {}
   v ??= d
-  return [k, { enumerable: true, get: () => v, set: x => { v = x; ls['mdv.' + ns + k] = JSON.stringify(x) } }] }))
+  return [k, { enumerable: true, get: () => v, set: x => { v = x; ls[ns + k] = JSON.stringify(x) } }] }))
 
 export const app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
@@ -77,11 +86,8 @@ export const app = {
   unhover() { clearTimeout(this.hovering) },
   closePreview() { if (this.right) this.show(this.left) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k); this.onPin?.(k, on) },
-  pinHover(e, k) { // Ctrl/⌘ + hover (mouse) toggles the pin instead of previewing; true = handled
-    if (!(e.ctrlKey || e.metaKey) || (e.pointerType && e.pointerType !== 'mouse')) return false
-    this.unhover(); const at = this.pinAt; this.pinAt = [e.clientX, e.clientY]
-    if (!at || Math.abs(e.clientX - at[0]) > 2 || Math.abs(e.clientY - at[1]) > 2) this.togglePin(k)   // same spot: the bar reordered under a still pointer, not a new hover
-    return true },
+  keepScroll(k, top) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
+    const { [k]: _, ...rest } = this.scroll; this.scroll = Object.fromEntries(Object.entries({ ...rest, [k]: top }).slice(-60)) }, 250) },
 
   load(idx) { // the whole index replaced (start-up, rescan, docs removed): forget stale keys — unless the folder is still pending (its documents only look stale)
     this.idx = idx; const ok = k => this.docs.includes(k), lost = !ok(this.left)
@@ -105,8 +111,8 @@ export const app = {
     if (!replace && hashDoc() === this.left) return
     history[replace ? 'replaceState' : 'pushState'](0, '', location.pathname + location.search + (this.left ? '#' + encodeURIComponent(this.left) : '')) },
 }
-Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5 }))
-Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {} }, ns))   // these name docs by "分类/文": they belong to one doc root
+Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5 }, lsKey))
+Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {} }, ns || lsKey))   // these name docs by "分类/文": they belong to one doc root
 if (!THEMES.includes(app.theme)) app.theme = THEMES[0]
 app.tldr = app.tldr === true                             // older versions stored "1"/"0"
 
@@ -148,9 +154,11 @@ export async function scan(keys) {            // 6 workers: load every source, f
 const lower = new Map()
 const lo = k => { const s = text(k); if (!s) return ''
   let e = lower.get(k); if (e?.src !== s) lower.set(k, e = { src: s, low: s.toLowerCase() }); return e.low }
+export const PIN = 'pin'                       // ##pin: the pseudo-category of pinned docs
 export const search = q => {                  // all terms must appear (title or body); title matches first
-  const cat = /^##(\S*)\s*/.exec(q), titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "# 词" (with a space) = titles only · "#词" is plain text
-  const pool = cat ? app.docs.filter(k => catOf(k).toLowerCase().includes(cat[1].toLowerCase())) : app.docs
+  const cat = /^##(\S*)\s*/.exec(q), titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
+  const pool = !cat ? app.docs : cat[1].toLowerCase() === PIN ? app.pins.filter(k => app.docs.includes(k))   // pins that exist, in pin order
+    : app.docs.filter(k => catOf(k).toLowerCase().includes(cat[1].toLowerCase()))
   const terms = q.slice(cat ? cat[0].length : titleOnly ? 1 : 0).toLowerCase().split(/\s+/).filter(Boolean)
   if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: '' })) : []
   return pool.flatMap(k => {

@@ -38,13 +38,16 @@ const safe = async f => { try { return await f() } catch (e) {
   if (e.name === 'NotAllowedError') perm = ''                // revoked meanwhile: ask again next time
   if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e } }
 
+const url = p => { const s = p.split('/').map(encodeURIComponent)    // gh/user/repo[@ref]/path → raw.githubusercontent.com; anything else is relative to the page
+  if (s[0] !== 'gh') return s.join('/')
+  const [repo, ref = 'HEAD'] = s[2].split('%40'); return ['https://raw.githubusercontent.com', s[1], repo, ref, ...s.slice(3)].join('/') }
 const web = {
-  cat: p => fetch(p.split('/').map(encodeURIComponent).join('/')).then(r => r.ok ? r.text() : null, () => null),
-  async ls(p) {                                   // a static site cannot list: answer from <mdRoot>/index.json
-    const [root, cat] = split(p); if (!root) return []
-    const t = await web.cat(root + '/index.json'); let j; try { j = JSON.parse(t) } catch { return [] }
-    if (!cat) return Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k]) => k + '/')
-    return (j[cat] || []).map(x => x + '.md') } }
+  cat: p => fetch(url(p)).then(r => r.ok ? r.text() : null, () => null),
+  async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
+    const s = split(p), idx = async d => { try { return JSON.parse(await web.cat(d.concat('index.json').join('/'))) } catch { return null } }
+    if (!s.length) return []
+    const j = await idx(s); if (j) return Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k]) => k + '/')
+    const c = s.pop(), k = await idx(s); return k ? (k[c] || []).map(x => x + '.md') : [] } }
 
 export const sh = {
   async read(path, webToo = true) { const p = split(path), name = p.pop()

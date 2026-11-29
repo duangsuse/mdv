@@ -26,6 +26,7 @@
 .typing{color:var(--dim);animation:blink 1s infinite} @keyframes blink{50%{opacity:.3}}
 .chat a[href^="#anchor:"]{font:12px ui-monospace,monospace;padding:.05em .55em;border-radius:99px;border:1px solid var(--accent);color:var(--accent);text-decoration:none;white-space:nowrap}
 .chat a[href^="#anchor:"]:hover{background:var(--accent);color:var(--bg)}
+.chat a.hit{animation:copied .9s}      /* right click on a passage: the anchor that points at it */
 ::highlight(anchor){background:color-mix(in srgb,var(--accent) 38%,transparent);color:inherit}
 .foot{flex:none;padding:.5rem 1rem 1rem;display:flex;flex-direction:column;gap:.4rem}
 .note,.stage{font:12px ui-monospace,monospace;color:var(--accent)} .stage{color:var(--dim);border-left:2px solid var(--accent);padding-left:.5rem}

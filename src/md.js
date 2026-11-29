@@ -7,10 +7,10 @@
 //   * #hashtag               -> tag pill
 import { MiniGFM } from '../vendor/minigfm.mjs'
 
-// T_ME template, e.g. https://t.me/dsuse/{id}; a sample link (…/23927) is accepted too. `#id:N` tags link there.
+// `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
-export const cfg = { tme: '', docOf: () => undefined, openq: null, find: null, rev: 0 } // bump rev when tme/docOf answers change (invalidates the render cache)
-export const setTme = t => { cfg.tme = !t ? '' : t.includes('{id}') ? t : t.replace(/\d+\/?$/, '{id}'); cfg.rev++ }
+export const cfg = { tme: '', docOf: () => undefined, openq: null, find: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
+export const setTme = t => { cfg.tme = (t || 'https://t.me/wtf/1').replace(/^(?!\w+:)/, 'https://').replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
 const gfm = new MiniGFM({ unsafe: true }) // corpus is local; <u> etc. must survive
 
@@ -24,9 +24,9 @@ const tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
   return html.split(/(<[^>]+>)/).map((s, i) => {
     if (i % 2) { const t = /^<(\/?)(code|pre|a)\b/.exec(s); if (t) skip += t[1] ? -1 : 1; return s }
     return skip > 0 ? s : s.replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
-      const id = cfg.tme && /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
+      const id = /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`
-        : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : cfg.tme ? '在 Telegram 打开'.T : '未收录'.T}"`
+        : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : '未收录'.T}"`
         : t.includes(':') ? '' : ` data-find="${t}"`                  // plain #tag: click = full-text search for it
       return `${a}<a class="tag${q ? ' q' + (to ? '' : ' miss') : ''}"${attr}>#${t}</a>`
     })
@@ -132,11 +132,11 @@ const Quote = {
 
 export const MdView = {
   view: v => m('article.md', {
-    onclick(e) { // delegated: #q:ID pill → open that doc (or its Telegram message when not collected)
+    onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected)
       const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
       const a = e.target.closest('a[data-q]'); if (!a) return
       e.preventDefault(); const id = a.dataset.q
-      cfg.docOf(id) ? cfg.openq?.(id) : cfg.tme && open(cfg.tme.replace('{id}', id), '_blank')
+      if (cfg.docOf(id)) cfg.openq?.(id)
     },
   }, segments(v.attrs.src).map(s =>
     s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr }) : m(Html, { html: render(s.md) }))),
