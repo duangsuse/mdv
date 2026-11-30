@@ -39,6 +39,9 @@ t('你好: the help text', async () => { const r = await send('你好'); has(r, 
 t('总结: anchors inside the document, in order', async () => { const r = await send('总结'), n = (await sh.cat(P)).split('\n').length
   const a = [...r.matchAll(/\[\[L(\d+)-L(\d+)\]\]/g)].map(x => [+x[1], +x[2]]); assert(a.length === 3, 'three anchors: ' + r)
   a.forEach(([x, y]) => assert(x >= 1 && x <= y && y <= n, `anchor L${x}-L${y} outside the ${n} lines`)); assert(a[0][0] <= a[1][0] && a[1][0] <= a[2][0], 'ascending') })
+t('总结, double click: the veil draws the anchors', async () => { await send('总结'); const d = fr.contentDocument
+  d.querySelector('.chat .msg.a').dispatchEvent(new fr.contentWindow.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
+  await until(() => d.querySelector('svg.veil'), 'the veil') })
 t('翻译', async () => has(await send('翻译'), 'Translation (mock)'))
 t('代码: a fenced block', async () => has(await send('代码'), '```js'))
 t('长: eight paragraphs', async () => assert((await send('长')).match(/第 \d 段/g).length === 8, 'eight'))

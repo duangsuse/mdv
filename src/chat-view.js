@@ -9,10 +9,10 @@ const { titleOf, text } = reader
 const log = () => document.querySelector('.chat .log')
 const clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0'); return s < 60 ? z(s) + 's' : Math.floor(s / 60) + 'm' + z(s % 60) + 's' }
 
-const showAnchors = el => { const log = log()?.getBoundingClientRect(); if (!log) return
+const showAnchors = el => { const box = log()?.getBoundingClientRect(); if (!box) return
   ui.showVeil([...el.querySelectorAll('a[href^="#anchor:"]')].slice(0, 12).flatMap(a => {
     const [x, y] = ui.spanOf(a), doc = ui.docOf(a), hit = doc && ui.rangeFor(doc, x, y), from = a.getBoundingClientRect()
-    return !hit || from.bottom < log.top || from.top > log.bottom ? [] : [{ from, box: hit.r.getBoundingClientRect(), pane: hit.pane.getBoundingClientRect() }] })) }   // not shown: its passage is not on a pane, or the anchor itself is scrolled out of the log
+    return !hit || from.bottom < box.top || from.top > box.bottom ? [] : [{ from, box: hit.r.getBoundingClientRect(), pane: hit.pane.getBoundingClientRect() }] })) }   // not shown: its passage is not on a pane, or the anchor itself is scrolled out of the log
 const jump = (doc, a, b, opened) => {
   const same = doc === chatDoc()
   if (narrow.matches && slot.full) { slot.full = false; m.redraw.sync() }          // phones: an anchor leads to the document, so the chat steps aside
@@ -108,7 +108,7 @@ const Chat = {                                                                  
     const t = chat.session, d = chat.draft, st = chat.staged
     const [chip, panel] = Changes(), arch = Archive(doc)
     let at = ''                                                                   // the session spans documents: a divider where the open one changes
-    const log = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
+    const rows = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
       return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
     return m('.chat', { class: cx(chat.fold && 'fold', slot.full && narrow.matches && 'full'),
       onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
@@ -125,7 +125,7 @@ const Chat = {                                                                  
         arch,
         t.injected.length > 0 && m('.inj', { key: 'inj' }, T`上文 · ${t.injected.map(titleOf).join('、'.T)}`),
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
-        log,
+        rows,
         st && m('.msg.t', { key: 'inject', onclick: () => chat.staged = null },       // >>N: a centred preview in the log; click withdraws it
           m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k'))))].flat().filter(Boolean))),
       m('.foot', [
