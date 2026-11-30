@@ -2,7 +2,7 @@
 // Mithril roots in the reader's Host divs, hears the reader's events, and does everything else to it through `reader`. The model and files go through `api`.
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \\n---\\n). `>>` commands: see `submit`.
-import { inf, reader, slot, chatDoc, hostOf, on, T, transition, narrow, coarse, WORK, MdView, IcoChev, scrollArea, paneOf, scrollToRange, flash, showVeil, menu } from './kit.js'
+import { inf, reader, slot, chatDoc, hostOf, on, emit, T, transition, narrow, coarse, WORK, MdView, IcoChev, scrollArea, paneOf, scrollToRange, flash, showVeil, menu } from './kit.js'
 import { sh } from './sh.js'
 import { changes, record, revert, revertAll, accept, forget, totals } from './changes.js'
 import { api, toMd, fromMd, TOOLS } from './chat-api.js'
@@ -221,7 +221,7 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   catch (e) { if (e.name !== 'AbortError') note(e.message) }
   finally { clearInterval(tick); reply.live = false; if (mine()) chat.clock = performance.now() - t0 }
   if (!mine()) return                                                             // superseded
-  t.busy = null; keep(); m.redraw(); if (performance.now() - t0 >= 5000) flash(document.querySelector('.chat'), 'bulb'); pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
+  t.busy = null; keep(); m.redraw(); emit('done', { text: reply.text }); if (performance.now() - t0 >= 5000) flash(document.querySelector('.chat'), 'bulb'); pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
 
 const send = (content, { anchor = false, extra = [], effort = null } = {}) => {
   const t = session; t.injected.push(...extra.filter(k => !t.injected.includes(k)))
@@ -260,9 +260,9 @@ const reset = (extra = {}) => { session.busy?.abort(); const n = accept(); made.
   chat.draft = ''; chat.staged = null; chat.clock = null; chat.list = false; return n }
 const clearTopic = () => { const saved = stash(), n = reset(); keep()
   say(n ? T`话题已清空 · ${n} 个文件的变更已保留` : saved ? '话题已存档 · 点左上角切回'.T : '话题已清空'.T); m.redraw() }
-const swap = s => { chat.recent = chat.recent.filter(x => x !== s); stash()                                 // the one picked leaves the list; the current one takes the front
+const swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s); stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
   const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good })
-  api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick(); m.redraw() }
+  api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
 // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
 const good = async name => { const t = session; if (!t.msgs.length) return say('还没有内容可存'.T)
   try { name = name?.replace(/^\/+|\.md$/g, '')
@@ -363,6 +363,8 @@ const jump = (doc, a, b, opened) => {
   const { r, pane } = hit; scrollToRange(pane, r, .4)
   if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), 3500) }
   else { const s = getSelection(); s.removeAllRanges(); s.addRange(r) } }
+const anchorDoc = a => a.closest('[data-doc]')?.dataset.doc
+const pointAt = (a, doc) => { const [x, y] = a.getAttribute('href').slice(8).split('-').map(Number); jump(anchorDoc(a) || doc, x, y) }
 const linesOf = (doc, sel) => {                                     // selected text → [first, last] source lines
   const src = (text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean); if (!want.length) return
   const find = (needle, from) => src.findIndex((l, i) => i >= from && norm(l).includes(needle))
@@ -419,7 +421,7 @@ addEventListener('keydown', e => {
   if (chat.fold && e.ctrlKey && e.key.toLowerCase() === 'c' && getSelection().isCollapsed && session.msgs.length) { e.preventDefault()
     navigator.clipboard?.writeText(myMessages()); document.querySelectorAll('.chat .msg.u').forEach(el => flash(el, 'copied', 500)) }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && chatDoc()) { e.preventDefault(); clearTopic() }
-  if (e.key === 'Escape' && chat.full && !e.target.closest?.('[contenteditable],.modal')) { chat.full = false; m.redraw() } })
+  if (e.key === 'Escape' && chat.full && !e.target.closest?.('[contenteditable],dialog')) { chat.full = false; m.redraw() } })
 addEventListener('keyup', e => { if (e.key === 'Control') unfold() })
 addEventListener('blur', unfold)
 addEventListener('focusin', () => { if (chat.fold && typing()) unfold() })
@@ -517,7 +519,10 @@ const Chat = {                                                                  
       return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
     return m('.chat', { class: [chat.fold && 'fold', chat.full && narrow.matches && 'full'].filter(Boolean).join(' '),
       onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
-        e.preventDefault(); const [x, y] = a.getAttribute('href').slice(8).split('-').map(Number); jump(a.closest('[data-doc]')?.dataset.doc || doc, x, y) } }, [
+        e.preventDefault(); if (e.pointerType === 'mouse' && (anchorDoc(a) || doc) === doc) return; pointAt(a, doc) },       // a mouse already pointed by resting on it (a passage of another document still needs the click: it opens it)
+      onpointerover: e => { const a = e.pointerType === 'mouse' && e.target.closest('a[href^="#anchor:"]'); e.redraw = false
+        if (!a || a.contains(e.relatedTarget) || (anchorDoc(a) || doc) !== doc) return; clearTimeout(pointAt.t); pointAt.t = setTimeout(() => pointAt(a, doc), inf.timing.HOVER_MS) },
+      onpointerout: e => { e.redraw = false; if (e.target.closest('a[href^="#anchor:"]')) clearTimeout(pointAt.t) } }, [
       m('.head', [Topics(t),
         m('.hr', [chip, m('span.mod', models().find(x => x.id === chat.model)?.short ?? chat.model),
           chat.effortDefault && m('button.eff', { title: T`默认推理深度: ${chat.effortDefault}` + ' · ' + '点击新建话题 (Ctrl+J)'.T, onclick: clearTopic }, inf.MOON[chat.effortDefault]),
@@ -553,14 +558,17 @@ const Chat = {                                                                  
 // ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
 const form = { token: '', err: '', docs: [], pick: '' }
 const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes('doc/') ? 'doc/' : form.docs[0] || ''; m.redraw() }
-const showSetup = on => transition(() => chat.setup = on)                        // the dialog fades / pops under a view transition
+const showSetup = on => { chat.setup = on }
 const openSetup = () => { form.err = ''; showSetup(true); loadDocs() }
 const finish = async () => { const tok = form.token.trim(); if (tok) Object.assign(chat, await api.setup(tok)); showSetup(false); form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || 'doc/')) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
   m.redraw(); if (tok && chat.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
 const clearToken = async () => { Object.assign(chat, await api.setup('')); form.token = ''; say('已清除 token'.T) }
-const Setup = { view: () => chat.setup && m('.modal', { onclick: e => { if (e.target === e.currentTarget) showSetup(false) } },
-  m('.setup', { onkeydown: e => { if (e.key === 'Escape') showSetup(false) } }, [          // no <form>/password field: Chrome would offer to save a "password"
+// a native modal <dialog>: the top layer, the focus trap, the inert page and Esc come with it; .out plays the exit animation before Mithril removes it
+const outside = e => { const r = e.currentTarget.getBoundingClientRect(); return e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) }
+const Setup = { view: () => chat.setup &&
+  m('dialog.setup', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); showSetup(false) }, onclick: e => outside(e) && showSetup(false),
+    onbeforeremove: v => { v.dom.classList.add('out'); return new Promise(r => setTimeout(r, 80)) } }, [          // no <form>/password field: Chrome would offer to save a "password"
     m('h3', 'Chat 初始设置'.T),
     m('label', 'token', m('input.secret', { type: 'text', autofocus: true, name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,
       placeholder: chat.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : 'OpenRouter / ZenMux token · Magpie本机'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
@@ -572,11 +580,12 @@ const Setup = { view: () => chat.setup && m('.modal', { onclick: e => { if (e.ta
     form.docs.length > 0 && m('label', 'mdRoot(文档目录)'.T, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
       form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
     form.err && m('.det', form.err),
-    m('.row', [m('button[type=button]', { onclick: () => showSetup(false) }, '取消'.T), m('button.go[type=button]', { onclick: finish }, '完成'.T)])])) }
+    m('.row', [m('button[type=button]', { onclick: () => showSetup(false) }, '取消'.T), m('button.go[type=button]', { onclick: finish }, '完成'.T)])]) }
 
 // ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
 const mountAt = (name, root) => { let at = null
   const put = dom => { if (dom === at) return; if (at) m.mount(at, null); at = dom; if (dom) m.mount(dom, root) }
   put(hostOf(name)); on('host', h => h.name === name && put(h.dom)) }
 mountAt('chat', Chat); mountAt('chat-setup', Setup)
+on('send', text => { chat.input = text; submit() })                              // the black-box seam (test/): 'send' types a line and presses Enter, 'done' (emitted by run) carries the finished reply
 on('chat', what => { what === 'setup' ? openSetup() : tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)

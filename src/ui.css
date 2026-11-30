@@ -1,54 +1,56 @@
-/* App chrome: header (pill bar + drawer) and the two panes. Theme variables only. */
+/* App chrome: header (pill bar + drawer), search, and the two panes. Theme variables only (themes.css). */
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
 ::selection{background:var(--sel);color:inherit}
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 28%,var(--bg)) transparent}
 body{display:flex;flex-direction:column;height:100dvh}
 header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:flex-start;padding:.6rem 1rem;background:var(--bg);border-bottom:1px solid var(--line)}
-.logos{display:flex;gap:.7rem;margin-right:.6rem;align-items:center;font-size:16px} .logos a{color:var(--dim);text-decoration:none;transition:color .2s} .logos a:hover{color:var(--accent)}
-.side{flex:none;display:flex;gap:.5rem;align-items:center;height:32px}
+.logos{display:flex;gap:.7rem;margin-right:.6rem;align-items:center;font-size:16px}
+.logos a{color:var(--dim);text-decoration:none;transition:color .2s}
+.logos a:hover{color:var(--accent)}
+.side{flex:none;display:flex;gap:.5rem;align-items:center;height:var(--ctl)}
 
 /* ---- bulb: elastic flicker-on, for the colour-mode switch (whole page) and the TLDR toggle ---- */
-@keyframes bulb{0%{filter:brightness(.2)}9%{filter:brightness(1.35)}17%{filter:brightness(.4)}29%{filter:brightness(1.22)} 54%{filter:brightness(1.1)}72%{filter:brightness(.95)}100%{filter:none}}
-html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR: the button and the blocks that fade */
-@media (prefers-reduced-motion:reduce){html.flick,html.tflick .tldr,html.tflick .tgq.fold{animation:none}}
+@keyframes bulb{0%{filter:brightness(.2)}9%{filter:brightness(1.35)}17%{filter:brightness(.4)}29%{filter:brightness(1.22)}54%{filter:brightness(1.1)}72%{filter:brightness(.95)}100%{filter:none}}
+html.flick{animation:bulb .9s linear}
+html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR: the button and the blocks that fade */
 
 /* ---- pills ---- */
-.pill,.more{box-sizing:border-box;height:32px;display:inline-flex;align-items:center;font:13px/1 ui-monospace,monospace;padding:0 .9em;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap;transition:border-color .2s,color .2s,background .2s}
+.pill,.more{box-sizing:border-box;height:var(--ctl);display:inline-flex;align-items:center;font:13px/1 var(--mono);padding:0 .9em;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap;transition:border-color .2s,color .2s,background .2s}
 .more{color:var(--accent);border-style:dashed}
 .pill:hover,.more:hover{color:var(--accent);border-color:var(--accent)}
 .pill.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.pill.pv{color:var(--accent);border-color:var(--accent);border-style:dashed;font-style:italic}      /* temporary right pane */
+.pill.pin::before{content:"";width:5px;height:5px;margin-right:.6em;border-radius:50%;background:currentColor}
+.pill.sep{margin-left:.6rem}
+.tldr{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 /* reading progress (--p set by docItem): a tint that fills the pill / row from the left */
 .pill[style*="--p"]{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 22%,transparent) var(--p),transparent 0)}
 .pill.on[style*="--p"]{background:linear-gradient(90deg,var(--accent) var(--p),color-mix(in srgb,var(--accent) 72%,var(--bg)) 0)}
 .it[style*="--p"]{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,transparent) var(--p),transparent 0)}
 .it[style*="--p"]:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,var(--surface2)) var(--p),var(--surface2) 0)}
-.pill.pv{color:var(--accent);border-color:var(--accent);border-style:dashed;font-style:italic}      /* temporary right pane */
-.pill.pin::before{content:"";width:5px;height:5px;margin-right:.6em;border-radius:50%;background:currentColor}
-.bar{flex:1;min-width:0;height:32px;display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;user-select:none;-webkit-user-select:none}
-.pill.sep{margin-left:.6rem}
+.bar{flex:1;min-width:0;height:var(--ctl);display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;user-select:none;-webkit-user-select:none}
 /* hovering a bar pill: neighbours' outlines fade in steps (60 → 35 → 15 % accent) */
 .bar .pill:hover+.pill,.bar .pill:has(+.pill:hover){border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
 .bar .pill:hover+.pill+.pill,.bar .pill:has(+.pill+.pill:hover){border-color:color-mix(in srgb,var(--accent) 35%,var(--line))}
 .bar .pill:hover+.pill+.pill+.pill,.bar .pill:has(+.pill+.pill+.pill:hover){border-color:color-mix(in srgb,var(--accent) 15%,var(--line))}
 
 /* ---- drawer: category columns, pulled down over the panes ---- */
-.drawer{position:absolute;left:0;right:0;top:100%;display:grid;grid-template-rows:0fr;visibility:hidden;--row:36px;
-  background:var(--bg);user-select:none;-webkit-user-select:none;
-  transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1),visibility 0s .26s}
+.drawer{position:absolute;left:0;right:0;top:100%;display:grid;grid-template-rows:0fr;visibility:hidden;--row:36px;background:var(--bg);user-select:none;-webkit-user-select:none;transition:grid-template-rows .26s cubic-bezier(.2,.8,.2,1),visibility 0s .26s}
 .drawer.open{grid-template-rows:1fr;visibility:visible;transition-delay:0s;border-bottom:1px solid var(--line)}
 .drawer.open::after{content:"";position:absolute;left:0;right:0;top:100%;height:14px;background:linear-gradient(#0005,transparent);pointer-events:none}   /* narrow shade instead of dimming: the preview below stays readable */
-.drawer .in{min-height:0;overflow:auto;max-height:80vh;scrollbar-width:thin}
+.drawer .in{min-height:0;overflow:auto;max-height:80vh}
 .cols{display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:14px 12px;align-items:start;padding:12px 1rem 2px}
 .col{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
-.ch{display:flex;justify-content:space-between;align-items:center;height:var(--row);padding:0 .8rem;background:var(--surface2);color:var(--strong);font:600 13px ui-monospace,monospace}
-.hid{border:0;background:none;color:var(--accent);font:12px ui-monospace,monospace;cursor:pointer;padding:.3em .5em;border-radius:99px}
+.ch{display:flex;justify-content:space-between;align-items:center;height:var(--row);padding:0 .8rem;background:var(--surface2);color:var(--strong);font:600 13px var(--mono)}
+.hid{border:0;background:none;color:var(--accent);font:12px var(--mono);cursor:pointer;padding:.3em .5em;border-radius:99px}
 .hid:hover{background:var(--surface)}
-.it{display:flex;align-items:center;width:100%;height:var(--row);box-sizing:border-box;padding:0 .8rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:14px "Noto Sans CJK SC",system-ui,sans-serif;text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:background .15s}
+.it{display:flex;align-items:center;width:100%;height:var(--row);box-sizing:border-box;padding:0 .8rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);font:14px var(--sans);text-align:left;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;transition:background .15s}
 .it:hover{background:var(--surface2)}
-.it.on{color:var(--accent);font-weight:600} .it.pv{color:var(--accent);font-style:italic}
-.nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rd{flex:none;margin-left:auto;padding-left:.8em;color:var(--dim);font:11px ui-monospace,monospace;font-weight:400;font-style:normal}   /* expected reading time */
+.it.on{color:var(--accent);font-weight:600}
+.it.pv{color:var(--accent);font-style:italic}
 .it.pin::after{content:"";margin-left:.6em;width:5px;height:5px;border-radius:50%;background:var(--accent)}
+.nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd{flex:none;margin-left:auto;padding-left:.8em;color:var(--dim);font:11px var(--mono);font-weight:400;font-style:normal}   /* expected reading time */
 .grip{height:16px;cursor:ns-resize;touch-action:none;position:relative}
 .grip::after{content:"";position:absolute;left:40%;right:40%;top:6px;height:3px;border-radius:3px;background:var(--line);transition:background .15s}
 .grip:hover::after,.grip.drag::after{background:var(--accent)}
@@ -57,63 +59,72 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 
 /* ---- search / theme ---- */
 .searchbox{position:relative;flex:none}
-/* .menu: the completion popup (kit.js) — under the search box, above the chat input; .res = one row */
-.menu{position:absolute;max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
-.searchbox .menu{left:0;top:calc(100% + 8px);width:min(36rem,92vw)}
-.res{display:block;width:100%;box-sizing:border-box;padding:.5rem .9rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);text-align:left;cursor:pointer;font:14px "Noto Sans CJK SC",system-ui,sans-serif}
-.res:first-child{border-top:0} .res.sel{background:var(--surface2)}
-.res.pin{box-shadow:inset 3px 0 var(--accent)}   /* pinned = context for the chat */
-.res.on .rt{color:var(--accent)} .res.pv .rt{color:var(--accent);font-style:italic}   /* open on the left / previewed: as on the pills */
-.rt{display:flex;justify-content:space-between;gap:1rem;color:var(--strong);font-weight:600}
-.rc{color:var(--dim);font:12px ui-monospace,monospace;font-weight:400}
-.rs{margin-top:.15rem;color:var(--dim);font-size:13px;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.rs.by{display:block;-webkit-line-clamp:unset}.rs.by span{display:block;padding:.1rem 0}.rs.by span:hover{color:var(--accent)}
-.rs mark,.rt mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--fg);border-radius:3px}
-.none{padding:.8rem;color:var(--dim);font-size:13px}
-.search{box-sizing:border-box;height:32px;width:8rem;transition:width .2s;border-radius:99px;border:1px solid var(--line);background:none;color:var(--fg);font:13px ui-monospace,monospace;padding:0 .9em;outline:none}
-.search:focus{width:16rem;border-color:var(--accent)} .search::placeholder{color:var(--dim)}
-.theme{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:99px;border:1px solid var(--line);color:var(--dim);cursor:pointer}
+.search{box-sizing:border-box;height:var(--ctl);width:8rem;transition:width .2s;border-radius:99px;border:1px solid var(--line);background:none;color:var(--fg);font:13px var(--mono);padding:0 .9em;outline:none}
+.search:focus{width:16rem;border-color:var(--accent)}
+.search::placeholder{color:var(--dim)}
+.theme{position:relative;display:grid;place-items:center;width:var(--ctl);height:var(--ctl);border-radius:99px;border:1px solid var(--line);color:var(--dim);cursor:pointer}
 .theme:hover{color:var(--accent);border-color:var(--accent)}
 .theme svg{width:1.15rem;height:1.15rem;fill:currentColor}
 .theme select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit;background:var(--bg);color:var(--fg)}
+/* .menu: the completion popup (kit.js) — under the search box, above the chat input; .res = one row, .rt title, .rc count, .rs snippet */
+.menu{position:absolute;max-height:60vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
+.searchbox .menu{left:0;top:calc(100% + 8px);width:min(36rem,92vw);view-transition-name:results}
+.res{display:block;width:100%;box-sizing:border-box;padding:.5rem .9rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);text-align:left;cursor:pointer;font:14px var(--sans)}
+.res:first-child{border-top:0}
+.res.sel{background:var(--surface2)}
+.res.pin{box-shadow:inset 3px 0 var(--accent)}   /* pinned = context for the chat */
+.res.on .rt{color:var(--accent)}
+.res.pv .rt{color:var(--accent);font-style:italic}   /* open on the left / previewed: as on the pills */
+.rt{display:flex;justify-content:space-between;gap:1rem;color:var(--strong);font-weight:600}
+.rc{color:var(--dim);font:12px var(--mono);font-weight:400}
+.rs{margin-top:.15rem;color:var(--dim);font-size:13px;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.rs.by{display:block;-webkit-line-clamp:unset}
+.rs.by span{display:block;padding:.1rem 0}
+.rs.by span:hover{color:var(--accent)}
+.rs mark,.rt mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--fg);border-radius:3px}
+.none{padding:.8rem;color:var(--dim);font-size:13px}
 
 /* ---- panes: both sit in one grid cell, --slot decides the column (0 = left, 1 = right) ---- */
 .panes{position:relative;flex:1;min-height:0;display:grid;overflow:hidden;container-type:inline-size}   /* --split = left width (set from app.split) */
-.pane{grid-area:1/1;box-sizing:border-box;height:100%;overflow:auto;
-  transform:translateX(calc(var(--slot) * var(--split)));
-  transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
-.pane,.scroll{overscroll-behavior:contain;overflow:auto;background:        /* accent glow while overscrolling (--gt/--gb: strength 0…1, --gy: the slide in px; set by bounce() in kit.js; .scroll = any scroller that uses it: the chat log) — the glow fills the strip the slide uncovers */
+.pane{grid-area:1/1;box-sizing:border-box;height:100%;transform:translateX(calc(var(--slot) * var(--split)));transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
+/* .scroll = any scroller that uses bounce() (kit.js): the chat log. The accent glow while overscrolling (--gt/--gb: strength 0…1, --gy: the slide in px) fills the strip the slide uncovers. */
+.pane,.scroll{overscroll-behavior:contain;overflow:auto;background:
   radial-gradient(ellipse 65% calc(var(--gy,0px) * .9 + .5rem) at 50% 0,color-mix(in srgb,var(--accent) calc(var(--gt,0) * 70%),transparent),transparent) no-repeat,
   radial-gradient(ellipse 110% calc(var(--gy,0px) * 1.8 + 1.5rem) at 50% 100%,color-mix(in srgb,var(--accent) calc(var(--gb,0) * 70%),transparent),transparent) no-repeat}
 .pane.l{width:var(--split);min-width:15cqw;max-width:85cqw;resize:horizontal}      /* the browser's own drag handle sits mid-screen */
 .pane.r{width:calc(100cqw - var(--split));border-left:1px solid var(--line);margin-top:var(--dh,0px);height:calc(100% - var(--dh,0px))}      /* starts below the open drawer (--dh, nav.js) */
 .panes.sizing .pane{transition:none}
 .panes.solo .pane{resize:none}
+.panes.solo:not(.chatting)::after{content:attr(data-hint);position:absolute;left:var(--split);right:0;top:50%;text-align:center;color:var(--dim);font:13px var(--mono);pointer-events:none}
 @starting-style{.pane{opacity:0;transform:translateX(calc(var(--slot) * var(--split) + 36px))}}
 .pane.out{opacity:0;transform:translateX(calc(var(--slot) * var(--split) - 36px));pointer-events:none}
 .doc{max-width:44rem;margin:0 auto;padding:2rem 1.4rem 6rem}
-.title{margin:0 0 1.2rem;font:600 1.5rem/1.3 'Noto Sans CJK SC',system-ui,sans-serif;color:var(--strong)} .empty{color:var(--dim);padding:2rem}
-.panes.solo:not(.chatting)::after{content:attr(data-hint);position:absolute;left:var(--split);right:0;top:50%;text-align:center;color:var(--dim);font:13px ui-monospace,monospace;pointer-events:none}
-@media (max-width:860px){.pane.l,.pane.r{width:100%;min-width:0;max-width:none;resize:none}}
+.title{margin:0 0 1.2rem;font:600 1.5rem/1.3 var(--sans);color:var(--strong)}
+.empty{color:var(--dim);padding:2rem}
 
-/* search results and the setup dialog: named, so they pop in / out on their own while the page behind cross-fades (transition() in store.js) */
-.searchbox .menu{view-transition-name:results}
-::view-transition-group(results),::view-transition-group(setup){animation-duration:.11s}
-::view-transition-new(results):only-child,::view-transition-new(setup):only-child{animation:vt-pop .11s both}
-::view-transition-old(results):only-child,::view-transition-old(setup):only-child{animation:vt-pop .08s reverse both}
+/* ---- view transitions (browsers without the API just skip them): the page cross-fades on a document switch, and the search results (named) pop in and out on their own ---- */
+::view-transition-group(root){animation-duration:.14s}
+::view-transition-group(results){animation-duration:.11s}
+::view-transition-new(results):only-child{animation:vt-pop .11s both}
+::view-transition-old(results):only-child{animation:vt-pop .08s reverse both}
 @keyframes vt-pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
 
-/* document switch (View Transition API; browsers without it just skip this) */
-::view-transition-group(root){animation-duration:.14s}
-@media (prefers-reduced-motion:reduce){*,::before,::after{transition:none!important}::view-transition-group(root){animation-duration:0s}}
-
-/* ---- phones: one column (see narrow in store.js), header wraps, drawer scrolls ---- */
+/* ---- phones: one column (narrow in store.js, same 860px), header wraps, drawer scrolls ---- */
 @media (max-width:860px){
   header{flex-wrap:wrap;gap:.5rem .6rem;padding:.5rem .7rem}
-  .searchbox{order:1;flex:1} .search,.search:focus{width:100%}
-  .side{order:2} .tldr .long{display:none}
+  .searchbox{order:1;flex:1}
+  .search,.search:focus{width:100%}
+  .side{order:2}
   .bar{order:3;flex:1 0 100%}
-  .doc{padding:1.2rem 1rem 5rem} .title{font-size:1.3rem}
+  .pane.l,.pane.r{width:100%;min-width:0;max-width:none;resize:none}
+  .doc{padding:1.2rem 1rem 5rem}
+  .title{font-size:1.3rem}
   .cols{grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));padding:10px .7rem 2px}
 }
-.tldr{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+
+/* ---- reduced motion: no transitions at all (every sheet), no flicker, no cross-fade ---- */
+@media (prefers-reduced-motion:reduce){
+  *,::before,::after{transition:none!important}
+  html.flick,html.tflick .tldr,html.tflick .tgq.fold{animation:none}
+  ::view-transition-group(root){animation-duration:0s}
+}

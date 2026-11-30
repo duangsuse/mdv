@@ -1,51 +1,45 @@
 /* Markdown body + TDesktop-style quote. Only uses theme variables. */
-.md { font: 16px/1.85 "Noto Sans CJK SC","Noto Sans SC","PingFang SC",system-ui,sans-serif; color: var(--fg); overflow-wrap: anywhere; }
-.md-chunk { margin-bottom: 1em }
-.md-chunk > :first-child { margin-top: 0 } .md-chunk > :last-child { margin-bottom: 0 }
-.md p { margin: 0 0 1em }
-.md strong, .md b { color: var(--strong); font-weight: 650 }
-.md em { color: var(--yellow) }
-.md u { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 70%, transparent);
-        text-decoration-thickness: 2px; text-underline-offset: .22em; }
-.md a { color: var(--accent); text-decoration: none } .md a:hover { text-decoration: underline }
-.md a.tag { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent);
-            padding: .05em .5em; border-radius: 99px; font-size: .88em; margin-right: .15em; white-space: nowrap }
-.md a.tag[data-find] { cursor: pointer } .md a.tag[data-find]:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 25%, transparent) }
-.md a.tag.q { cursor: pointer; color: var(--magenta); background: color-mix(in srgb, var(--magenta) 14%, transparent) }
-.md a.tag.q.miss { opacity: .55 } .md a.tag.q:hover { text-decoration: none; background: color-mix(in srgb, var(--magenta) 26%, transparent) }
-.md a.tag[href]:hover { text-decoration: none; background: color-mix(in srgb, var(--accent) 25%, transparent) }
-.md h1,.md h2,.md h3,.md h4 { color: var(--strong); line-height: 1.35; margin: 1.6em 0 .6em }
-.md h1 { font-size: 1.6em } .md h2 { font-size: 1.35em } .md h3 { font-size: 1.15em }
-.md code { font: .88em/1 ui-monospace,"JetBrains Mono","Cascadia Code",monospace; color: var(--cyan);
-           background: var(--surface); padding: .15em .4em; border-radius: 5px }
-.md pre { background: var(--surface); padding: .9em 1.1em; border-radius: 8px; overflow: auto; line-height: 1.55 }
-.md pre code { background: none; padding: 0; color: var(--fg) }
-.md ul, .md ol { padding-left: 1.5em; margin: 0 0 1em } .md li::marker { color: var(--dim) }
-.md hr { border: 0; border-top: 1px solid var(--line); margin: 2em 0 }
-.md table { border-collapse: collapse; margin: 0 0 1em } .md th, .md td { border: 1px solid var(--line); padding: .3em .8em }
-.md th { background: var(--surface) }
-.md img { max-width: 100%; border-radius: 8px }
+.md{font:16px/1.85 "Noto Sans CJK SC","Noto Sans SC","PingFang SC",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere}
+.md-chunk{margin-bottom:1em}
+.md-chunk>:first-child{margin-top:0} .md-chunk>:last-child{margin-bottom:0}
+.md p{margin:0 0 1em}
+.md strong,.md b{color:var(--strong);font-weight:650}
+.md em{color:var(--yellow)}
+.md u{text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 70%,transparent);text-decoration-thickness:2px;text-underline-offset:.22em}
+.md a{color:var(--accent);text-decoration:none} .md a:hover{text-decoration:underline}
+.md h1,.md h2,.md h3,.md h4{color:var(--strong);line-height:1.35;margin:1.6em 0 .6em}
+.md h1{font-size:1.6em} .md h2{font-size:1.35em} .md h3{font-size:1.15em}
+.md code{font:.88em/1 ui-monospace,"JetBrains Mono","Cascadia Code",monospace;color:var(--cyan);background:var(--surface);padding:.15em .4em;border-radius:5px}
+.md pre{background:var(--surface);padding:.9em 1.1em;border-radius:8px;overflow:auto;line-height:1.55}
+.md pre code{background:none;padding:0;color:var(--fg)}
+.md ul,.md ol{padding-left:1.5em;margin:0 0 1em} .md li::marker{color:var(--dim)}
+.md hr{border:0;border-top:1px solid var(--line);margin:2em 0}
+.md table{border-collapse:collapse;margin:0 0 1em} .md th,.md td{border:1px solid var(--line);padding:.3em .8em}
+.md th{background:var(--surface)}
+.md img{max-width:100%;border-radius:8px}
 
-/* Quote — TDesktop: accent bar left, tinted bg, round on the right, icon top-right,
-   expandable ones are clamped with a fade and a chevron. */
-@property --fade { syntax: "<length>"; inherits: false; initial-value: 0px }
-.tgq { --lines: 4; --lh: 1.85em; position: relative; margin: 0 0 1em; padding: .35em 2.2em .35em .9em;
-  background: color-mix(in srgb, var(--quote) 11%, transparent); border-radius: 4px 10px 10px 4px; color: var(--fg);
-  transition: background .15s, opacity .24s }
-.tgq::before { content:""; position:absolute; inset: 0 auto 0 0; width: 3px; border-radius: 3px 0 0 3px; background: var(--quote) }
-.tgq .q-title { color: var(--quote); font-weight: 650; line-height: 1.6; margin-bottom: .1em }
-.tgq .q-body > p:last-child { margin-bottom: 0 }
-.tgq .q-body > :first-child { margin-top: 0 }
-.tgq .q-ico { position: absolute; top: .55em; right: .6em; width: 1.2em; height: 1.2em; fill: var(--quote); opacity: .75; transition: transform .24s cubic-bezier(.2,.8,.2,1) }
-.tgq .q-chev { fill: none; stroke: var(--quote) }
-.tgq.expandable { cursor: pointer }
-.tgq.expandable:hover { background: color-mix(in srgb, var(--quote) 15%, transparent) }
-/* An unexpanded quote is always clamped, so scrollHeight > clamp tells us it overflows (measured in JS).
-   The fade is a registered length so it can transition together with the height animation. */
-.tgq:not(.expanded) .q-body { max-height: calc(var(--lines) * var(--lh)); overflow: hidden }
-.tgq .q-body { --fade: 0px; transition: --fade .24s;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent); mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent) }
-.tgq.collapsed .q-body { --fade: 1.9em }
-.tgq.tldr-hidden { opacity: 0; pointer-events: none }   /* TLDR: long blocks fade out, layout stays */
-.tgq.expanded .q-chev { transform: rotate(180deg) }
-@media (prefers-reduced-motion: reduce) { .tgq, .tgq * { transition: none !important } }
+/* #tag pills (md.js): plain #tag [data-find] = search it · #id:N [href] = the message · #q:N .q [data-q] = opens the quoted document, .miss when it is not in the set */
+.md a.tag{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);padding:.05em .5em;border-radius:99px;font-size:.88em;margin-right:.15em;white-space:nowrap}
+.md a.tag[data-find]{cursor:pointer}
+.md a.tag[data-find]:hover,.md a.tag[href]:hover{text-decoration:none;background:color-mix(in srgb,var(--accent) 25%,transparent)}
+.md a.tag.q{cursor:pointer;color:var(--magenta);background:color-mix(in srgb,var(--magenta) 14%,transparent)}
+.md a.tag.q:hover{text-decoration:none;background:color-mix(in srgb,var(--magenta) 26%,transparent)}
+.md a.tag.q.miss{opacity:.55}
+
+/* Quote — TDesktop: accent bar left, tinted bg, round on the right, icon top-right; expandable ones are clamped with a fade and a chevron */
+@property --fade{syntax:"<length>";inherits:false;initial-value:0px}
+.tgq{--lines:4;--lh:1.85em;position:relative;margin:0 0 1em;padding:.35em 2.2em .35em .9em;background:color-mix(in srgb,var(--quote) 11%,transparent);border-radius:4px 10px 10px 4px;color:var(--fg);transition:background .15s,opacity .24s}
+.tgq::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;border-radius:3px 0 0 3px;background:var(--quote)}
+.tgq .q-title{color:var(--quote);font-weight:650;line-height:1.6;margin-bottom:.1em}
+.tgq .q-body>p:last-child{margin-bottom:0}
+.tgq .q-body>:first-child{margin-top:0}
+.tgq .q-ico{position:absolute;top:.55em;right:.6em;width:1.2em;height:1.2em;fill:var(--quote);opacity:.75;transition:transform .24s cubic-bezier(.2,.8,.2,1)}
+.tgq .q-chev{fill:none;stroke:var(--quote)}
+.tgq.expandable{cursor:pointer}
+.tgq.expandable:hover{background:color-mix(in srgb,var(--quote) 15%,transparent)}
+/* an unexpanded quote is always clamped, so scrollHeight > clamp tells JS it overflows; the fade is a registered length so it transitions together with the height */
+.tgq:not(.expanded) .q-body{max-height:calc(var(--lines) * var(--lh));overflow:hidden}
+.tgq .q-body{--fade:0px;transition:--fade .24s;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--fade)),transparent)}
+.tgq.collapsed .q-body{--fade:1.9em}
+.tgq.tldr-hidden{opacity:0;pointer-events:none}   /* TLDR: long blocks fade out, layout stays */
+.tgq.expanded .q-chev{transform:rotate(180deg)}

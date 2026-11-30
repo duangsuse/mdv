@@ -1,0 +1,83 @@
+<!doctype html><meta charset=utf-8><title>mdv agent tests</title>
+<base href="../">  <!-- sh.js reads the web copy of a document relative to the page: make that the repo root -->
+<!-- Black-box tests of the chat's Agent on the mock model (src/mock.js). They touch the app only through
+       · the chat's events: `mdv:send` (a line typed + Enter, so `>>y` / `>>n` answer approvals) and `mdv:done` ({text}: the finished reply, tool calls as ~~~tool / ~~~result fences)
+       · sh.js: the folder the Agent writes to (an OPFS folder: no permission prompt), read back and seeded here.
+     Run:  python3 -m http.server 8000  (from the repo root), open http://localhost:8000/test/ — the title becomes "PASS n/n" or "FAIL k" when it is done -->
+<pre id=out>running…</pre>
+<script type=module>
+import { sh, kv } from './src/sh.js'
+const DOC = 'PNP/forif的乱序执行', DOC2 = 'PNP/天国的计算机', P = 'doc/' + DOC + '.md'
+const OPFS = await navigator.storage.getDirectory()
+
+// ---- one fresh app per case: empty folder + autosave, the mock token, the document open ----
+let fr
+const until = async (f, what, ms = 10000) => { for (const t = Date.now(); Date.now() - t < ms; await new Promise(r => setTimeout(r, 50))) { const v = f(); if (v) return v } throw new Error('timeout: ' + what) }
+const boot = async ({ rw = true, hash = DOC } = {}) => {
+  localStorage.clear(); fr?.remove()
+  for (const k of ['mdv.session', 'changes']) await kv.set(k, null)
+  await kv.set('token', 'mock')
+  if (rw) { await kv.set('dir', OPFS); for (const n of await sh.ls('')) await sh.rm(n.replace(/\/$/, ''), true) } else await kv.set('dir', null)
+  fr = Object.assign(document.createElement('iframe'), { src: 'index.html#' + encodeURIComponent(hash).replace(/%2F/g, '/'), style: 'width:900px;height:500px' }); document.body.append(fr)
+  await until(() => fr.contentDocument?.querySelector('input.say') && fr.contentDocument.querySelector('.pane .doc')?.textContent.length > 100, 'the chat and the document') }
+// send a line, wait for the reply. `answer` ('>>y' / '>>n'): sent every 200 ms meanwhile, for a write that waits for the reader (no approval pending: it does nothing)
+const send = (text, answer) => new Promise((ok, no) => { const w = fr.contentWindow, ev = d => new w.CustomEvent('mdv:send', { detail: d })
+  const stop = () => (clearTimeout(to), clearInterval(poll)), to = setTimeout(() => (stop(), no(new Error('timeout: ' + text))), 20000)
+  const poll = answer && setInterval(() => w.dispatchEvent(ev(answer)), 200)
+  w.addEventListener('mdv:done', e => (stop(), ok(e.detail.text)), { once: true }); w.dispatchEvent(ev(text)) })
+const calls = r => [...r.matchAll(/~~~(tool|result)\n(.*)\n~~~/g)].map(x => ({ kind: x[1], ...JSON.parse(x[2]) }))
+const names = r => calls(r).filter(c => c.kind === 'tool').map(c => c.name)
+const failed = r => calls(r).filter(c => c.kind === 'result' && c.isError).map(c => c.text)
+
+const assert = (ok, msg) => { if (!ok) throw new Error(msg) }
+const has = (r, ...s) => s.forEach(x => assert(r.includes(x), `missing "${x}" in:\n${r.slice(0, 400)}`))
+const same = (a, b) => assert(JSON.stringify(a) === JSON.stringify(b), `${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`)
+const cases = [], t = (name, opts, fn) => cases.push([name, fn ? opts : {}, fn ?? opts])
+
+// ---- the dictionary: canned answers, no tools ----
+t('你好: the help text', async () => { const r = await send('你好'); has(r, '**mock**', '蒸馏', '>>sw'); same(names(r), []) })
+t('总结: anchors inside the document, in order', async () => { const r = await send('总结'), n = (await sh.cat(P)).split('\n').length
+  const a = [...r.matchAll(/\[\[L(\d+)-L(\d+)\]\]/g)].map(x => [+x[1], +x[2]]); assert(a.length === 3, 'three anchors: ' + r)
+  a.forEach(([x, y]) => assert(x >= 1 && x <= y && y <= n, `anchor L${x}-L${y} outside the ${n} lines`)); assert(a[0][0] <= a[1][0] && a[1][0] <= a[2][0], 'ascending') })
+t('翻译', async () => has(await send('翻译'), 'Translation (mock)'))
+t('代码: a fenced block', async () => has(await send('代码'), '```js'))
+t('长: eight paragraphs', async () => assert((await send('长')).match(/第 \d 段/g).length === 8, 'eight'))
+t('慢: six paragraphs', async () => assert((await send('慢')).match(/第 \d 段/g).length === 6, 'six'))
+t('上文: nothing injected', async () => has(await send('上文'), '没有额外注入'))
+t('>>1 上文: the earlier document is injected', async () => { fr.contentWindow.location.hash = '#' + DOC2
+  await until(() => fr.contentDocument.querySelector('.pane .doc h1,.pane .doc .title')?.textContent.includes('天国'), 'the second document')
+  has(await send('>>1 上文'), '当前上下文里有 1 篇', 'forif') })
+t('anything else: the echo (你能听懂吗 → 能听懂!)', async () => { has(await send('你能听懂吗'), '能听懂!', '[[L'); has(await send('请整理文档'), '我在整理文档!') })
+t('a quoted anchor is answered with it', async () => has(await send('[[L3-L5]] 这是什么'), '你引用了原文的 [[L3-L5]]'))
+t('>>H: a reasoning depth still answers', async () => has(await send('>>H 你好'), '**mock**'))
+
+// ---- the scripts: tool rounds against the folder ----
+t('蒸馏: mkdir → read → write short.分类', async () => { const r = await send('蒸馏'); same(names(r), ['mkdir', 'read', 'write']); same(failed(r), []); has(r, '蒸馏好了')
+  has(await sh.cat('doc/short.PNP/forif的乱序执行.md'), '蒸馏') })
+t('全文翻译: en.分类', async () => { const r = await send('全文翻译'); same(names(r), ['mkdir', 'read', 'write']); same(failed(r), []); has(await sh.cat('doc/en.PNP/forif的乱序执行.md'), '(en)') })
+t('完成: nothing to finish', async () => has(await send('完成'), '没有 prefix.分类'))
+t('蒸馏, 完成: the work folder becomes a docs root of its own', async () => { await send('蒸馏'); const r = await send('完成', '>>y'); same(names(r), ['ls', 'finish-dirs']); same(failed(r), [])
+  has(await sh.cat('doc-short/PNP/forif的乱序执行.md'), '蒸馏'); has(await sh.cat('doc-short/index.json'), 'PNP'); assert(!(await sh.ls('doc/')).includes('short.PNP/'), 'short.PNP is gone') })
+t('完成, refused: nothing moves', async () => { await send('蒸馏'); const r = await send('完成', '>>n'); same(failed(r), ['refused by the reader']); has(await sh.cat('doc/short.PNP/forif的乱序执行.md'), '蒸馏'); assert(await sh.cat('doc-short/index.json') == null, 'no new root') })
+t('改写, approved: the document is edited', async () => { const r = await send('改写', '>>y'); same(names(r), ['read', 'edit']); same(failed(r), [])
+  const f = await sh.read(P); assert(f.from === 'folder' && f.text.includes(' ✎'), 'edited in the folder') })
+t('改写, refused: the document stays', async () => { const r = await send('改写', '>>n'); same(failed(r), ['refused by the reader']); assert((await sh.read(P)).from === 'web', 'still the web copy') })
+t('搜索: grep', async () => { const r = await send('搜索'); same(names(r), ['grep']); same(failed(r), []); has(r, '搜索 `#math`') })
+t('打开: grep → viewer', async () => { const r = await send('打开'); same(names(r), ['grep', 'viewer']); same(failed(r), []); has(r, '已打开(mock): opened PNP/') })
+t('列出: ls, ls', async () => { const r = await send('列出'); same(names(r), ['ls', 'ls']); same(failed(r), []); has(r, 'PNP/', 'forif的乱序执行.md') })
+t('读取: the whole document', async () => { const r = await send('读取'), n = (await sh.cat(P)).length; assert(n < 30000, 'the test document fits one read')
+  has(r, `读到了 ${n} 个字符`); same(failed(r), []) })
+t('写入: two new documents in my.草稿', async () => { const r = await send('写入'); same(names(r), ['mkdir', 'write', 'write']); same(failed(r), []); has(r, '处理了 2 个文件')
+  has(await sh.cat('doc/my.草稿/笔记一.md'), '第一份文档'); has(await sh.cat('doc/my.草稿/笔记二.md'), '第二份文档') })
+t('编辑, approved: a document from an earlier session', async () => { await sh.set('doc/my.草稿/笔记一.md', '# 笔记一\n\n这是 mock 写入的第一份文档。\n')
+  const r = await send('编辑', '>>y'); same(names(r), ['read', 'edit']); same(failed(r), []); has(await sh.cat('doc/my.草稿/笔记一.md'), '已编辑的') })
+t('read-only (no folder): reads work, writes explain themselves', { rw: false }, async () => {
+  has(await send('蒸馏'), '只读模式'); same(failed(await send('读取')), []); same(failed(await send('列出')), []) })
+
+// ---- run ----
+const out = document.getElementById('out'); let bad = 0; out.textContent = ''
+for (const [name, opts, fn] of cases) { const t0 = performance.now()
+  try { await boot(opts); await fn(); out.textContent += `ok   ${name} (${Math.round(performance.now() - t0)} ms)\n` }
+  catch (e) { bad++; out.textContent += `FAIL ${name}\n     ${e.message.replace(/\n/g, '\n     ')}\n` } }
+fr?.remove(); document.title = (bad ? 'FAIL ' + bad : 'PASS') + ` ${cases.length - bad}/${cases.length}`
+</script>

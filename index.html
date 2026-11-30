@@ -59,7 +59,7 @@ if (navigator.serviceWorker) {                             // offline cache (sw.
 addEventListener('hashchange', () => { const k = app.docs.find(k => k === hashDoc()); k && app.promote(k) })
 addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch() }
-  else if (!e.ctrlKey && !e.metaKey && !e.altKey && !(narrow.matches && slot.full) && !document.querySelector('.modal') && !e.target.closest('input,textarea,select,[contenteditable]')) {   // not under a dialog or the phone's fullscreen chat · [ ] = previous / next of the bar (pins, then recents) · j k = previous / next in the category
+  else if (!e.ctrlKey && !e.metaKey && !e.altKey && !(narrow.matches && slot.full) && !document.querySelector('dialog') && !e.target.closest('input,textarea,select,[contenteditable]')) {   // not under a dialog or the phone's fullscreen chat · [ ] = previous / next of the bar (pins, then recents) · j k = previous / next in the category
     const step = (list, d) => { const i = list.indexOf(app.left); if (i >= 0 && list.length > 1) { app.promote(list[(i + d + list.length) % list.length]); e.preventDefault() } }
     const cat = () => (app.idx[catOf(app.left)] || []).map(t => catOf(app.left) + '/' + t)
     if (e.key === '[') step(app.barDocs, -1); else if (e.key === ']') step(app.barDocs, 1)

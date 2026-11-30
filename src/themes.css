@@ -50,3 +50,5 @@
   --line: color-mix(in srgb, var(--fg) 20%, var(--bg));
   --quote: var(--accent);
 }
+/* not themed: the UI's two font stacks (code and prose) and the height of a header control (pill, search box, theme button) */
+:root { --mono: ui-monospace,monospace; --sans: "Noto Sans CJK SC",system-ui,sans-serif; --ctl: 32px }
