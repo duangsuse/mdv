@@ -6,7 +6,8 @@
 //   paneOf / scrollToRange / locate / scrollPreview / flash / showVeil — small DOM helpers
 //   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
 //   inf — the parameters that hold still (limits, lists, prompts, formats), one object
-import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, peek, search, lookup, quotedBy, addDoc, addCat, dropCats, removeDoc, put, rescan, emit, on, stored } from './store.js'
+import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
+import { docs } from './docs.js'
 import { MdView, IcoChev } from './md.js'
 
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
@@ -55,7 +56,7 @@ Cross-references (a small job, keep it short): a document may start with "#id:N"
 
 // Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
 const secsMemo = new Map(), CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
-export const readSecs = k => { const t = peek(k); if (!t) return 0
+export const readSecs = k => { const t = docs.peek(k); if (!t) return 0
   let e = secsMemo.get(k); if (e?.src !== t) { const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing, cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
     secsMemo.set(k, e = { src: t, secs: Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60)) }) }
   return e.secs }
@@ -79,7 +80,7 @@ export const locate = (doc, term) => {
 const plain = l => l.replace(/<[^>]+>/g, '').replace(/^[\s#>*\-+\d.|]+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim()
 const norm = s => s.replace(/\s+/g, '').toLowerCase()
 export const rangeFor = (doc, a, b) => {                           // source lines a..b → {r: the Range in the document's pane, pane}
-  const pane = paneOf(doc), src = (text(doc) || '').split('\n'); if (!pane) return
+  const pane = paneOf(doc), src = (docs.text(doc) || '').split('\n'); if (!pane) return
   const live = src.slice(a - 1, b).map(l => norm(plain(l))).filter(l => l.length > 1); if (!live.length) return
   const at = []; let buf = ''
   for (const n of texts(pane)) for (let i = 0; i < n.data.length; i++) if (!/\s/.test(n.data[i])) { buf += n.data[i].toLowerCase(); at.push([n, i]) }
@@ -89,7 +90,7 @@ export const rangeFor = (doc, a, b) => {                           // source lin
 export const spanOf = a => a.getAttribute('href').slice(8).split('-').map(Number)       // an anchor link "#anchor:12-18" → [12, 18]
 export const docOf = a => a.closest('[data-doc]')?.dataset.doc                       // …and the document its message was about
 export const linesOf = (doc, sel) => {                             // selected text → [first, last] source lines
-  const src = (text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean)
+  const src = (docs.text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean)
   if (!want.length) return
   const find = (needle, from) => src.findIndex((l, i) => i >= from && norm(l).includes(needle))
   const a = find(want[0].slice(0, 16), 0); if (a < 0) return
@@ -253,11 +254,11 @@ export const reader = {
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
   get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
   get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins },
-  text, titleOf, catOf, lookup, quotedBy,
+  titleOf, catOf,
   progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
   open: k => app.promote(k), openMany: ks => app.openMany(ks),
-  candidates: () => { const q = app.q.trim() || app.lastQ; return q ? search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
-  addDoc, addCat, dropCats, removeDoc, put, rescan }                         // the document set: a document written / categories made or finished / the opened folder re-read
+  candidates: () => { const q = app.q.trim() || app.lastQ; return q ? docs.search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
+  ...docs }                                                                  // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
 export { T, cx, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
 export const ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select }

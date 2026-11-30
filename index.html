@@ -6,7 +6,8 @@
 <body><script src=vendor/mithril.min.js></script>
 <script type=module>
 // Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js, src/chat-view.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
-import { app, index, titleOf, catOf, ids, scan, T, root, cx, text, narrow, hashDoc } from './src/store.js'
+import { app, index, titleOf, catOf, T, root, cx, narrow, hashDoc } from './src/store.js'
+import { docs } from './src/docs.js'
 import { cfg, setTme, MdView } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Tldr, More, Search, Logos, Theme, focusSearch } from './src/header.js'
@@ -20,7 +21,7 @@ const Pane = {
     if (app.vt) return
     dom.classList.add('out'); return new Promise(done => setTimeout(done, inf.timing.FADE_MS)) },
   oncreate: v => { const { dom, state: s } = v, doc = v.attrs.doc                 // a document that fits one screen cannot be scrolled to its end: it counts as read once it stayed open (tab visible) for its reading time
-    s.seen = 0; s.tick = setInterval(() => { if (document.visibilityState !== 'visible' || typeof text(doc) != 'string') return
+    s.seen = 0; s.tick = setInterval(() => { if (document.visibilityState !== 'visible' || typeof docs.text(doc) != 'string') return
       if (dom.scrollHeight > dom.clientHeight + 1) return clearInterval(s.tick)                  // longer than a screen: scrolling to the end is what counts
       if (++s.seen >= readSecs(doc)) { app.markRead(doc); m.redraw(); clearInterval(s.tick) } }, 1000)
     ;(s.ro = new ResizeObserver(() => {          // CSS `resize` set an inline width: keep it as the split ratio instead
@@ -29,9 +30,9 @@ const Pane = {
     app.split = Math.min(.85, Math.max(.15, dom.offsetWidth / box.clientWidth)); dom.style.width = ''; m.redraw() })).observe(dom) },
   onremove: v => { clearInterval(v.state.tick); v.state.ro.disconnect() },
   view: ({ attrs: { doc, slot } }) => {
-    const src = text(doc), ready = typeof src == 'string'
+    const src = docs.text(doc), ready = typeof src == 'string'
     return m('.pane', { class: slot ? 'r' : 'l', 'data-doc': doc, style: { '--slot': slot },
-      ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof text(doc) == "string" && app.keepScroll(doc, top, frac) }) },   // back where this doc was left, once its text is there
+      ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof docs.text(doc) == "string" && app.keepScroll(doc, top, frac) }) },   // back where this doc was left, once its text is there
       m('.doc', [m('h1.title', titleOf(doc)), ready ? m(MdView, { src, tldr: app.tldr }) : m('p.empty', '…')])) } }
 const Panes = {
   view() {
@@ -41,8 +42,8 @@ const Panes = {
     return m('main.panes', { style: { '--split': app.split * 100 + 'cqw' }, class: cx(!narrow.matches && !app.right && "solo", chatting && 'chatting'), 'data-hint': (slot.present ? '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)' : '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定').T },
       panes.map(([doc, slot]) => m(Pane, { key: doc, doc, slot })), chatting && m(Host, { name: 'chat' })) } }
 
-cfg.docOf = id => ids[id] && titleOf(ids[id])             // for `#q:N` tags in md.js
-cfg.openq = id => app.follow(ids[id])
+cfg.docOf = id => docs.ids[id] && titleOf(docs.ids[id])             // for `#q:N` tags in md.js
+cfg.openq = id => app.follow(docs.ids[id])
 cfg.find = focusSearch                                     // a #tag in a document → full-text search
 
 // <root>index.json: {TI:"网站标题", T_ME:"https://t.me/dsuse/1", NAV_LOGOS:"[:weibo:](链接) …", 分类:[书名…]} — strings are config, arrays are categories
@@ -51,7 +52,7 @@ app.site = { title: index.TI, logos: index.NAV_LOGOS }
 if (/\[:/.test(index.NAV_LOGOS)) document.head.append(Object.assign(document.createElement('link'),     // icon font, only when used
   { rel: 'stylesheet', href: 'https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css', crossOrigin: 'anonymous', integrity: 'sha384-rWj9FmWWt3OMqd9vBkWRhFavvVUYalYqGPoMdL1brs/qvvqz88gvLShYa4hKNyqb' }))
 app.load(Object.fromEntries(Object.entries(index).filter(([, v]) => Array.isArray(v))))
-scan(app.docs).then(() => cfg.rev++)
+docs.scan(app.docs).then(() => cfg.rev++)
 if (navigator.serviceWorker) {                             // offline cache (sw.js) — never on localhost, where it would hide edits
   if (/^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()))
   else navigator.serviceWorker.register('sw.js') }
