@@ -1,4 +1,6 @@
-#ML #news #learn 有趣的几条AI知识
+#id:23969 #ML #news #learn 有趣的几条AI知识
+
+https://github.com/bbycroft/llm-viz 🤔 具体的GPT2长多大
 
 Spreadsheets-are-all-you-need / gpt2.sql：用 Excel 和 SQL ，纯靠 Excel 单元格公式（SUMPRODUCT、EXP 等）完整跑通 GPT-2 的前向。
 

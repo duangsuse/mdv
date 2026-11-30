@@ -3,7 +3,7 @@
 // Two caches: the app's own code (pages, scripts, styles) lives in CACHE, whose name changes with every release (see .githooks/pre-commit) and whose
 // predecessors are deleted on activate; everything it reads (documents, index.json, translations, fonts) lives in RES, which has no version and survives upgrades.
 // Never on localhost (index.html does not register it there, and removes one registered earlier): development must see its edits.
-const CACHE = 'mdv-2611301535', RES = 'res', local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
+const CACHE = 'mdv-2611302014', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
 const code = req => req.mode === 'navigate' || (new URL(req.url).origin === location.origin && /\.(m?js|css|html)$/.test(new URL(req.url).pathname))   // .mjs: vendor modules ship with the code
 
 addEventListener('install', () => skipWaiting())
@@ -16,6 +16,7 @@ addEventListener('fetch', e => {
   if (local || req.method !== 'GET' || !req.url.startsWith('http')) return
   e.respondWith(caches.open(code(req) ? CACHE : RES).then(async cache => {
     const hit = await cache.match(req, { ignoreSearch: req.mode === 'navigate' })   // ?lang=… / ?mdroot=… share one shell
-    const fresh = fetch(req).then(res => { if (res.ok || res.type === 'opaque') cache.put(req, res.clone()).catch(() => {}); return res }, () => hit)
+    // opaque (no-cors cross-origin) answers are not kept: a failure cannot be told from a success, and it would replace a good copy. RES is trimmed to its RES_MAX newest (a re-put moves an entry to the end).
+    const fresh = fetch(req).then(res => { if (res.ok) cache.put(req, res.clone()).then(() => code(req) || cache.keys().then(ks => ks.slice(0, Math.max(0, ks.length - RES_MAX)).forEach(k => cache.delete(k)))).catch(() => {}); return res }, () => hit ?? Response.error())
     e.waitUntil(fresh)
     return hit || fresh })) })

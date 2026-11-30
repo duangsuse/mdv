@@ -16,10 +16,10 @@ const memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
 export const kv = {
   get: k => db.then(d => d && !mem.has(k) ? new Promise(ok => { try { const q = d.transaction('kv').objectStore('kv').get(k)
     q.onsuccess = () => ok(q.result); q.onerror = () => ok() } catch { ok() } }) : mem.get(k)),
-  set: (k, v) => db.then(d => new Promise(ok => { if (!d) return ok(memSet(k, v))
+  set: (k, v) => db.then(d => new Promise(ok => { if (!d) return (memSet(k, v), ok(false))           // → true when it reached IndexedDB, false when it only lives in memory (quota, no IndexedDB…)
     try { const t = d.transaction('kv', 'readwrite'); v == null ? t.objectStore('kv').delete(k) : t.objectStore('kv').put(v, k)
-      t.oncomplete = () => ok(mem.delete(k)); t.onerror = t.onabort = () => ok(memSet(k, v)) }
-    catch { ok(memSet(k, v)) } })) }
+      t.oncomplete = () => (mem.delete(k), ok(true)); t.onerror = t.onabort = () => (memSet(k, v), ok(false)) }
+    catch { memSet(k, v); ok(false) } })) }
 
 const split = path => { const p = path.split('/').filter(Boolean)
   if (p.some(x => x === '..' || x === '.')) throw new Error('bad path: ' + path)

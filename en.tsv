@@ -82,3 +82,19 @@ OpenRouter / ZenMux token · Magpie本机	OpenRouter / ZenMux token · local Mag
 已有同名文档: {}	A document of that name exists: {}
 新建话题 (Ctrl+J)	New topic (Ctrl+J)
 点击新建话题 (Ctrl+J)	click for a new topic (Ctrl+J)
+已配置 ({}) · 留空保持不变	Configured ({}) · leave blank to keep
+清除 token	Clear token
+已清除 token	Token cleared
+等待审批: >>y 批准 · >>n 拒绝	Approval needed: >>y approve · >>n deny
+点输入框选 >>y 批准 · >>n 拒绝	Use the input: >>y approve · >>n deny
+批准 {}	Approve {}
+拒绝 {}	Deny {}
+Chat 设置 (token / 文件夹 / mdRoot)	Chat setup (token / folder / mdRoot)
+停止当前生成	Stop generating
+已停止生成	Stopped
+没有在生成	Nothing is generating
+没有待审批的操作	Nothing awaiting approval
+会话未能持久化	Session could not be saved
+隐去长段:折叠的长块变透明	TLDR: fade folded quotes
+已达长度上限 · 回复被截断	Hit the length limit · reply cut off
+悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定	Hover to preview · Click to open on left · Ctrl+hover to pin

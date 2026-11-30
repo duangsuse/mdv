@@ -83,6 +83,7 @@ Common URL parameters:
 - `?lang=en`: switch UI language (follows browser language by default; reads `<lang>.tsv` from the root directory)
 - `?mdroot=doc-{}`: set the docs directory (`{}` tries language-specific folders such as `doc-en/` and falls back to `doc/`); `?mdroot=gh/user/repo[@ref]/doc-{}` reads it from GitHub (`<lang>.tsv` from `gh/user/repo[@ref]/`)
 - `?chat=google/gemini-4-neon`: set the default chat model
+- `?chat=no`: leave the chat out entirely (its code and stylesheet are not fetched), leaving just the reader; on phones a tap on TLDR then simply toggles it
 - `?T_ME=https://t.me/dsuse/23927`: temporarily override the source message link template (only `#id:N` uses it; default `t.me/wtf/1`)
 
 ### Collect Messages from Telegram Desktop

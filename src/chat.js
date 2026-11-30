@@ -19,9 +19,10 @@ const chat = {
   fold: false,                                                              // Ctrl held: assistant messages collapse
   input: '', draft: '', staged: null, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · staged: {keys} · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
-  saved: JSON.parse(localStorage['mdv.prompts'] || '[]'), note: '', clock: null,
+  saved: (() => { try { const l = JSON.parse(localStorage['mdv.prompts']); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : [] } catch { return [] } })(), note: '', clock: null,
   recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most inf.RECENT) · list: their popup under the title is open   // clock: ms since the running reply started (or how long the last one took)
 // ready (configured) and full (phones: the chat covers the document) are the reader's to know: kit.js's slot
+slot.present = true                                                         // the reader's TLDR button then hands its tap to the chat (without us it just toggles)
 Object.defineProperties(chat, Object.fromEntries(['ready', 'full'].map(k => [k, { enumerable: true, get: () => slot[k], set: v => { slot[k] = v } }])))
 // Where the chat is on screen: chatDoc() (kit.js) — the reader renders the Host by it; quoting, anchors, Ctrl+J and >>md all go by it.
 const say = (t, ms = 4500) => { chat.note = t; clearTimeout(say.t); say.t = setTimeout(() => { chat.note = ''; m.redraw() }, ms); m.redraw() }
@@ -31,8 +32,11 @@ api.recents().then(r => { chat.recent = r; m.redraw() })
 // ---- the session: one for everything, loaded from the autosave ----
 let uid = 0
 const session = { msgs: [], injected: [], busy: null, queued: false, ask: null, good: '', autoed: new Set() }   // good: the file it was saved to by >>good · autoed: documents >>md already sent
-{ const r = api.restore(); if (r) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }) }
-const keep = () => api.keep(session.msgs.length ? session : null)
+api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }); stick(); m.redraw() })   // (no top-level await: the reader mounts us as soon as this file has run)
+let warned = false
+const keep = () => api.keep(session.msgs.length ? session : null).then(ok => { if (!ok && !warned) { warned = true; say('会话未能持久化'.T) } })
+let keptAt = 0, keptT                                                              // while a reply runs it is stored after each model turn (at most every 2 s, the last one always), so a reload mid-task keeps what was done
+const keepSoon = () => { clearTimeout(keptT); const wait = keptAt + 2000 - Date.now(); if (wait <= 0) { keptAt = Date.now(); keep() } else keptT = setTimeout(() => { keptAt = Date.now(); keep() }, wait) }
 const here = () => chatDoc() || reader.left                                            // the document beside the chat
 
 const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')        // hashline: every line numbered, so replies can cite [[L12-L18]]
@@ -92,28 +96,42 @@ const register = (p, content) => reader.addDoc(p[0] + '/' + p[1].replace(/\.md$/
 // my.目录 → 目录/ in this same root (only the prefix goes)
 const aim = d => { if (d.toLowerCase() === 'tmp') return { del: true }; const [prefix, ...rest] = d.split('.'), cat = rest.join('.')
   return prefix.toLowerCase() === 'my' ? { here: true, cat } : { root: reader.root.replace(/\/$/, '') + '-' + prefix + '/', cat } }
-const dirsOf = c => [].concat(c.args?.dirs ?? []).map(d => String(d).replace(/^\/+|\/+$/g, '')).filter(Boolean)
+const dirsOf = c => [].concat(c.args?.dirs ?? []).map(d => String(d).replace(/^\/+|\/+$/g, '')).filter((d, i, a) => d && a.indexOf(d) === i)
 const finishDirs = async (c, signal) => { const dirs = dirsOf(c); if (!dirs.length) throw new Error('finish-dirs: dirs is empty')
   for (const d of dirs) { if (!WORK.test(d)) throw new Error(`${d}: only prefix.分类 and tmp can be finished`); if (!(d in reader.cats)) throw new Error('no such folder: ' + d) }
-  const plan = []
-  const root = reader.root
+  const plan = [], root = reader.root, indexes = new Map()                          // indexes: each target root's index.json, read (and parsed) once — a bad one fails now, before anything moves
+  const indexOf = async r => { if (!indexes.has(r)) { const t = (await sh.read(r + 'index.json', false)).text
+      try { indexes.set(r, t == null ? { ...reader.site } : JSON.parse(t)) } catch { throw new Error(`${r}index.json is not valid JSON`) } }   // a new root carries the site settings along
+    return indexes.get(r) }
   for (const d of dirs) { const to = aim(d), files = (await sh.ls(root + d + '/', false)).filter(x => x.endsWith('.md')).map(x => x.slice(0, -3))
     if (to.here && (to.cat in reader.cats || (await sh.ls(root + to.cat + '/', false)).length)) throw new Error(`${to.cat}/ already exists`)
-    if (!to.del && !to.here) for (const f of files) if ((await sh.read(to.root + to.cat + '/' + f + '.md', false)).text != null) throw new Error(`${to.root}${to.cat}/${f}.md already exists`)   // nothing moves if anything would be overwritten
+    if (!to.del && !to.here) { await indexOf(to.root); for (const f of files) if ((await sh.read(to.root + to.cat + '/' + f + '.md', false)).text != null) throw new Error(`${to.root}${to.cat}/${f}.md already exists`) }   // nothing moves if anything would be overwritten
     plan.push({ d, to, files }) }
   if (!await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
-  const said = [], landed = []                                                    // landed: [category, doc, text] of my.目录 folders, joining the drawer under their new name
-  for (const { d, to, files } of plan) {
-    if (to.del) { await sh.rm(root + d, true); said.push(`deleted ${d}/ (${files.length} docs)`); continue }
-    if (to.here) { await sh.mv(root + d, root + to.cat); said.push(`${d}/ → ${to.cat}/ (${files.length} docs)`)
-      const order = reader.cats[d] || []; for (const f of [...new Set([...order.filter(t => files.includes(t)), ...files])]) landed.push([to.cat, f, await sh.cat(root + to.cat + '/' + f + '.md')]); continue }
-    await sh.mv(root + d, to.root + to.cat)
-    const j = JSON.parse((await sh.read(to.root + 'index.json', false)).text ?? 'null') ?? reader.site   // a new root carries the site settings along
-    const order = reader.cats[d] || []; j[to.cat] = [...new Set([...(j[to.cat] || []), ...order.filter(t => files.includes(t)), ...files])]
-    await sh.set(to.root + 'index.json', JSON.stringify(j, null, 1)); said.push(`${d}/ → ${to.root}${to.cat}/ (${files.length} docs)`) }
-  reader.dropCats(dirs); forget(dirs); for (const f of [...made]) if (dirs.some(d => f.startsWith(root + d + '/'))) made.delete(f)
-  for (const [c, f, t] of landed) { reader.addCat(c); reader.addDoc(c + '/' + f, t ?? '') }
-  return { text: said.join('\n') + (plan.some(x => x.to.root) ? '\nnew docs roots can be chosen in the setup dialog (click TLDR)' : '') } }
+  const said = []; let failed = null
+  const gone = d => { reader.dropCats([d]); forget([d]); for (const f of [...made]) if (f.startsWith(root + d + '/')) made.delete(f) }
+  for (const { d, to, files } of plan) {                                           // one folder at a time: disk, then the reader's memory of it, so a failure leaves both in step
+    const order = reader.cats[d] || [], landed = []
+    try {
+      if (to.del) { await sh.rm(root + d, true); said.push(`deleted ${d}/ (${files.length} docs)`) }
+      else if (to.here) { await sh.mv(root + d, root + to.cat); said.push(`${d}/ → ${to.cat}/ (${files.length} docs)`)
+        for (const f of [...new Set([...order.filter(t => files.includes(t)), ...files])]) landed.push([f, await sh.cat(root + to.cat + '/' + f + '.md')]) }
+      else { await sh.mv(root + d, to.root + to.cat)
+        const j = await indexOf(to.root); j[to.cat] = [...new Set([...(j[to.cat] || []), ...order.filter(t => files.includes(t)), ...files])]
+        await sh.set(to.root + 'index.json', JSON.stringify(j, null, 1)); said.push(`${d}/ → ${to.root}${to.cat}/ (${files.length} docs)`) } }
+    catch (e) { failed = `${d}: ${e.message}`; if (!(await sh.ls(root + d + '/', false)).length && !to.del) gone(d); break }   // (a folder already moved away but not yet indexed is gone from disk: the drawer drops it too)
+    gone(d)
+    if (to.here) { reader.addCat(to.cat); for (const [f, t] of landed) reader.addDoc(to.cat + '/' + f, t ?? '') } }
+  const text = said.join('\n') + (plan.some(x => x.to.root) && !failed ? '\nnew docs roots can be chosen in the setup dialog (click TLDR)' : '')
+  return failed ? { isError: true, text: (text ? text + '\n' : '') + 'stopped at ' + failed + (said.length ? ' (the folders above were finished, the rest untouched)' : '') } : { text } }
+// read: whole lines from `offset` (1-based) while they fit `limit` lines and inf.MAX_READ chars; when it stops short, the note says where to go on
+const slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines.length, start = Math.max(1, Math.floor(+offset) || 1), max = Math.floor(+limit) > 0 ? Math.floor(+limit) : Infinity
+  if (start > total) return { isError: true, text: `offset ${start} is past the end: ${total} lines` }
+  let end = start - 1, got = 0
+  while (end < total && end - start + 1 < max && (end < start || got + lines[end].length + 1 <= inf.MAX_READ)) got += lines[end++].length + 1
+  const text = lines.slice(start - 1, end).join('\n').slice(0, inf.MAX_READ)
+  if (end === start && lines[start - 1].length > inf.MAX_READ) return { text: text + `\n[truncated: line ${start} has ${lines[start - 1].length} chars, only the first ${inf.MAX_READ} are shown]` }
+  return { text: end >= total ? text : text + `\n[truncated: lines ${start}-${end} of ${total} (${text.length}/${x.length} chars); call read with offset=${end + 1} to continue]` } }
 const exec = async (c, signal) => {
   if (signal?.aborted) return { isError: true, text: 'aborted' }                // stopped: the calls after it do nothing
   try {
@@ -126,7 +144,7 @@ const exec = async (c, signal) => {
       await sh.mkdir(reader.root + p[0]); reader.addCat(p[0]); return { text: 'created ' + p[0] + '/' } }
     if (c.name === 'finish-dirs') return finishDirs(c, signal)
     if (c.name === 'ls') return { text: (p[0] ? (reader.cats[p[0]] || []).map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' }   // the drawer's own index: what the reader sees
-    if (c.name === 'read') { const x = await sh.cat(file); return x == null ? { isError: true, text: 'not found: ' + p.join('/') } : { text: x.slice(0, 30000) } }
+    if (c.name === 'read') { const x = await sh.cat(file); return x == null ? { isError: true, text: 'not found: ' + p.join('/') } : slice(x, a.offset, a.limit) }
     if (c.name === 'grep') {                                                      // the Ctrl K box, same lookup and same facts per hit
       let q = String(a.pattern ?? '').trimStart(); const { lookup, quotedBy } = reader
       if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
@@ -137,17 +155,41 @@ const exec = async (c, signal) => {
     if ((c.name === 'write' || c.name === 'edit') && reader.pins.includes(key)) return { isError: true, text: key + ' is pinned by the reader: read-only (open it with viewer, or write a copy into a work folder)' }
     if (c.name === 'write') { if (!(p[0] in reader.cats)) return { isError: true, text: `no such category: ${p[0]} — mkdir /name first (prefix.分类 such as en.PNP, or tmp)` }
       const content = String(a.content ?? ''), before = await sh.read(file)    // a new file (or one made this session) is written freely; overwriting an older one asks
-      if (before.text != null && !made.has(file) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
+      if (!made.has(file) && (before.text != null || !WORK.test(p[0])) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }   // asks to overwrite, and to add to a real category (the work folders are free)
       await sh.set(file, content); record(file, key, before, content); made.add(file); register(p, content); return { text: `wrote ${content.length} chars to ${p.join('/')}` } }
     if (c.name === 'edit') { const before = await sh.read(file); if (before.text == null) return { isError: true, text: 'not found: ' + p.join('/') }
-      const n = a.oldText ? before.text.split(a.oldText).length - 1 : 0; if (n !== 1) return { isError: true, text: `oldText must match exactly once, it matches ${n} times` }
+      const count = x => x ? before.text.split(x).length - 1 : 0, crlf = x => String(x ?? '').replace(/\r?\n/g, '\r\n')
+      let [from, to] = [a.oldText, a.newText ?? ''], n = count(from)
+      if (!n && before.text.includes('\r\n') && count(crlf(from)) === 1) { from = crlf(from); to = crlf(to); n = 1 }     // a CRLF file: the model wrote plain \n
+      if (n !== 1) return { isError: true, text: `oldText must match exactly once, it matches ${n} times` }
       if (!made.has(file) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
-      const next = before.text.replace(a.oldText, () => a.newText ?? ''); await sh.set(file, next); record(file, key, before, next); made.add(file); register(p, next); return { text: 'edited ' + p.join('/') } }
+      const next = before.text.replace(from, () => to); await sh.set(file, next); record(file, key, before, next); made.add(file); register(p, next); return { text: 'edited ' + p.join('/') } }
     return { isError: true, text: 'unknown tool: ' + c.name }
   } catch (e) { return { isError: true, text: e.message } } }
 
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
 // The tools are exec() above, one at a time; write / edit / finish-dirs wait for the reader's approval inside it.
+// What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
+// The newest KEEP rounds stay whole; the older ones are shrunk in steps of STEP rounds (the request prefix then changes only every STEP rounds, which keeps the provider's prompt cache).
+// Shrunk: what a read returned, what a write / edit sent, long grep results, long errors; the model can call read again. ls / mkdir / viewer / finish-dirs are short and stay; reasoning and its signatures are never touched.
+const compact = messages => { const C = inf.COMPACT, rounds = []
+  messages.forEach((x, i) => { if (x.role === 'assistant' && Array.isArray(x.content) && x.content.some(b => b.type === 'toolCall')) rounds.push(i) })
+  const cut = Math.max(0, Math.floor((rounds.length - C.KEEP) / C.STEP) * C.STEP); if (!cut) return messages
+  const until = rounds[cut], calls = new Map(), failed = new Set(), body = x => x.content.map(c => c.text ?? '').join('')
+  for (const x of messages) { if (x.role === 'assistant' && Array.isArray(x.content)) for (const b of x.content) if (b.type === 'toolCall') calls.set(b.id, b); if (x.role === 'toolResult' && x.isError) failed.add(x.toolCallId) }
+  const shrink = (b, a = b.arguments ?? {}) => {
+    if (b.name === 'write' && !failed.has(b.id) && String(a.content ?? '').length > C.WRITE) return { ...b, arguments: { ...a, content: `[omitted: wrote ${a.content.length} chars to ${a.path}]` } }
+    if (b.name === 'edit' && !failed.has(b.id) && String(a.oldText ?? '').length + String(a.newText ?? '').length > C.EDIT) return { ...b, arguments: { ...a, oldText: `[omitted: ${String(a.oldText ?? '').length} chars]`, newText: `[omitted: ${String(a.newText ?? '').length} chars]` } }
+    return b }
+  const reword = (x, text) => ({ ...x, content: [{ type: 'text', text }] })
+  return messages.map((x, i) => { if (i >= until) return x
+    if (x.role === 'assistant' && Array.isArray(x.content)) return x.content.some(b => b.type === 'toolCall') ? { ...x, content: x.content.map(b => b.type === 'toolCall' ? shrink(b) : b) } : x
+    if (x.role !== 'toolResult') return x
+    const t = body(x), lines = t.split('\n')
+    if (x.isError) return t.length > C.ERROR ? reword(x, t.slice(0, C.ERROR) + '…') : x
+    if (x.toolName === 'read' && t.length > C.READ) return reword(x, `[omitted earlier read of ${calls.get(x.toolCallId)?.arguments?.path}: ${t.length} chars, ${lines.length} lines; call read again if needed]`)
+    if (x.toolName === 'grep' && t.length > C.GREP) return reword(x, lines.slice(0, C.GREP_LINES).join('\n') + `\n[omitted ${lines.length - C.GREP_LINES} lines from earlier grep]`)
+    return x }) }
 const agentTools = writable => TOOLS.filter(x => writable || inf.READ_ONLY.has(x.name)).map(x => ({ ...x, label: x.name,
   execute: async (id, args, signal) => { const r = await exec({ id, name: x.name, args }, signal); if (r.isError) throw new Error(r.text)
     return { content: [{ type: 'text', text: r.text }], details: {} } } }))
@@ -163,15 +205,17 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   const t0 = performance.now(), tick = setInterval(() => { chat.clock = performance.now() - t0; m.redraw() }, 250); chat.clock = 0
   let turns = 0
   try { const writable = await sh.state() === 'granted'
-    await api.run({ system: system(doc, t, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable), model: chat.model, effort, signal: ctl.signal,
+    await api.run({ system: system(doc, t, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable), model: chat.model, effort, signal: ctl.signal, transform: compact,
       stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
       on: e => { if (!mine()) return
+        if (e.type === 'turn_end') keepSoon()
         if (e.type === 'message_update') { const d = e.assistantMessageEvent
           if (d.type === 'text_delta') add(d.delta)
           else if (d.type === 'thinking_delta') { reply.think = (reply.think ?? '') + d.delta; reply.thinkAt ??= performance.now(); reply.thinkMs = performance.now() - reply.thinkAt; m.redraw() } }
         else if (e.type === 'message_end' && e.message.role === 'assistant') {             // the turn's calls, all before their results
           for (const c of e.message.content.filter(c => c.type === 'toolCall')) add(gap() + fence('tool', { id: c.id, name: c.name, args: c.arguments }))
-          if (e.message.stopReason === 'error') note(e.message.errorMessage || 'error') }
+          if (e.message.stopReason === 'error') note(e.message.errorMessage || 'error')
+          else if (e.message.stopReason === 'length') note('已达长度上限 · 回复被截断'.T) }
         else if (e.type === 'tool_execution_end') add(fence('result', { id: e.toolCallId, name: e.toolName, ...e.isError && { isError: true }, text: e.result.content.map(c => c.text ?? '').join('') })) } })
     if (turns >= inf.ROUNDS) add(gap() + T`⚠ 已到 ${inf.ROUNDS} 轮上限 · 说「继续」接着做`) }
   catch (e) { if (e.name !== 'AbortError') note(e.message) }
@@ -241,15 +285,17 @@ const resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid 
 
 // The input's <datalist> (native: on Android the keyboard shows it as suggestions). Picking one of these submits at once;
 // a command that takes an argument ("…␠") only fills the input.
-const COMPLETE = () => [...models().map(x => '>>sw ' + x.short), ...models().map(x => '>>rm sw ' + x.short), ...chat.saved.map(s => '>>rm ' + s), ...chat.saved.map(s => '>>' + s), '>>good', '>>0', '>>1', '>>2', '>>3']
+const pending = () => session.ask && `${session.ask.c.name} ${session.ask.c.args?.path ?? dirsOf(session.ask.c).join(' ')}`.trim()   // what waits for the reader's yes / no
+const COMPLETE = () => [...pending() ? ['>>y', '>>n'] : [], ...session.busy ? ['>>stop'] : [], '>>set', ...models().map(x => '>>sw ' + x.short), ...models().map(x => '>>rm sw ' + x.short), ...chat.saved.map(s => '>>rm ' + s), ...chat.saved.map(s => '>>' + s), '>>good', '>>0', '>>1', '>>2', '>>3']
 const commands = v => {
   if (v.startsWith('>>sw')) return models().map(x => ['>>sw ' + x.short, x.id])             // each command is one help line; its arguments only show once you type it
   if (v.startsWith('>>rm')) return [...chat.saved.map(s => ['>>rm ' + s, '删除'.T]), ...models().map(x => ['>>rm sw ' + x.short, '删除'.T + ' · ' + x.id])]
-  const all = [['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T], ['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T],
-    ['>>rm ', '删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度'.T], ['>>md ', '打开新文档时自动发送的 前缀+全文'.T], ['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T],
-    ...models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`])]
-  all.splice(coarse.matches ? 0 : all.length, 0, ...chat.saved.map(s => ['>>' + s, '您定义的任务'.T]))   // remembered prompts: last, but first on phones (touch, no typing)
-  return all }
+  const urgent = [...pending() ? [['>>y', T`批准 ${pending()}`], ['>>n', T`拒绝 ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []]   // always first
+  const prompts = chat.saved.map(s => ['>>' + s, '您定义的任务'.T]), switchTo = models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`])
+  const set = ['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T], good = ['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T], inject = ['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]   // one tap
+  const typed = [['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T], ['>>md ', '打开新文档时自动发送的 前缀+全文'.T], ['>>rm ', '删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度'.T]]   // they take an argument: typing
+  // Touch has no typing: what is one tap away comes first — your prompts, then the models, then the one-tap commands, the typed ones last. A keyboard reaches the commands by typing, so there the prompts are last.
+  return coarse.matches ? [...urgent, ...prompts, ...switchTo, good, set, inject, ...typed] : [...urgent, set, ['>>M ', typed[0][1]], inject, typed[2], typed[1], good, ...switchTo, ...prompts] }
 const keepPrompts = () => localStorage['mdv.prompts'] = JSON.stringify(chat.saved)
 const submit = async () => {
   await api.ensure(); reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
@@ -258,7 +304,12 @@ const submit = async () => {
   let rest = value, x
   const cmd = value.startsWith('>>') && value.slice(2).trim()
   if (value.startsWith('>>') && !cmd) return
+  const word = cmd || value, yes = /^(y|yes|批准|同意)$/i.test(word) && word !== 'Y', no = /^(n|no|拒绝)$/i.test(word)     // (>>Y is the effort "max", so a bare Y is not a yes)
+  if (t.ask && (yes || no)) return t.ask.ok(yes)                                         // an approval waits: a plain y / n answers it too
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
+    if (yes || no) return say('没有待审批的操作'.T)
+    if (/^set(up)?$/.test(cmd)) return openSetup()
+    if (cmd === 'stop') { if (!t.busy) return say('没有在生成'.T); t.busy.abort(); t.queued = false; return say('已停止生成'.T) }
     if ((x = /^sw(?:\s+(.*))?$/.exec(cmd))) { const k = x[1]?.trim(); if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
       const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
       let mod = models().find(y => y.short === k || y.id === k)
@@ -379,7 +430,9 @@ const tldrMain = () => { if (narrow.matches && chat.ready) chat.full = !chat.ful
 // ---- views ----
 const copy = (el, s) => { navigator.clipboard?.writeText(s); flash(el, 'copied', 500) }
 const copyAll = (e, s) => { e.preventDefault(); getSelection().removeAllRanges(); copy(e.currentTarget, s) }
-const withAnchors = s => s.replace(/\[\[L(\d+)(?:-L?(\d+))?\]\]/g, (_, a, b) => `[L${a}${b ? '-L' + b : ''}](#anchor:${a}-${b || a})`)
+const ANCHOR = String.raw`\[\[L\d+(?:-L?\d+)?\]\]`
+const withAnchors = s => s.replace(new RegExp('(`+)\\s*(' + ANCHOR + '(?:[\\s,，、]*' + ANCHOR + ')*)\\s*\\1', 'g'), '$2')     // models like to wrap them in backticks: `[[L3-L7]]` is an anchor all the same, not code
+  .replace(/\[\[L(\d+)(?:-L?(\d+))?\]\]/g, (_, a, b) => `[L${a}${b ? '-L' + b : ''}](#anchor:${a}-${b || a})`)
 
 const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
   onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false           // Ctrl+click: no editing, just remember where this message is
@@ -401,9 +454,9 @@ const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.a
   const detail = call.name === 'write' ? a.content : call.name === 'edit' ? `- ${a.oldText}\n+ ${a.newText}`
     : call.name === 'finish-dirs' ? dirsOf(call).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root ?? ''}${aim(d).cat}/`).concat('(cannot be undone)').join('\n') : ''
   return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', shown && 'open'].filter(Boolean).join(' '),
-    onclick: () => { if (ask) t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },
-    oncontextmenu: e => { if (ask) { e.preventDefault(); t.ask.ok(false) } } }, [
-    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', a.path ?? (a.paths ? [].concat(a.paths).join(' ') : dirsOf(call).join(' ')), ask && m('em', ' ' + '点击批准 · 右键拒绝'.T)),
+    onclick: () => { if (ask) coarse.matches ? document.querySelector('.chat .say')?.focus() : t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
+    oncontextmenu: e => { if (ask && !coarse.matches) { e.preventDefault(); t.ask.ok(false) } } }, [
+    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', a.path ?? a.pattern ?? (a.paths ? [].concat(a.paths).join(' ') : dirsOf(call).join(' ')), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 批准 · >>n 拒绝' : '点击批准 · 右键拒绝').T)),
     shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 // The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
@@ -413,21 +466,25 @@ const Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.l
     m('.q-body', { oncreate: v => v.dom.scrollTop = v.dom.scrollHeight, onupdate: v => { if (live && !on) v.dom.scrollTop = v.dom.scrollHeight } }, msg.think.trim()),
     IcoChev()]) }
 const Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
-  if (!msg.text) return th.length ? th : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))]   // always a keyed list: the component's DOM is patched, never swapped
+  if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
   return th.concat(ps.flatMap((s, i) => s.text != null ? (s.text.trim() ? [m('.msg.a', { key: 'a' + i, 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget; copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(s.text) })))] : [])   // data-doc: where its anchors point
     : s.kind === 'tool' ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : [])) } }
 
 
 // The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
 const topics = menu(0), when = at => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
+const hover = (e, open) => { if (e.pointerType !== 'mouse') return; e.redraw = false; clearTimeout(hover.t)
+  hover.t = setTimeout(() => { if (open) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : 250) }
 const Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? '话题 · 未保存'.T : '话题'.T
   const shut = () => { chat.list = false; m.redraw() }
-  return m('.ttlw', [m('button.ttl', { title: t.good ? '最近话题 · Ctrl J 新建'.T : '最近话题 · 只有 >>good 才会存成文件'.T, 'aria-expanded': chat.list,
-      onclick: () => { chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
+  // A mouse opens the list by resting on the title (inf.timing.HOVER_MS, like the pills) and closes it a moment after leaving the title and the list (the "+" is neither); touch / keyboard click toggles
+  const rest = { onpointerenter: e => hover(e, true), onpointerleave: e => hover(e, false) }
+  return m('.ttlw', [m('button.ttl', { ...rest, title: t.good ? '最近话题 · Ctrl J 新建'.T : '最近话题 · 只有 >>good 才会存成文件'.T, 'aria-expanded': chat.list,
+      onclick: e => { if (e.pointerType === 'mouse') return; chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
       onkeydown: e => { if (!chat.list) return; if (!topics.key(e, chat.recent, swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
       label, chat.recent.length > 0 && m('i.n', chat.recent.length)),
     m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: clearTopic }, '+'),
-    chat.list && topics.view({ items: chat.recent, pick: swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
+    chat.list && topics.view({ ...rest, items: chat.recent, pick: swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
       row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) })]) }
 
 const Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
@@ -447,8 +504,9 @@ const Changes = () => { const fs = Object.entries(changes.files), { add, del } =
       m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
 
 const Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
-  oncreate: v => { v.dom.querySelector('.say')?.focus(); stick()
-    const doc = v.dom.querySelector('.log > .doc'); if (doc) new ResizeObserver(() => { if (follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight }).observe(doc) },
+  oncreate: v => { if (narrow.matches) v.dom.querySelector('.say')?.focus(); stick()   // phones: the chat was opened on purpose. Desktop: it remounts whenever a hover preview closes, and taking the focus then would stop the reader's j k [ ] keys
+    const doc = v.dom.querySelector('.log > .doc'); if (doc) (v.state.ro = new ResizeObserver(() => { if (follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight })).observe(doc) },
+  onremove: v => v.state.ro?.disconnect(),
   onupdate: () => auto(chatDoc()),
   view: () => {
     const doc = chatDoc(); if (!doc) return null                                   // (the reader is about to remove the Host)
@@ -478,7 +536,7 @@ const Chat = {                                                                  
         (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
           onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),
-        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: '>> 命令 · Enter 发送 · Shift+Enter 换行'.T, name: 'say', autocomplete: 'off', spellcheck: false,
+        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: pending() ? '等待审批: >>y 批准 · >>n 拒绝'.T : '>> 命令 · Enter 发送 · Shift+Enter 换行'.T, name: 'say', autocomplete: 'off', spellcheck: false,
           oninput: e => { chat.input = e.target.value
             if ((!e.inputType || e.inputType === 'insertReplacementText') && COMPLETE().includes(chat.input)) submit() },        // picked from the datalist
           onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''; if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them
@@ -497,19 +555,20 @@ const form = { token: '', err: '', docs: [], pick: '' }
 const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes('doc/') ? 'doc/' : form.docs[0] || ''; m.redraw() }
 const showSetup = on => transition(() => chat.setup = on)                        // the dialog fades / pops under a view transition
 const openSetup = () => { form.err = ''; showSetup(true); loadDocs() }
-const finish = async () => { Object.assign(chat, await api.setup(form.token)); showSetup(false); form.token = ''
+const finish = async () => { const tok = form.token.trim(); if (tok) Object.assign(chat, await api.setup(tok)); showSetup(false); form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || 'doc/')) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
-  m.redraw(); if (chat.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
+  m.redraw(); if (tok && chat.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
+const clearToken = async () => { Object.assign(chat, await api.setup('')); form.token = ''; say('已清除 token'.T) }
 const Setup = { view: () => chat.setup && m('.modal', { onclick: e => { if (e.target === e.currentTarget) showSetup(false) } },
   m('.setup', { onkeydown: e => { if (e.key === 'Escape') showSetup(false) } }, [          // no <form>/password field: Chrome would offer to save a "password"
     m('h3', 'Chat 初始设置'.T),
     m('label', 'token', m('input.secret', { type: 'text', autofocus: true, name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,
-      placeholder: 'OpenRouter / ZenMux token · Magpie本机'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
+      placeholder: chat.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : 'OpenRouter / ZenMux token · Magpie本机'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
     m('.det', '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
     m('.row', [
       m('button[type=button]', { onclick: async () => { try { chat.folder = await api.pickFolder(); form.err = ''; await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
         chat.folder ? T`文件夹: ${chat.folder}` : '打开 chat 文件夹…'.T),
-      m('button[type=button]', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试'.T)]),
+      chat.ready ? m('button[type=button]', { onclick: clearToken }, '清除 token'.T) : m('button[type=button]', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试'.T)]),
     form.docs.length > 0 && m('label', 'mdRoot(文档目录)'.T, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
       form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
     form.err && m('.det', form.err),

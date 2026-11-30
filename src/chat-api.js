@@ -80,9 +80,9 @@ export const fromMd = md => {
 export const TOOLS = [
   { name: 'ls', description: 'List categories ("") or documents in a category ("分类/").', parameters: { type: 'object', properties: { path: { type: 'string' } } } },
   { name: 'grep', description: 'Search documents. Syntax: words (all match title/body), "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##" (list categories).', parameters: { type: 'object', properties: { pattern: { type: 'string' } }, required: ['pattern'] } },
-  { name: 'read', description: 'Read a document (分类/文.md).', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
+  { name: 'read', description: `Read a document (分类/文.md). At most ${inf.MAX_READ} chars per call: a longer one is cut at a line and says where to continue; offset (first line, from 1) and limit (max lines) read a part.`, parameters: { type: 'object', properties: { path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } }, required: ['path'] } },
   { name: 'viewer', description: 'Open up to 5 documents (["分类/文.md", …]) in the reader (first in left pane, rest in recent bar).', parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' } } }, required: ['paths'] } },
-  { name: 'write', description: 'Write one document (分类/文.md). Category must exist (use mkdir for work folders). Pinned docs are read-only; overwriting existing docs requires reader approval.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
+  { name: 'write', description: 'Write one document (分类/文.md). Category must exist (use mkdir for work folders). Pinned docs are read-only; overwriting an existing doc, or writing outside the work folders (prefix.分类, my.目录, tmp), requires reader approval.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
   { name: 'edit', description: 'Replace one unique exact occurrence of oldText with newText in a document (分类/文.md). Pinned docs are read-only; requires reader approval.', parameters: { type: 'object', properties: { path: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' } }, required: ['path', 'oldText', 'newText'] } },
   { name: 'mkdir', description: 'Create a top-level work folder ("/name"): prefix.分类 (e.g. en.PNP, short.PNP → new doc root on finish), my.目录 (→ 目录 in this root), or tmp (scratch).', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
   { name: 'finish-dirs', description: 'Finalize work folders (irreversible, requires reader approval): moves prefix.分类 to <root>-prefix/分类/, renames my.目录 to 目录/, deletes tmp.', parameters: { type: 'object', properties: { dirs: { type: 'array', items: { type: 'string' } } }, required: ['dirs'] } }]
@@ -168,15 +168,16 @@ export const api = {
   ensure: () => sh.ensure(),                                            // needs a user gesture: call from Enter
 
   // One reply: pi's agent loop over `messages` (pi's Message[], ending in a user message or tool results) until the model answers in text, or `stop()` says so.
+  // transform(messages) → messages: what the model gets to see this turn (a copy: the loop's own messages stay whole)
   // on(event): pi's AgentEvents (message_update / message_end / tool_execution_end …). tools: pi AgentTools (chat.js runs them). A model error ends as an
   // assistant message with stopReason "error"; an abort as "aborted".
-  async run({ system, messages, tools, model, effort, signal, on, stop }) {
+  async run({ system, messages, tools, model, effort, signal, on, stop, transform }) {
     const token = ((await kv.get('token')) ?? '').trim(), p = detect(token)
     if (!p) throw new Error(token ? 'unknown token: sk-or-… (OpenRouter), sk-payg-/sk-subs-… (ZenMux), sk-magpie-… (Magpie) or mock' : 'no token (right-click TLDR)')
     const { runAgentLoopContinue, streamSimpleOpenAICompletions, createAssistantMessageEventStream } = await pi()
     await runAgentLoopContinue({ systemPrompt: system, messages, tools },
       { model: modelOf(p, model, effort), apiKey: token, reasoning: levelOf(effort), effort, maxRetries: inf.RETRIES,     // retries: 429 / 5xx / network, before anything streamed
-        convertToLlm: x => x, toolExecution: 'sequential', shouldStopAfterTurn: stop },                         // one tool at a time: approvals come one by one
+        convertToLlm: x => x, toolExecution: 'sequential', shouldStopAfterTurn: stop, transformContext: transform && (async msgs => transform(msgs)) },                         // one tool at a time: approvals come one by one
       on, signal, p[1] === 'mock' ? mockStream(createAssistantMessageEventStream) : streamSimpleOpenAICompletions) },
 
   // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB, each {md, good, at, title, n, snip}. Not files; >>good makes a file.
@@ -189,7 +190,10 @@ export const api = {
     const best = (await sh.ls('chat/' + cat, false)).map(n => [n, re.exec(n)]).filter(x => x[1]).sort((a, b) => (+(b[1][1] || 1)) - (+(a[1][1] || 1)))[0]; if (!best) return null
     const path = cat + '/' + best[0].slice(0, -3), r = await sh.read('chat/' + path + '.md'); return r.text == null ? null : { path, ...fromMd(r.text) } },
   exists: async path => (await sh.read('chat/' + path + '.md')).text != null,
-  // the live session survives a reload in localStorage; it is not a file and nothing else reads it
-  keep(t) { try { t ? localStorage[inf.ls] = JSON.stringify({ md: toMd(t), good: t.good || '' }) : localStorage.removeItem(inf.ls) } catch {} },
-  restore() { try { const j = JSON.parse(localStorage[inf.ls]); return { ...fromMd(j.md), good: j.good } } catch { return null } },
+  // the live session survives a reload, in IndexedDB (localStorage's 5 MB filled up silently; an old localStorage copy moves over once). Not a file; nothing else reads it.
+  // keep → true when it was stored for real
+  keep: t => { localStorage.removeItem(inf.ls); return kv.set(inf.ls, t ? { md: toMd(t), good: t.good || '' } : null) },
+  async restore() { let j = await kv.get(inf.ls)
+    if (j == null) { try { j = JSON.parse(localStorage[inf.ls]) } catch {}; if (j && await kv.set(inf.ls, j)) localStorage.removeItem(inf.ls) }
+    try { return j && { ...fromMd(j.md), good: j.good } } catch { return null } },
 }

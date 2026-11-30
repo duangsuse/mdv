@@ -83,6 +83,7 @@ python3 -m http.server 8765
 - `?lang=en`：切换界面语言（默认跟随浏览器，读取根目录 `<lang>.tsv`）
 - `?mdroot=doc-{}`：指定文档目录，`{}` 按当前语言依次尝试 `doc-en/` 等并回退到 `doc/`；`?mdroot=gh/user/repo[@ref]/doc-{}` 从 GitHub 读取（`<lang>.tsv` 取自 `gh/user/repo[@ref]/`）
 - `?chat=google/gemini-4-neon`：指定默认对话模型
+- `?chat=no`：不加载 Chat（代码和样式都不请求），只剩阅读器；手机上点 TLDR 直接切换折叠
 - `?T_ME=https://t.me/dsuse/23927`：临时覆盖原消息链接模板（仅 `#id:N` 使用，缺省 `t.me/wtf/1`）
 
 ### 从 Telegram Desktop 采集消息

@@ -8,15 +8,6 @@ header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:
 .side{flex:none;display:flex;gap:.5rem;align-items:center;height:32px}
 
 /* ---- bulb: elastic flicker-on, for the colour-mode switch (whole page) and the TLDR toggle ---- */
-/* veil (kit.js): where a reply's anchors point. Each link carries its colour as --c (kit.js PALETTE). Fades in like a bulb, stays until the reader scrolls */
-.veil{position:fixed;inset:0;width:100%;height:100%;z-index:60;pointer-events:none;animation:veil .9s both}
-.veil.out{animation:veilout .25s both}
-.veil path{fill:none;stroke:var(--c);stroke-width:1.6;stroke-linecap:round;opacity:.75}
-.veil rect{fill:color-mix(in srgb,var(--c) 18%,transparent);stroke:color-mix(in srgb,var(--c) 60%,transparent)}
-.veil circle{fill:var(--c)}
-@keyframes veil{0%{opacity:0}12%{opacity:1}22%{opacity:.3}34%{opacity:1}48%{opacity:.7}100%{opacity:1}}
-@keyframes veilout{to{opacity:0}}
-@media (prefers-reduced-motion:reduce){.veil{animation:veilout .3s reverse both}}
 @keyframes bulb{0%{filter:brightness(.2)}9%{filter:brightness(1.35)}17%{filter:brightness(.4)}29%{filter:brightness(1.22)} 54%{filter:brightness(1.1)}72%{filter:brightness(.95)}100%{filter:none}}
 html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR: the button and the blocks that fade */
 @media (prefers-reduced-motion:reduce){html.flick,html.tflick .tldr,html.tflick .tgq.fold{animation:none}}
@@ -33,7 +24,7 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .it[style*="--p"]:hover{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 16%,var(--surface2)) var(--p),var(--surface2) 0)}
 .pill.pv{color:var(--accent);border-color:var(--accent);border-style:dashed;font-style:italic}      /* temporary right pane */
 .pill.pin::before{content:"";width:5px;height:5px;margin-right:.6em;border-radius:50%;background:currentColor}
-.bar{flex:1;min-width:0;height:32px;display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.bar{flex:1;min-width:0;height:32px;display:flex;flex-wrap:wrap;gap:8px;overflow:hidden;user-select:none;-webkit-user-select:none}
 .pill.sep{margin-left:.6rem}
 /* hovering a bar pill: neighbours' outlines fade in steps (60 → 35 → 15 % accent) */
 .bar .pill:hover+.pill,.bar .pill:has(+.pill:hover){border-color:color-mix(in srgb,var(--accent) 60%,var(--line))}
@@ -76,6 +67,7 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .rt{display:flex;justify-content:space-between;gap:1rem;color:var(--strong);font-weight:600}
 .rc{color:var(--dim);font:12px ui-monospace,monospace;font-weight:400}
 .rs{margin-top:.15rem;color:var(--dim);font-size:13px;line-height:1.5;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.rs.by{display:block;-webkit-line-clamp:unset}.rs.by span{display:block;padding:.1rem 0}.rs.by span:hover{color:var(--accent)}
 .rs mark,.rt mark{background:color-mix(in srgb,var(--accent) 30%,transparent);color:var(--fg);border-radius:3px}
 .none{padding:.8rem;color:var(--dim);font-size:13px}
 .search{box-sizing:border-box;height:32px;width:8rem;transition:width .2s;border-radius:99px;border:1px solid var(--line);background:none;color:var(--fg);font:13px ui-monospace,monospace;padding:0 .9em;outline:none}
@@ -101,11 +93,11 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
 .pane.out{opacity:0;transform:translateX(calc(var(--slot) * var(--split) - 36px));pointer-events:none}
 .doc{max-width:44rem;margin:0 auto;padding:2rem 1.4rem 6rem}
 .title{margin:0 0 1.2rem;font:600 1.5rem/1.3 'Noto Sans CJK SC',system-ui,sans-serif;color:var(--strong)} .empty{color:var(--dim);padding:2rem}
-.panes.solo::after{content:attr(data-hint);position:absolute;left:var(--split);right:0;top:50%;text-align:center;color:var(--dim);font:13px ui-monospace,monospace;pointer-events:none}
+.panes.solo:not(.chatting)::after{content:attr(data-hint);position:absolute;left:var(--split);right:0;top:50%;text-align:center;color:var(--dim);font:13px ui-monospace,monospace;pointer-events:none}
 @media (max-width:860px){.pane.l,.pane.r{width:100%;min-width:0;max-width:none;resize:none}}
 
 /* search results and the setup dialog: named, so they pop in / out on their own while the page behind cross-fades (transition() in store.js) */
-.searchbox .menu{view-transition-name:results} .setup{view-transition-name:setup}
+.searchbox .menu{view-transition-name:results}
 ::view-transition-group(results),::view-transition-group(setup){animation-duration:.11s}
 ::view-transition-new(results):only-child,::view-transition-new(setup):only-child{animation:vt-pop .11s both}
 ::view-transition-old(results):only-child,::view-transition-old(setup):only-child{animation:vt-pop .08s reverse both}
@@ -124,3 +116,4 @@ html.flick{animation:bulb .9s linear} html.tflick .tldr,html.tflick .tgq.fold{an
   .doc{padding:1.2rem 1rem 5rem} .title{font-size:1.3rem}
   .cols{grid-template-columns:repeat(auto-fill,minmax(11rem,1fr));padding:10px .7rem 2px}
 }
+.tldr{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}

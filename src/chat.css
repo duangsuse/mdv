@@ -9,7 +9,7 @@
 .chat .head{flex:none;position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 1rem;font:12px ui-monospace,monospace;color:var(--dim);border-bottom:1px solid var(--line)}
 .chat .clk{flex:none;min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums} .chat .clk.on{color:var(--accent)}
 .chat .ttlw{position:relative;min-width:0;display:flex;align-items:center;gap:.6em} .chat .ttl{min-width:0}
-.chat .new,.chat .eff{flex:none;padding:0 .3em;border:0;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer;border-radius:4px} .chat .new{font-size:15px} .chat .new:hover{color:var(--accent);background:var(--surface)} .chat .eff:hover{background:var(--surface)} .chat .ttlw .menu{left:0;top:calc(100% + 8px);width:min(26rem,calc(100vw - 2rem))}
+.chat .new,.chat .eff{flex:none;padding:0 .3em;border:0;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer;border-radius:4px} .chat .new{font-size:15px} .chat .new:hover{color:var(--accent);background:var(--surface)} .chat .eff:hover{background:var(--surface)} .chat .ttlw .menu{left:0;top:calc(100% + 8px);width:min(26rem,calc(100vw - 2rem))} .chat .ttlw .menu::before{content:'';position:absolute;left:0;right:0;top:-8px;height:8px}   /* bridges the gap, so the pointer can travel from the title into the list */
 .chat .ttl{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer} .chat .ttl:hover,.chat .ttl[aria-expanded=true]{color:var(--accent)}
 .chat .ttl .n{margin-left:.5em;font-style:normal;padding:0 .45em;border-radius:99px;border:1px solid var(--line)} .chat .mod{color:var(--accent);flex:none}
 /* the log is a .scroll (ui.css: native scroll + elastic overscroll glow) whose one child is a .doc, the same column the articles use */
@@ -38,8 +38,16 @@
 .draft{box-sizing:border-box;width:100%;resize:vertical;max-height:12em;font:12px/1.5 ui-monospace,monospace;color:var(--fg);background:var(--surface);border:1px solid var(--line);padding:.4rem .6rem;border-radius:8px;outline:0}.draft:focus{border-color:var(--accent)}
 .say{box-sizing:border-box;width:100%;padding:.55rem .9rem;font:14px ui-monospace,monospace;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:99px;outline:0}
 .say:focus{border-color:var(--accent)}
-.panes.chatting::after{display:none}
-.tldr{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.setup{view-transition-name:setup}      /* the dialog fades / pops under the reader's view transition (store.js transition) */
+/* veil (kit.js): where a reply's anchors point. Each link carries its colour as --c (kit.js PALETTE). Fades in like a bulb, stays until the reader scrolls */
+.veil{position:fixed;inset:0;width:100%;height:100%;z-index:60;pointer-events:none;animation:veil .9s both}
+.veil.out{animation:veilout .25s both}
+.veil path{fill:none;stroke:var(--c);stroke-width:1.6;stroke-linecap:round;opacity:.75}
+.veil rect{fill:color-mix(in srgb,var(--c) 18%,transparent);stroke:color-mix(in srgb,var(--c) 60%,transparent)}
+.veil circle{fill:var(--c)}
+@keyframes veil{0%{opacity:0}12%{opacity:1}22%{opacity:.3}34%{opacity:1}48%{opacity:.7}100%{opacity:1}}
+@keyframes veilout{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){.veil{animation:veilout .3s reverse both}}
 /* setup */
 .modal{position:fixed;inset:0;z-index:20;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(3px)}
 .setup{width:min(30rem,92vw);box-sizing:border-box;display:flex;flex-direction:column;gap:.8rem;padding:1.2rem;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px #0006}

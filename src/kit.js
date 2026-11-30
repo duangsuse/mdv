@@ -6,7 +6,7 @@
 //   paneOf / scrollToRange / locate / scrollPreview / flash / showVeil — small DOM helpers
 //   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
 //   inf — the parameters that hold still (limits, lists, prompts, formats), one object
-import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, peek, search, lookup, quotedBy, addDoc, addCat, dropCats, removeDoc, put, rescan } from './store.js'
+import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, peek, search, lookup, quotedBy, addDoc, addCat, dropCats, removeDoc, put, rescan, emit, on } from './store.js'
 import { MdView, IcoChev } from './md.js'
 
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
@@ -14,14 +14,17 @@ export const inf = {
   // chat · how a reply is made
   ROUNDS: 60,                          // model turns in one reply: a whole category goes document by document
   RETRIES: 2,                            // requests retried before anything streamed (429 / 5xx / network)
+  COMPACT: { KEEP: 2, STEP: 8, READ: 1200, WRITE: 800, EDIT: 1200, GREP: 1500, GREP_LINES: 5, ERROR: 2000 },   // chat.js compact(): what earlier tool rounds shrink to (chars) — the newest KEEP rounds stay whole, the rest are cut back every STEP rounds
+  MAX_READ: 30000,                       // chars one `read` call returns (a longer document is cut at a line, with a note on where to go on)
   READ_ONLY: new Set(['ls', 'grep', 'read', 'viewer']),      // the tools that need no write access
   EFFORTS: { L: 'low', M: 'medium', H: 'high', X: 'xhigh', Y: 'max' },   // >>L/M/H/X/Y
   MOON: { low: '🌑', medium: '🌓', high: '🌔', xhigh: '🌝', max: '🔥' },   // reasoning effort, as shown
   // chat · what it says to the model
   SYS: `Reading and document-processing assistant. Reply in the reader's language.
 Documents are 分类/文.md; the open document (# DOC) is line-numbered ("12| text").
-Anchors (for # DOC only): cite as [[L12-L18]] (or [[L12]]). Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`,
-  SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.`,
+Anchors (for # DOC only): cite as [[L12-L18]] (or [[L12]]), written bare: never inside backticks, bold or a link. Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`,
+  SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.
+Cross-references (a small job, keep it short): a document may start with "#id:N". To make doc A link to doc B, append " #q:N" (B's id) to A's first line with edit. Find the candidates A by grep on B's title / category, and read with limit 1 to get first lines; skip a B that has no #id.`,
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable.`,
   ANCHOR: '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.',
   // chat · models and services
@@ -119,9 +122,14 @@ export const bounce = pane => {
   if (reduced.matches) return
   pane.addEventListener('wheel', e => { if (!push(e.deltaY * (e.deltaMode === 1 ? 16 : 1))) return
     e.preventDefault(); clearTimeout(idle); idle = setTimeout(() => y && release(), 90) }, { passive: false })
-  let last = 0
-  pane.addEventListener('touchstart', e => last = e.touches[0].clientY, { passive: true })
-  pane.addEventListener('touchmove', e => { const now = e.touches[0].clientY, d = last - now; last = now; if (push(d)) e.preventDefault() }, { passive: false })
+  // A non-passive touchmove handler makes the browser wait for the main thread on every scroll: it is only attached while the pane sits at an edge (or is springing back),
+  // the one place where a push may be ours. In the middle of a document the scroll stays on the compositor.
+  let last = 0, armed = false
+  const move = e => { const now = e.touches[0].clientY, d = last - now; last = now; if (push(d)) e.preventDefault() }
+  const arm = () => { const edge = !!y || pane.scrollTop <= 0 || pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
+    if (edge !== armed) { armed = edge; pane[edge ? 'addEventListener' : 'removeEventListener']('touchmove', move, { passive: false }) } }
+  pane.addEventListener('scroll', arm, { passive: true }); arm()
+  pane.addEventListener('touchstart', e => { last = e.touches[0].clientY; arm() }, { passive: true })
   const lift = () => y && release()
   pane.addEventListener('touchend', lift); pane.addEventListener('touchcancel', lift) }
 // The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
@@ -133,7 +141,7 @@ export const scrollArea = memo => ({
   oncreate: ({ dom }) => { place(dom, memo); bounce(dom); if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop, performance.now() - (placed.get(dom) ?? Infinity) > 1000 ? dom.scrollTop / Math.max(1, dom.scrollHeight - dom.clientHeight) : null)) },
   onupdate: ({ dom }) => place(dom, memo) })
 
-// ---- veil: where a reply's anchors point, in one full-screen SVG ----
+// ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
 // showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
 // a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
 // (transparent) where they meet. Off screen, the curve ends at the pane's edge the passage lies beyond. It fades in like a bulb and stays until the reader scrolls, wheels, drags, clicks, presses a scrolling key, resizes or hits Esc.
@@ -211,8 +219,7 @@ export const menu = (first = 0) => { const s = { sel: first, dom: null,
 //   events — emit / on, DOM CustomEvents "mdv:<type>" on window:
 //              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' | 'setup' (the TLDR button) · 'host' {name, dom | null}
 // and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
-export const emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
-export const on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
+export { emit, on }                            // (store.js: it emits 'pin' itself)
 const hosts = {}
 export const hostOf = name => hosts[name] ?? null
 export const Host = {
@@ -220,7 +227,7 @@ export const Host = {
   onremove: ({ dom, attrs: { name } }) => { if (hosts[name] === dom) { delete hosts[name]; emit('host', { name, dom: null }) } },
   view: ({ attrs: { name } }) => m('div', { class: name + '-host' }) }        // never any children of its own: the guest's root renders into it
 // slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
-export const slot = { ready: false, full: false }
+export const slot = { present: false, ready: false, full: false }
 // Where the chat sits, derived (never stored): beside the left doc while no preview is open; on phones, fullscreen over the open one. '' = not shown.
 export const chatDoc = () => !slot.ready || !app.left ? '' : narrow.matches ? (slot.full ? app.right || app.left : '') : app.right ? '' : app.left
 // reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).

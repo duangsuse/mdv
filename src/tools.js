@@ -1,19 +1,19 @@
 // Small header widgets.
-import { app, T, THEMES, LIGHT, titleOf, catOf, text, lookup, coarse, transition } from './store.js'
-import { docItem, menu, locate, scrollPreview, flash, emit } from './kit.js'
+import { app, T, THEMES, LIGHT, titleOf, catOf, text, lookup, quotedBy, coarse, transition } from './store.js'
+import { docItem, menu, locate, scrollPreview, flash, emit, slot } from './kit.js'
 import { foldedCount } from './md.js'
 
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 const flick = cls => flash(document.documentElement, cls)
 // TLDR. Desktop: click = the toggle, right click = chat setup. Phones (touch) are the other way round: tap = the chat (setup / fullscreen), long press = the toggle.
-// The chat is told by an event (kit.js: the chat seam): 'chat' 'main' | 'setup'.
+// The chat is told by an event (kit.js: the chat seam): 'chat' 'main' | 'setup'. Without a chat (?chat=no: slot.present is false) a tap is the toggle on every device and the context menu stays the browser's.
 let hold = 0, held = false
 const toggle = () => { app.tldr = !app.tldr; flick('tflick') }
 export const Tldr = { view: () =>
-  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明 · 右键:Chat 设置'.T,
-    onclick: () => { if (held) return held = false; coarse.matches ? emit('chat', 'main') : toggle() },
-    oncontextmenu: e => { e.preventDefault(); if (!coarse.matches) emit('chat', 'setup') },
-    onpointerdown: e => { held = false; clearTimeout(hold); if (e.pointerType !== 'mouse') hold = setTimeout(() => { held = true; toggle(); m.redraw() }, 450) },   // touch / pen: long press
+  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: slot.present ? '隐去长段:折叠的长块变透明 · 右键:Chat 设置'.T : '隐去长段:折叠的长块变透明'.T,
+    onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : toggle() },
+    oncontextmenu: e => { if (!slot.present) return; e.preventDefault(); if (!coarse.matches) emit('chat', 'setup') },
+    onpointerdown: e => { held = false; clearTimeout(hold); if (e.pointerType !== 'mouse' && slot.present) hold = setTimeout(() => { held = true; toggle(); m.redraw() }, 450) },   // touch / pen: long press
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
 
@@ -35,11 +35,13 @@ export const Search = () => {
   const go = h => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
     close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); app.q = ''; document.activeElement.blur() }
+  const xref = h => /^##xref\s/i.test(app.q) && quotedBy(h.k).length
   const row = (h, at) => h.cat
     ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.what === 'pinned' ? T`已固定 ${h.n} 篇` : h.what === 'quoted' ? T`被引用` : h.n)))
     : m('button.res', { key: h.k, title: 'Ctrl+悬停:固定 / 选为上文'.T,
         ...docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }) },
-      [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))), h.snip && m('.rs', h.w ? mark(h) : h.snip)])
+      [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))),
+        xref(h) ? m('.rs.by', quotedBy(h.k).map(k => m('span', { key: k, title: k, onclick: e => { e.stopPropagation(); go({ k }) } }, '← ' + titleOf(k)))) : h.snip && m('.rs', h.w ? mark(h) : h.snip)])   // ##xref: who quotes it, one per line (each opens that document)
   return { view() {
     const q = app.q, found = focused ? lookup(q) : {}              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
     const hits = found.cats ?? found.hits ?? []
@@ -56,7 +58,7 @@ export const Search = () => {
 // NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
 export const Logos = { view: () => app.site.logos && m('nav.logos', [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)].map(([, label, href]) => {
   const icon = /^:(!?)([\w-]+):$/.exec(label)
-  return m('a', { href: href || null, target: '_blank', rel: 'noopener', title: icon ? icon[2] : label },
+  return m('a', { href: /^(https?:|[^:]*$)/i.test(href) ? href || null : null, target: '_blank', rel: 'noopener', title: icon ? icon[2] : label },
     icon ? m('i', { class: `fa-${icon[1] ? 'solid' : 'brands'} fa-${icon[2]}` }) : label) })) }
 
 export const Theme = { view: () => m('label.theme', { title: 'theme' }, [

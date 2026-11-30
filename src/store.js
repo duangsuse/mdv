@@ -15,13 +15,14 @@ const dict = new Map()
 const kept = await kv.get('mdroot')                         // chosen in the setup dialog: a doc* folder inside the opened folder
 const wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
 const base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''  // where <lang>.tsv lives
-for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv'); if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v)); document.documentElement.lang = l; break } }
+const loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv'); if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v)); document.documentElement.lang = l; break } } }
 Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
 export const T = (parts, ...vals) => { const key = parts.join('{}'); let i = 0; return (dict.get(key) ?? key).replace(/\{\}/g, () => vals[i++]) }
 
 const tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 export let root = tried.at(-1), index = {}                  // index: the parsed <root>index.json
-for (const r of tried) { let j; try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {} if (j) { root = r; index = j; break } }
+const loadIndex = async () => { for (const r of tried) { let j; try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {} if (j) { root = r; index = j; break } } }
+await Promise.all([loadLang(), loadIndex()])      // the two fetches do not wait for each other
 export const ns = root === 'doc/' ? '' : root               // names the root for what names docs by "分类/文" (the change ledger)
 export const lsKey = 'mdv.'                                // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
 
@@ -57,11 +58,15 @@ const scrolling = {}
 const calm = matchMedia('(prefers-reduced-motion: reduce)')
 // change state under a View Transition (CSS: view-transition-name on what should animate; see ui.css). Without the API it just runs.
 export const transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
-const hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
+export const hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
 const stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
   let v; try { v = JSON.parse(ls[ns + k]) } catch {}
   v ??= d
   return [k, { enumerable: true, get: () => v, set: x => { v = x; ls[ns + k] = JSON.stringify(x) } }] }))
+
+// The reader ↔ chat events (kit.js: the chat seam): DOM CustomEvents "mdv:<type>" on window.
+export const emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
+export const on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
 
 export const app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
@@ -85,7 +90,7 @@ export const app = {
   unhover() { clearTimeout(this.hovering) },
   closePreview() { if (this.right) this.show(this.left) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
-    dispatchEvent(new CustomEvent('mdv:pin', { detail: { k, on } })) },        // the chat stages pinned docs as context (kit.js: the chat seam)
+    emit('pin', { k, on }) },                        // the chat stages pinned docs as context (kit.js: the chat seam)
   markRead(k) { if ((this.read[k] || 0) < 100) this.read = Object.fromEntries(Object.entries({ ...this.read, [k]: 100 }).slice(-200)) },     // read without scrolling: it fits one screen and stayed open for its expected reading time
   keepScroll(k, top, frac = null) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
     const { [k]: _, ...rest } = this.scroll; this.scroll = Object.fromEntries(Object.entries({ ...rest, [k]: top }).slice(-60))
@@ -143,15 +148,18 @@ export const rescan = async () => { const extra = await overlay(); if (!extra) r
   const want = hashDoc()                                    // read before load() rewrites the #hash
   app.load(merge(app.idx, extra))
   if (want && want !== app.left && app.docs.includes(want)) app.show(want)   // the doc the URL asked for was in the folder: open it now
-  for (const k of Object.entries(extra).flatMap(([c, fs]) => fs.map(f => c + '/' + f))) pull(k).then(t => put(k, t)) }
+  const keys = Object.entries(extra).flatMap(([c, fs]) => fs.map(f => c + '/' + f)); let i = 0
+  for (let w = 0; w < 6; w++) (async () => { for (let k; (k = keys[i++]);) put(k, await pull(k)) })() }      // 6 at a time, as scan does
 export const peek = k => cache.get(k)         // what is loaded, without asking for more
+const loading = new Map()                     // one fetch per document, however many ask; a text put meanwhile (the chat wrote it) wins over the fetched one
+const load = k => loading.get(k) ?? (loading.set(k, pull(k).then(t => { loading.delete(k)
+  if (cache.get(k) == null) { cache.set(k, t); idOf(k, t); refs = null } return cache.get(k) })), loading.get(k))
 export const text = k => {                    // string once loaded, null while loading
-  if (!cache.has(k)) { cache.set(k, null); pull(k).then(t => { cache.set(k, t); m.redraw() }) }
+  if (!cache.has(k)) { cache.set(k, null); load(k).then(() => m.redraw()) }
   return cache.get(k) }
 export async function scan(keys) {            // 6 workers: load every source, filling `ids`
   let i = 0
-  await Promise.all(Array.from({ length: 6 }, async () => { for (let k; (k = keys[i++]);) {
-    const t = cache.get(k) ?? await pull(k); cache.set(k, t); idOf(k, t) } }))
+  await Promise.all(Array.from({ length: 6 }, async () => { for (let k; (k = keys[i++]);) cache.get(k) ?? await load(k) }))
   refs = null; m.redraw() }
 
 // Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.
