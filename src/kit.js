@@ -6,7 +6,7 @@
 //   paneOf / scrollToRange / locate / scrollPreview / flash / showVeil — small DOM helpers
 //   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
 //   inf — the parameters that hold still (limits, lists, prompts, formats), one object
-import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, peek, search, lookup, quotedBy, addDoc, addCat, dropCats, removeDoc, put, rescan, emit, on } from './store.js'
+import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, peek, search, lookup, quotedBy, addDoc, addCat, dropCats, removeDoc, put, rescan, emit, on, stored } from './store.js'
 import { MdView, IcoChev } from './md.js'
 
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
@@ -61,20 +61,39 @@ export const readSecs = k => { const t = peek(k); if (!t) return 0
   return e.secs }
 export const readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 
+export const select = r => { const s = getSelection(); s.removeAllRanges(); s.addRange(r) }
 export const paneOf = doc => [...document.querySelectorAll('.pane')].find(p => p.dataset.doc === doc)
 // put a range at `frac` of its pane's height (the top, when it is taller than that)
 export const scrollToRange = (pane, r, frac = .5) => { const at = r.getBoundingClientRect(), box = pane.getBoundingClientRect()
   pane.scrollTo({ top: pane.scrollTop + at.top - box.top - Math.max(0, box.height * frac - at.height / 2), behavior: 'smooth' }) }
+function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 // search preview: the first occurrence of `term` in the middle of its pane, its whole line selected
 export const locate = (doc, term) => {
   const pane = paneOf(doc); if (!pane) return
-  const words = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
-  for (let n; (n = words.nextNode());) {
+  for (const n of texts(pane)) {
     const i = n.data.toLowerCase().indexOf(term.toLowerCase()); if (i < 0) continue
     const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + term.length); scrollToRange(pane, r)
-    const s = getSelection(); s.removeAllRanges(); s.addRange(r)
-    s.modify?.('move', 'backward', 'lineboundary'); s.modify?.('extend', 'forward', 'lineboundary')
+    select(r); const s = getSelection(); s.modify?.('move', 'backward', 'lineboundary'); s.modify?.('extend', 'forward', 'lineboundary')
     return } }
+// Lines of a document's source ↔ its rendered text (the chat's anchors [[L12-L18]] and quotes): markdown syntax is stripped and whitespace ignored on both sides
+const plain = l => l.replace(/<[^>]+>/g, '').replace(/^[\s#>*\-+\d.|]+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim()
+const norm = s => s.replace(/\s+/g, '').toLowerCase()
+export const rangeFor = (doc, a, b) => {                           // source lines a..b → {r: the Range in the document's pane, pane}
+  const pane = paneOf(doc), src = (text(doc) || '').split('\n'); if (!pane) return
+  const live = src.slice(a - 1, b).map(l => norm(plain(l))).filter(l => l.length > 1); if (!live.length) return
+  const at = []; let buf = ''
+  for (const n of texts(pane)) for (let i = 0; i < n.data.length; i++) if (!/\s/.test(n.data[i])) { buf += n.data[i].toLowerCase(); at.push([n, i]) }
+  let s = -1; for (const l of live) if ((s = buf.indexOf(l.slice(0, 14))) >= 0) break; if (s < 0) return
+  const tail = live.at(-1).slice(-14), t = buf.indexOf(tail, s), e = t >= 0 ? t + tail.length - 1 : s, r = document.createRange()
+  r.setStart(...at[s]); r.setEnd(at[e][0], at[e][1] + 1); return { r, pane } }
+export const spanOf = a => a.getAttribute('href').slice(8).split('-').map(Number)       // an anchor link "#anchor:12-18" → [12, 18]
+export const docOf = a => a.closest('[data-doc]')?.dataset.doc                       // …and the document its message was about
+export const linesOf = (doc, sel) => {                             // selected text → [first, last] source lines
+  const src = (text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean)
+  if (!want.length) return
+  const find = (needle, from) => src.findIndex((l, i) => i >= from && norm(l).includes(needle))
+  const a = find(want[0].slice(0, 16), 0); if (a < 0) return
+  const b = find(want.at(-1).slice(-16), a); return [a + 1, (b < 0 ? a : b) + 1] }
 // wheel over a pill / the search box / a list that does not scroll itself: scrolls the preview (or the only pane) instead
 export const scrollPreview = e => { e.preventDefault(); e.redraw = false
   ;(document.querySelector('.pane.r') || document.querySelector('.pane'))?.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 16 : 1)) }
@@ -239,4 +258,6 @@ export const reader = {
   open: k => app.promote(k), openMany: ks => app.openMany(ks),
   candidates: () => { const q = app.q.trim() || app.lastQ; return q ? search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
   addDoc, addCat, dropCats, removeDoc, put, rescan }                         // the document set: a document written / categories made or finished / the opened folder re-read
-export { T, transition, narrow, coarse, WORK, ns, lsKey, MdView, IcoChev }
+export { T, cx, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
+// the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
+export const ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select }

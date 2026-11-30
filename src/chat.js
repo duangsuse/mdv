@@ -1,33 +1,34 @@
-// Chat pane: lives in the right column while no preview is open (or fullscreen on phones). A guest of the reader (kit.js: the chat seam): it mounts its own
-// Mithril roots in the reader's Host divs, hears the reader's events, and does everything else to it through `reader`. The model and files go through `api`.
+// Chat: the state and the actions — one session, the model loop, the `>>` commands, topics, and the gestures that reach into the document. chat-view.js draws it (a guest of the
+// reader, kit.js: the chat seam: mounts its own Mithril roots in the reader's Host divs, hears the reader's events, does everything else to it through `reader`).
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
-// It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \\n---\\n). `>>` commands: see `submit`.
-import { inf, reader, slot, chatDoc, hostOf, on, emit, T, transition, narrow, coarse, WORK, MdView, IcoChev, scrollArea, paneOf, scrollToRange, flash, showVeil, menu } from './kit.js'
+// It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \n---\n). `>>` commands: see CMDS.
+import { inf, reader, slot, chatDoc, on, emit, T, cx, transition, narrow, coarse, lsKey, stored, ui } from './kit.js'
 import { sh } from './sh.js'
-import { changes, record, revert, revertAll, accept, forget, totals } from './changes.js'
-import { api, blank, toMd, fromMd } from './chat-api.js'
-import { agentTools, made, toolOf, labelOf } from './chat-tools.js'
+import { changes, accept } from './changes.js'
+import { api, blank, parts, fence, toMd, fromMd } from './chat-api.js'
+import { agentTools, made, labelOf } from './chat-tools.js'
 const { titleOf, text } = reader
 
 const params = new URLSearchParams(location.search)
-// The model list `>>sw` picks from: the presets (chat-api.js) with the reader's changes on top, kept like the `>>` prompts. Only the changes are stored, so new presets still arrive.
-const mine = (() => { try { return { add: [], rm: [], ...JSON.parse(localStorage['mdv.models']) } } catch { return { add: [], rm: [] } } })()   // add: [{id, short}] · rm: preset ids
-const models = () => [...inf.MODELS.filter(x => !mine.rm.includes(x.id)), ...mine.add]
-const keepModels = () => localStorage['mdv.models'] = JSON.stringify(mine)
+// What the reader keeps between visits (localStorage, written on assignment): the model list `>>sw` picks from is the presets (inf.MODELS) with the reader's changes on top
+// ({add: [{id, short}], rm: [preset ids]}: only the changes, so new presets still arrive), and the `>>` prompts.
+const prefs = Object.defineProperties({}, stored({ models: { add: [], rm: [] }, prompts: [] }, lsKey))
+const models = () => [...inf.MODELS.filter(x => !prefs.models.rm.includes(x.id)), ...prefs.models.add]
 const chat = {
   provider: '', folder: '', mdRoot: '', setup: false,
   model: params.get('chat') || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
-  fold: false,                                                              // Ctrl held: assistant messages collapse
+  fold: false, hold: null, follow: { on: true },                           // fold: Ctrl held, assistant messages collapse · hold: {el, off} the Ctrl-clicked message · follow: the log sticks to its bottom
   input: '', draft: '', staged: null, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · staged: {keys} · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
-  saved: (() => { try { const l = JSON.parse(localStorage['mdv.prompts']); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : [] } catch { return [] } })(), note: '', clock: null,
-  recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most inf.RECENT) · list: their popup under the title is open   // clock: ms since the running reply started (or how long the last one took)
+  note: '', clock: null,                                                    // clock: ms since the running reply started (or how long the last one took)
+  recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most inf.RECENT) · list: their popup under the title is open
 // ready (configured) and full (phones: the chat covers the document) are the reader's to know: kit.js's slot
 slot.present = true                                                         // the reader's TLDR button then hands its tap to the chat (without us it just toggles)
-Object.defineProperties(chat, Object.fromEntries(['ready', 'full'].map(k => [k, { enumerable: true, get: () => slot[k], set: v => { slot[k] = v } }])))
+const configure = ({ ready, ...s }) => { slot.ready = ready; Object.assign(chat, s) }
+const log = () => document.querySelector('.chat .log')
 // Where the chat is on screen: chatDoc() (kit.js) — the reader renders the Host by it; quoting, anchors, Ctrl+J and >>md all go by it.
 const say = (t, ms = 4500) => { chat.note = t; clearTimeout(say.t); say.t = setTimeout(() => { chat.note = ''; m.redraw() }, ms); m.redraw() }
-api.init().then(s => { Object.assign(chat, s); m.redraw() })
+api.init().then(s => { configure(s); m.redraw() })
 api.recents().then(r => { chat.recent = r; m.redraw() })
 
 // ---- the session: one for everything, loaded from the autosave ----
@@ -46,22 +47,13 @@ const system = (doc, t, writable, anchor) => [inf.SYS + (writable ? inf.SYS_EDIT
 
 // The log follows the bottom only while the reader is at the bottom: scrolling up lets go, coming back to the end (or sending) takes hold again.
 // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
-const follow = { on: true }
-const stick = () => { follow.on = true; requestAnimationFrame(() => { const l = document.querySelector('.chat .log'); l && (l.scrollTop = l.scrollHeight) }) }
+const follow = chat.follow
+const stick = () => { follow.on = true; requestAnimationFrame(() => { const l = log(); l && (l.scrollTop = l.scrollHeight) }) }
 let lastTop = 0
 document.addEventListener('scroll', e => { const l = e.target; if (!l.matches?.('.chat .log')) return
   const gap = l.scrollHeight - l.clientHeight - l.scrollTop
   if (gap < 8) follow.on = true; else if (l.scrollTop < lastTop - 1) follow.on = false
   lastTop = l.scrollTop }, true)
-const clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0'); return s < 60 ? z(s) + 's' : Math.floor(s / 60) + 'm' + z(s % 60) + 's' }
-// ---- tool calls, pi style. A call and its result live inside the assistant text as one-line-JSON fences, so a saved session stays plain markdown:
-//   ~~~tool\n{"id","name","args"}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
-// One model turn writes all its calls first, then their results (tool1 tool2 result1 result2), so a tool after a result starts the next turn.
-const fence = (kind, json) => `~~~${kind}\n${JSON.stringify(json)}\n~~~\n\n`
-const parts = src => { const out = []; let last = 0
-  for (const x of src.matchAll(inf.FENCE)) { if (x.index > last) out.push({ text: src.slice(last, x.index) })
-    let json; try { json = JSON.parse(x[2]) } catch { json = {} } out.push({ kind: x[1], json }); last = x.index + x[0].length }
-  if (last < src.length) out.push({ text: src.slice(last) }); return out }
 // session messages → pi's Message[] (user / assistant with toolCall blocks / toolResult). Calls without a result (cut off) and results without a call are dropped.
 const piMsg = (role, content, more) => ({ role, content, timestamp: 0, ...more })
 const said = text => blank(chat.model, text, { timestamp: 0 })
@@ -114,7 +106,7 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   catch (e) { if (e.name !== 'AbortError') note(e.message) }
   finally { clearInterval(tick); reply.live = false; if (mine()) chat.clock = performance.now() - t0 }
   if (!mine()) return                                                             // superseded
-  t.busy = null; keep(); m.redraw(); emit('done', { text: reply.text }); if (performance.now() - t0 >= 5000) flash(document.querySelector('.chat'), 'bulb'); pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
+  t.busy = null; keep(); m.redraw(); emit('done', { text: reply.text }); if (performance.now() - t0 >= 5000) ui.flash(document.querySelector('.chat'), 'bulb'); pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
 
 const send = (content, { anchor = false, extra = [], effort = null } = {}) => {
   const t = session; t.injected.push(...extra.filter(k => !t.injected.includes(k)))
@@ -129,7 +121,7 @@ const edit = (i, v) => { Object.assign(session.msgs[i], { text: v, id: ++uid });
 
 // ">>md": whenever a document the prefix has not been sent for is open, send "{prefix}\n\n{full text}" (until the page is reloaded)
 const auto = doc => {
-  if (chat.prefix == null || !chat.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
+  if (chat.prefix == null || !slot.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
   session.autoed.add(doc); send(chat.prefix + '\n\n' + text(doc)) }
 
 // ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
@@ -138,7 +130,7 @@ const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && k !== here(
 const pick = n => fresh(reader.candidates()).slice(0, n)
 // Ctrl+hover (pills, drawer, search results) pins a document, and a pinned document is context: pinning adds it to the staged
 // injection (made if there is none), unpinning takes it out. Sending consumes the staging; pins already injected stay out of it.
-on('pin', ({ k, on }) => { if (!chat.ready || (!on && !chat.staged?.keys.includes(k))) return
+on('pin', ({ k, on }) => { if (!slot.ready || (!on && !chat.staged?.keys.includes(k))) return
   const keys = on ? fresh([...(chat.staged?.keys ?? []), ...reader.pins]) : (chat.staged?.keys ?? []).filter(x => x !== k)
   chat.staged = keys.length ? { keys } : null
   if (keys.length) say(T`上文 · ${keys.length} 篇,下次发送时带上 · 点预览(↩️)`) })
@@ -176,93 +168,69 @@ const archiveOf = doc => { if (!archives.has(doc)) { archives.set(doc, null)
 const resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.path })
   keep(); say(T`继续对话 · chat/${a.path}.md`); stick(); m.redraw() }
 
-// The input's <datalist> (native: on Android the keyboard shows it as suggestions). Picking one of these submits at once;
-// a command that takes an argument ("…␠") only fills the input.
+// ---- the `>>` commands: one table. Each row says what a word after >> does (`is` · run), and how the input's help list shows it:
+//   run(arg, word, draft) → nothing (done) or { rest } (go on and send `rest`; draft: the textarea has text, so a bare command still sends)
+//   taps() — help rows [value, label] that one tap submits (the input's native <datalist>: on Android the keyboard shows it as suggestions)
+//   typed  — its help row when it takes an argument ("…␠": picking it only fills the input) · sub(v) — the list of its own once you type `>>name`
+//   also   — values the datalist submits without listing them
 const pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
-const COMPLETE = () => [...pending() ? ['>>y', '>>n'] : [], ...session.busy ? ['>>stop'] : [], '>>set', ...models().map(x => '>>sw ' + x.short), ...models().map(x => '>>rm sw ' + x.short), ...chat.saved.map(s => '>>rm ' + s), ...chat.saved.map(s => '>>' + s), '>>good', '>>0', '>>1', '>>2', '>>3']
-const commands = v => {
-  if (v.startsWith('>>sw')) return models().map(x => ['>>sw ' + x.short, x.id])             // each command is one help line; its arguments only show once you type it
-  if (v.startsWith('>>rm')) return [...chat.saved.map(s => ['>>rm ' + s, '删除'.T]), ...models().map(x => ['>>rm sw ' + x.short, '删除'.T + ' · ' + x.id])]
-  const urgent = [...pending() ? [['>>y', T`批准 ${pending()}`], ['>>n', T`拒绝 ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []]   // always first
-  const prompts = chat.saved.map(s => ['>>' + s, '您定义的任务'.T]), switchTo = models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`])
-  const set = ['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T], good = ['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T], inject = ['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]   // one tap
-  const typed = [['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T], ['>>md ', '打开新文档时自动发送的 前缀+全文'.T], ['>>rm ', '删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度'.T]]   // they take an argument: typing
-  // Touch has no typing: what is one tap away comes first — your prompts, then the models, then the one-tap commands, the typed ones last. A keyboard reaches the commands by typing, so there the prompts are last.
-  return coarse.matches ? [...urgent, ...prompts, ...switchTo, good, set, inject, ...typed] : [...urgent, set, ['>>M ', typed[0][1]], inject, typed[2], typed[1], good, ...switchTo, ...prompts] }
-const keepPrompts = () => localStorage['mdv.prompts'] = JSON.stringify(chat.saved)
+const CMDS = {
+  urgent: { taps: () => [...pending() ? [['>>y', T`批准 ${pending()}`], ['>>n', T`拒绝 ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []],   // always first
+    is: /^stop$/, run: () => { if (!session.busy) return say('没有在生成'.T); session.busy.abort(); session.queued = false; say('已停止生成'.T) } },
+  prompt: { taps: () => prefs.prompts.map(s => ['>>' + s, '您定义的任务'.T]) },
+  sw: { is: /^sw$/, taps: () => models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`]), sub: () => models().map(x => ['>>sw ' + x.short, x.id]),   // each command is one help line; its arguments only show once you type it
+    run: k => { if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
+      const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
+      let mod = models().find(y => y.short === k || y.id === k)
+      if (!mod) { if (pre) { prefs.models = { ...prefs.models, rm: prefs.models.rm.filter(id => id !== pre.id) }; mod = pre } else { mod = { id: k, short: k.split('/').pop() }; prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
+      chat.model = mod.id; say(T`模型: ${mod.id}`) } },
+  good: { is: /^good$/, taps: () => [['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T]], run: name => good(name) },
+  set: { is: /^set(up)?$/, taps: () => [['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T]], run: () => openSetup() },
+  N: { is: /^(10|\d)$/, taps: () => [['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]], also: ['>>0', '>>1', '>>2'],
+    run: (arg, w, d) => { const keys = pick(+w); chat.staged = keys.length ? { keys } : null      // takes effect at once (shown above the input)
+      if (keys.length) say(T`将注入 ${keys.length} 篇,点预览可撤回`); if (arg || d) return { rest: arg } } },
+  M: { is: /^[LMHXY]$/, typed: ['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T],
+    run: (arg, w, d) => { const e = inf.EFFORTS[w]
+      if (arg || d) { chat.effort = e; return { rest: arg } }
+      chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
+      if (chat.effortDefault) say(T`默认推理深度: ${e}`) } },
+  md: { is: /^md$/, typed: ['>>md ', '打开新文档时自动发送的 前缀+全文'.T],
+    run: prefix => { chat.prefix = prefix || null
+      if (chat.prefix != null && session.msgs.length) session.autoed.add(here())          // a conversation is going on: it starts with the next document
+      say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」+ 全文(刷新页面前有效)`) } },
+  rm: { is: /^rm$/, typed: ['>>rm ', '删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度'.T],
+    sub: () => [...prefs.prompts.map(s => ['>>rm ' + s, '删除'.T]), ...models().map(x => ['>>rm sw ' + x.short, '删除'.T + ' · ' + x.id])],
+    run: k => { if (!k) { reader.clearProgress(); return say('已清除阅读进度'.T) }          // a bare >>rm forgets how far each document was read (the pill / row tint)
+      const name = /^sw\s+(.*)$/s.exec(k)?.[1].trim()                                   // ">>rm sw 名" is a model (presets too), ">>rm 文字" a prompt
+      if (name == null && prefs.prompts.includes(k)) return void (prefs.prompts = prefs.prompts.filter(s => s !== k))
+      const mod = models().find(y => y.short === (name ?? k) || y.id === (name ?? k)); if (!mod) return
+      prefs.models = { add: prefs.models.add.filter(y => y.id !== mod.id), rm: inf.MODELS.some(y => y.id === mod.id) ? [...new Set([...prefs.models.rm, mod.id])] : prefs.models.rm }
+      say(T`已删除模型: ${mod.id}`) } } }
+// Touch has no typing: what is one tap away comes first — your prompts, then the models, then the one-tap commands, the typed ones last. A keyboard reaches the commands by typing, so there the prompts are last.
+const ORDER = { touch: ['urgent', 'prompt', 'sw', 'good', 'set', 'N', 'M', 'md', 'rm'], keys: ['urgent', 'set', 'M', 'N', 'rm', 'md', 'good', 'sw', 'prompt'] }
+const commands = v => { const own = Object.entries(CMDS).find(([k, c]) => c.sub && v.startsWith('>>' + k))
+  return own ? own[1].sub() : ORDER[coarse.matches ? 'touch' : 'keys'].flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
+const picks = () => Object.values(CMDS).flatMap(c => [...c.taps?.().map(r => r[0]) ?? [], ...c.sub?.().map(r => r[0]) ?? [], ...c.also ?? []])   // what a datalist pick submits at once
 const submit = async () => {
   await api.ensure(); reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
   const value = chat.input.trim(), t = session, d = chat.draft
   chat.input = ''
-  let rest = value, x
   const cmd = value.startsWith('>>') && value.slice(2).trim()
   if (value.startsWith('>>') && !cmd) return
   const word = cmd || value, yes = /^(y|yes|批准|同意)$/i.test(word) && word !== 'Y', no = /^(n|no|拒绝)$/i.test(word)     // (>>Y is the effort "max", so a bare Y is not a yes)
   if (t.ask && (yes || no)) return t.ask.ok(yes)                                         // an approval waits: a plain y / n answers it too
+  let rest = value
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
     if (yes || no) return say('没有待审批的操作'.T)
-    if (/^set(up)?$/.test(cmd)) return openSetup()
-    if (cmd === 'stop') { if (!t.busy) return say('没有在生成'.T); t.busy.abort(); t.queued = false; return say('已停止生成'.T) }
-    if ((x = /^sw(?:\s+(.*))?$/.exec(cmd))) { const k = x[1]?.trim(); if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
-      const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
-      let mod = models().find(y => y.short === k || y.id === k)
-      if (!mod) { if (pre) { mine.rm = mine.rm.filter(id => id !== pre.id); mod = pre } else { mod = { id: k, short: k.split('/').pop() }; mine.add = [...mine.add, mod] }; keepModels() }
-      return (chat.model = mod.id, say(T`模型: ${mod.id}`)) }
-    if (cmd === 'rm') { reader.clearProgress(); return say('已清除阅读进度'.T) }                  // a bare >>rm forgets how far each document was read (the pill / row tint)
-    if ((x = /^rm\s+(.*)$/s.exec(cmd))) { const k = x[1].trim(), name = /^sw\s+(.*)$/s.exec(k)?.[1].trim()      // ">>rm sw 名" is a model (presets too), ">>rm 文字" a prompt
-      if (name == null && chat.saved.includes(k)) { chat.saved = chat.saved.filter(s => s !== k); keepPrompts(); return }
-      const mod = models().find(y => y.short === (name ?? k) || y.id === (name ?? k)); if (!mod) return
-      mine.add = mine.add.filter(y => y.id !== mod.id); if (inf.MODELS.some(y => y.id === mod.id)) mine.rm = [...new Set([...mine.rm, mod.id])]
-      keepModels(); return say(T`已删除模型: ${mod.id}`) }
-    if ((x = /^good(?:\s+(.*))?$/s.exec(cmd))) return good(x[1]?.trim())
-    if ((x = /^md(?:\s+(.*))?$/s.exec(cmd))) { chat.prefix = x[1]?.trim() ?? null
-      if (chat.prefix != null && t.msgs.length) t.autoed.add(here())                // a conversation is going on: it starts with the next document
-      return say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」+ 全文(刷新页面前有效)`) }
-    if ((x = /^(10|\d)\b\s*(.*)$/s.exec(cmd))) { const keys = pick(+x[1]); chat.staged = keys.length ? { keys } : null      // takes effect at once (shown above the input)
-      if (keys.length) say(T`将注入 ${keys.length} 篇,点预览可撤回`); rest = x[2].trim(); if (!rest && !d.trim()) return }
-    else if ((x = /^([LMHXY])\b\s*(.*)$/s.exec(cmd))) { const e = inf.EFFORTS[x[1]]; rest = x[2].trim()
-      if (rest || d.trim()) chat.effort = e
-      else { chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
-        if (chat.effortDefault) say(T`默认推理深度: ${e}`); return } }
-    else if (chat.saved.includes(cmd)) rest = cmd
-    else { chat.saved = [...chat.saved, cmd]; keepPrompts(); return say('已记住,点输入框即可复用'.T) } }
+    const [w] = cmd.split(/\s+/), c = Object.values(CMDS).find(x => x.is?.test(w))
+    if (c) { const out = c.run(cmd.slice(w.length).trim(), w, !!d.trim()); if (!(out && 'rest' in out)) return; rest = out.rest }   // only { rest } goes on (good() returns a promise)
+    else if (!prefs.prompts.includes(cmd)) { prefs.prompts = [...prefs.prompts, cmd]; return say('已记住,点输入框即可复用'.T) }
+    else rest = cmd }
   if (t.busy) { const item = rest.trim()                                       // non-blocking: it joins the queue in the textarea
     if (item || d.trim()) { chat.draft = [d.trim(), item].filter(Boolean).join('\n---\n'); t.queued = true } return }
   const all = [d, rest].filter(x => x.trim()).join('\n').split('\n---\n').map(x => x.trim()).filter(Boolean); if (!all.length) return
   chat.draft = all.slice(1).join('\n---\n'); t.queued = all.length > 1
   sendNext(all[0]) }
-
-// ---- anchors: lines ↔ rendered text ----
-const plain = l => l.replace(/<[^>]+>/g, '').replace(/^[\s#>*\-+\d.|]+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim()
-const norm = s => s.replace(/\s+/g, '').toLowerCase()
-const rangeFor = (doc, a, b) => {                                  // match whitespace-free text across inline elements
-  const pane = paneOf(doc), src = (text(doc) || '').split('\n'); if (!pane) return
-  const live = src.slice(a - 1, b).map(l => norm(plain(l))).filter(l => l.length > 1); if (!live.length) return
-  const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT), at = []; let buf = ''
-  for (let n; (n = w.nextNode());) for (let i = 0; i < n.data.length; i++) if (!/\s/.test(n.data[i])) { buf += n.data[i].toLowerCase(); at.push([n, i]) }
-  let s = -1; for (const l of live) if ((s = buf.indexOf(l.slice(0, 14))) >= 0) break; if (s < 0) return
-  const tail = live.at(-1).slice(-14), t = buf.indexOf(tail, s), e = t >= 0 ? t + tail.length - 1 : s, r = document.createRange()
-  r.setStart(...at[s]); r.setEnd(at[e][0], at[e][1] + 1); return { r, pane } }
-// Double-click copy of a reply also shows where its anchors point (kit.js showVeil draws it): the rangeFor boxes of the anchors that are visible, in the order they appear.
-const showAnchors = el => { const log = document.querySelector('.chat .log')?.getBoundingClientRect(); if (!log) return
-  showVeil([...el.querySelectorAll('a[href^="#anchor:"]')].slice(0, 12).flatMap(a => {
-    const [x, y] = a.getAttribute('href').slice(8).split('-').map(Number), doc = a.closest('[data-doc]')?.dataset.doc, hit = doc && rangeFor(doc, x, y), from = a.getBoundingClientRect()
-    return !hit || from.bottom < log.top || from.top > log.bottom ? [] : [{ from, box: hit.r.getBoundingClientRect(), pane: hit.pane.getBoundingClientRect() }] })) }   // not shown: its passage is not on a pane, or the anchor itself is scrolled out of the log
-const jump = (doc, a, b, opened) => {
-  const same = doc === chatDoc()
-  if (narrow.matches && chat.full) { chat.full = false; m.redraw.sync() }          // phones: an anchor leads to the document, so the chat steps aside
-  if (!same && !opened) { reader.open(doc); return void setTimeout(() => jump(doc, a, b, true), 450) }   // the anchor belongs to another document: open it, then point
-  const hit = rangeFor(doc, a, b); if (!hit) return
-  const { r, pane } = hit; scrollToRange(pane, r, .4)
-  if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), 3500) }
-  else { const s = getSelection(); s.removeAllRanges(); s.addRange(r) } }
-const anchorDoc = a => a.closest('[data-doc]')?.dataset.doc
-const pointAt = (a, doc) => { const [x, y] = a.getAttribute('href').slice(8).split('-').map(Number); jump(anchorDoc(a) || doc, x, y) }
-const linesOf = (doc, sel) => {                                     // selected text → [first, last] source lines
-  const src = (text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean); if (!want.length) return
-  const find = (needle, from) => src.findIndex((l, i) => i >= from && norm(l).includes(needle))
-  const a = find(want[0].slice(0, 16), 0); if (a < 0) return
-  const b = find(want.at(-1).slice(-16), a); return [a + 1, (b < 0 ? a : b) + 1] }
 
 // ---- document-side gestures: double Ctrl+C quotes the selection · right click without selection flashes the chat ----
 let lastCopy = 0
@@ -270,7 +238,7 @@ document.addEventListener('copy', () => {
   const doc = chatDoc(), s = getSelection(); if (!doc || s.isCollapsed) return
   const pane = s.anchorNode?.parentElement?.closest('.pane'); if (pane?.dataset.doc !== doc) return
   const now = Date.now(); if (now - lastCopy > 500) return void (lastCopy = now)
-  lastCopy = 0; const sel = s.toString().trim(), ln = linesOf(doc, sel)
+  lastCopy = 0; const sel = s.toString().trim(), ln = ui.linesOf(doc, sel)
   const quote = (ln ? `[[L${ln[0]}-L${ln[1]}]]\n` : '') + sel.split('\n').map(l => '> ' + l).join('\n')
   const d = chat.draft
   if (!chat.input.trim() && !d.trim() && !session.busy) { send(quote, { anchor: true }) }   // nothing typed: send it, ask for one anchor
@@ -286,198 +254,43 @@ const blockAt = (pane, e) => { const hit = e.target.closest(inf.BLOCKS); if (hit
   return best }
 const pointAtChat = (doc, ln) => { if (!ln) return false
   const hits = [...document.querySelectorAll('.chat a[href^="#anchor:"]')].flatMap(a => {
-    if (a.closest('[data-doc]')?.dataset.doc !== doc) return []                           // anchors of another document
-    const span = a.getAttribute('href').slice(8).split('-').map(Number), d = Math.max(0, span[0] - ln[1], ln[0] - span[1])   // lines between the two ranges
+    if (ui.docOf(a) !== doc) return []                           // anchors of another document
+    const span = ui.spanOf(a), d = Math.max(0, span[0] - ln[1], ln[0] - span[1])   // lines between the two ranges
     return d <= inf.NEAR ? [{ a, d, span }] : [] }).sort((p, q) => p.d - q.d)
   if (!hits.length) return false
   const key = doc + ln; cycle = { key, n: cycle.key === key ? (cycle.n + 1) % hits.length : 0 }
-  const { a, d, span } = hits[cycle.n]; a.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(a, 'hit', 900)
-  if (d) { const r = rangeFor(doc, span[0], span[1])?.r; if (r) { const s = getSelection(); s.removeAllRanges(); s.addRange(r) } }   // not exactly there: show what the anchor means
+  const { a, d, span } = hits[cycle.n]; a.scrollIntoView({ block: 'center', behavior: 'smooth' }); ui.flash(a, 'hit', 900)
+  if (d) { const r = ui.rangeFor(doc, span[0], span[1])?.r; if (r) ui.select(r) }   // not exactly there: show what the anchor means
   return true }
 addEventListener('contextmenu', e => {
   const doc = chatDoc(), pane = e.target.closest?.('.pane'); if (!doc || !session.msgs.length || pane?.dataset.doc !== doc || !pane.querySelector('.doc') || !getSelection().isCollapsed) return
-  const el = blockAt(pane, e), ln = el?.matches('.title') ? [1, 1] : el && linesOf(doc, el.textContent.trim())   // the title stands for the top
-  e.preventDefault(); pointAtChat(doc, ln) || flash(document.querySelector('.chat'), 'bulb') })
+  const el = blockAt(pane, e), ln = el?.matches('.title') ? [1, 1] : el && ui.linesOf(doc, el.textContent.trim())   // the title stands for the top
+  e.preventDefault(); pointAtChat(doc, ln) || ui.flash(document.querySelector('.chat'), 'bulb') })
 // Ctrl held = the chat as a minimap: the replies fold away, the reader's own messages stay. Not while typing (an input has the focus: Ctrl+C / V / Enter there are the editor's).
 //  · Ctrl+click a message of yours: where it is on screen is kept when the replies unfold again (hold)
 //  · Ctrl+C (nothing selected): all your messages to the clipboard, split by "---" — the same as the textarea queue, so pasting it there and sending replays them
 const typing = () => document.activeElement?.closest?.('input,textarea,[contenteditable]')
-let hold = null                                                                   // {el, off}: the clicked message and its distance from the log's top
 const unfold = () => { if (!chat.fold) return; chat.fold = false; m.redraw()
-  const h = hold; hold = null; if (!h?.el.isConnected) return
-  const log = document.querySelector('.chat .log'), until = performance.now() + 450      // the replies unfold over .28 s: keep the message where it was meanwhile
-  const step = () => { follow.on = false; log.scrollTop += h.el.getBoundingClientRect().top - log.getBoundingClientRect().top - h.off; if (performance.now() < until) requestAnimationFrame(step) }
+  const h = chat.hold; chat.hold = null; if (!h?.el.isConnected) return
+  const box = log(), until = performance.now() + 450      // the replies unfold over .28 s: keep the message where it was meanwhile
+  const step = () => { follow.on = false; box.scrollTop += h.el.getBoundingClientRect().top - box.getBoundingClientRect().top - h.off; if (performance.now() < until) requestAnimationFrame(step) }
   requestAnimationFrame(step) }
 const myMessages = () => session.msgs.filter(x => x.role === 'user').map(x => x.text.trim()).join('\n---\n')
 addEventListener('keydown', e => {
   if (e.key === 'Control' && !chat.fold && !typing()) { chat.fold = true; m.redraw() }
   if (chat.fold && e.ctrlKey && e.key.toLowerCase() === 'c' && getSelection().isCollapsed && session.msgs.length) { e.preventDefault()
-    navigator.clipboard?.writeText(myMessages()); document.querySelectorAll('.chat .msg.u').forEach(el => flash(el, 'copied', 500)) }
+    navigator.clipboard?.writeText(myMessages()); document.querySelectorAll('.chat .msg.u').forEach(el => ui.flash(el, 'copied', 500)) }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && chatDoc()) { e.preventDefault(); clearTopic() }
-  if (e.key === 'Escape' && chat.full && !e.target.closest?.('[contenteditable],dialog')) { chat.full = false; m.redraw() } })
+  if (e.key === 'Escape' && slot.full && !e.target.closest?.('[contenteditable],dialog')) { slot.full = false; m.redraw() } })
 addEventListener('keyup', e => { if (e.key === 'Control') unfold() })
 addEventListener('blur', unfold)
 addEventListener('focusin', () => { if (chat.fold && typing()) unfold() })
 
 // TLDR's main button (the reader's 'chat' event): the chat setup, or on phones (once configured) the fullscreen chat
-const tldrMain = () => { if (narrow.matches && chat.ready) chat.full = !chat.full; else openSetup() }
-
-// ---- views ----
-const copy = (el, s) => { navigator.clipboard?.writeText(s); flash(el, 'copied', 500) }
-const copyAll = (e, s) => { e.preventDefault(); getSelection().removeAllRanges(); copy(e.currentTarget, s) }
-const ANCHOR = String.raw`\[\[L\d+(?:-L?\d+)?\]\]`
-const withAnchors = s => s.replace(new RegExp('(`+)\\s*(' + ANCHOR + '(?:[\\s,，、]*' + ANCHOR + ')*)\\s*\\1', 'g'), '$2')     // models like to wrap them in backticks: `[[L3-L7]]` is an anchor all the same, not code
-  .replace(/\[\[L(\d+)(?:-L?(\d+))?\]\]/g, (_, a, b) => `[L${a}${b ? '-L' + b : ''}](#anchor:${a}-${b || a})`)
-
-const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
-  onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false           // Ctrl+click: no editing, just remember where this message is
-    const el = e.currentTarget; hold = { el, off: el.getBoundingClientRect().top - document.querySelector('.chat .log').getBoundingClientRect().top }; flash(el, 'copied', 500) },
-  contenteditable: 'plaintext-only', spellcheck: false, title: 'Enter 提交修改 · Esc / 离开 撤销 · 双击复制'.T,
-  ondblclick: e => { e.redraw = false; const el = e.currentTarget; if (el.textContent !== msg.text) return    // double click while typing is just selecting a word
-    copy(el, msg.text) },
-  onkeydown: e => { const el = e.currentTarget; e.redraw = false
-    if (e.isComposing) return
-    if (e.key === 'Escape') { e.preventDefault(); el.blur() }                      // blur reverts
-    else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.dataset.ok = 1; const v = el.textContent.trim(); el.blur(); if (v && v !== msg.text) edit(i, v); else m.redraw() } },
-  onblur: e => { const el = e.currentTarget; e.redraw = false
-    if (el.dataset.ok) return void delete el.dataset.ok
-    if (!document.hasFocus()) return                                              // the window lost focus (alt-tab, devtools): keep the edit
-    el.textContent = msg.text } }, m.trust(msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))) }
-
-const open = new Set()                                                            // tool blocks / reasoning the reader toggled away from their default
-const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, tool = toolOf(call.name), shown = ask || open.has(call.id) !== !!tool?.open
-  const detail = tool?.detail?.(a) ?? ''
-  return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', shown && 'open'].filter(Boolean).join(' '),
-    onclick: () => { if (ask) coarse.matches ? document.querySelector('.chat .say')?.focus() : t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
-    oncontextmenu: e => { if (ask && !coarse.matches) { e.preventDefault(); t.ask.ok(false) } } }, [
-    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 批准 · >>n 拒绝' : '点击批准 · 右键拒绝').T)),
-    shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
-
-// The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
-const Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.live && !msg.text
-  return m('blockquote.tgq.expandable.th', { key: 'think', class: on ? 'expanded' : '', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
-    m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (live ? ' …' : '')),
-    m('.q-body', { oncreate: v => v.dom.scrollTop = v.dom.scrollHeight, onupdate: v => { if (live && !on) v.dom.scrollTop = v.dom.scrollHeight } }, msg.think.trim()),
-    IcoChev()]) }
-const Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
-  if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
-  return th.concat(ps.flatMap((s, i) => s.text != null ? (s.text.trim() ? [m('.msg.a', { key: 'a' + i, 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget; copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(s.text) })))] : [])   // data-doc: where its anchors point
-    : s.kind === 'tool' ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : [])) } }
-
-
-// The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
-const topics = menu(0), when = at => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
-const hover = (e, open) => { if (e.pointerType !== 'mouse') return; e.redraw = false; clearTimeout(hover.t)
-  hover.t = setTimeout(() => { if (open) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : 250) }
-const Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? '话题 · 未保存'.T : '话题'.T
-  const shut = () => { chat.list = false; m.redraw() }
-  // A mouse opens the list by resting on the title (inf.timing.HOVER_MS, like the pills) and closes it a moment after leaving the title and the list (the "+" is neither); touch / keyboard click toggles
-  const rest = { onpointerenter: e => hover(e, true), onpointerleave: e => hover(e, false) }
-  return m('.ttlw', [m('button.ttl', { ...rest, title: t.good ? '最近话题 · Ctrl J 新建'.T : '最近话题 · 只有 >>good 才会存成文件'.T, 'aria-expanded': chat.list,
-      onclick: e => { if (e.pointerType === 'mouse') return; chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
-      onkeydown: e => { if (!chat.list) return; if (!topics.key(e, chat.recent, swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
-      label, chat.recent.length > 0 && m('i.n', chat.recent.length)),
-    m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: clearTopic }, '+'),
-    chat.list && topics.view({ ...rest, items: chat.recent, pick: swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
-      row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) })]) }
-
-const Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
-  return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + '旧话题只读'.T),
-      m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, '(继续对话?)'.T)]),
-    ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x }))]) }
-
-// top right: "+a −b" over everything the tools changed this session; click for the list (file · lines · undo)
-const chgOpen = () => changes.open && Object.keys(changes.files).length > 0         // an emptied ledger shows no list, whatever `open` says
-const Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals(); if (!fs.length) return [null, null]
-  const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))
-  return [m('button.chg', { title: '会话变更 · 点击查看'.T, class: chgOpen() ? 'on' : '', onclick: () => changes.open = !chgOpen() }, m('b.add', '+' + add), m('b.del', '−' + del)),
-    chgOpen() && m('.chgs', [m('.list', fs.map(([f, c]) => m('.f', { key: f }, [
-        m('a.n', { title: f, onclick: () => reader.open(c.key) }, c.key, c.base == null && m('i.new', '新'.T)),
-        m('span.d', m('b.add', '+' + c.add), m('b.del', '−' + c.del)),
-        m('button.rv', { title: '撤回这一个'.T, onclick: () => undo(f) }, '↶')]))),
-      m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
-
-const Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
-  oncreate: v => { if (narrow.matches) v.dom.querySelector('.say')?.focus(); stick()   // phones: the chat was opened on purpose. Desktop: it remounts whenever a hover preview closes, and taking the focus then would stop the reader's j k [ ] keys
-    const doc = v.dom.querySelector('.log > .doc'); if (doc) (v.state.ro = new ResizeObserver(() => { if (follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight })).observe(doc) },
-  onremove: v => v.state.ro?.disconnect(),
-  onupdate: () => auto(chatDoc()),
-  view: () => {
-    const doc = chatDoc(); if (!doc) return null                                   // (the reader is about to remove the Host)
-    const t = session, d = chat.draft, st = chat.staged
-    const [chip, panel] = Changes(), arch = Archive(doc)
-    let at = ''                                                                   // the session spans documents: a divider where the open one changes
-    const log = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
-      return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
-    return m('.chat', { class: [chat.fold && 'fold', chat.full && narrow.matches && 'full'].filter(Boolean).join(' '),
-      onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
-        e.preventDefault(); if (e.pointerType === 'mouse' && (anchorDoc(a) || doc) === doc) return; pointAt(a, doc) },       // a mouse already pointed by resting on it (a passage of another document still needs the click: it opens it)
-      onpointerover: e => { const a = e.pointerType === 'mouse' && e.target.closest('a[href^="#anchor:"]'); e.redraw = false
-        if (!a || a.contains(e.relatedTarget) || (anchorDoc(a) || doc) !== doc) return; clearTimeout(pointAt.t); pointAt.t = setTimeout(() => pointAt(a, doc), inf.timing.HOVER_MS) },
-      onpointerout: e => { e.redraw = false; if (e.target.closest('a[href^="#anchor:"]')) clearTimeout(pointAt.t) } }, [
-      m('.head', [Topics(t),
-        m('.hr', [chip, m('span.mod', models().find(x => x.id === chat.model)?.short ?? chat.model),
-          chat.effortDefault && m('button.eff', { title: T`默认推理深度: ${chat.effortDefault}` + ' · ' + '点击新建话题 (Ctrl+J)'.T, onclick: clearTopic }, inf.MOON[chat.effortDefault]),
-          chat.clock != null && m('span.clk', { class: t.busy ? 'on' : '' }, clockOf(chat.clock))])]),
-      panel,
-      m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...scrollArea() }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
-        arch,
-        t.injected.length > 0 && m('.inj', { key: 'inj' }, T`上文 · ${t.injected.map(titleOf).join('、'.T)}`),
-        !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
-        log,
-        st && m('.msg.t', { key: 'inject', onclick: () => chat.staged = null },       // >>N: a centred preview in the log; click withdraws it
-          m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k'))))].flat().filter(Boolean))),
-      m('.foot', [
-        chat.note && m('.note', chat.note),
-        chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
-        (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
-          oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
-          onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),
-        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: pending() ? '等待审批: >>y 批准 · >>n 拒绝'.T : '>> 命令 · Enter 发送 · Shift+Enter 换行'.T, name: 'say', autocomplete: 'off', spellcheck: false,
-          oninput: e => { chat.input = e.target.value
-            if ((!e.inputType || e.inputType === 'insertReplacementText') && COMPLETE().includes(chat.input)) submit() },        // picked from the datalist
-          onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''; if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them
-            e.preventDefault(); const el = e.currentTarget, v = chat.input
-            chat.draft = [d, (v.slice(0, el.selectionStart) + p.replace(/\r\n?/g, '\n').trim() + v.slice(el.selectionEnd)).trim()].filter(Boolean).join('\n'); chat.input = ''; m.redraw() },
-          onkeydown: e => {
-            if (e.isComposing) return
-            if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n'); chat.input = '' } }
-            else if (e.key === 'Enter') { e.preventDefault(); submit() }
-            else if (e.key === 'Backspace' && !chat.input && d) { e.preventDefault(); const l = d.split('\n'); chat.input = l.pop(); chat.draft = l.join('\n') }
-            else if (e.key === 'Escape') { e.stopPropagation(); chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : chat.full ? chat.full = false : t.busy?.abort() } } }),
-        m('datalist#chat-opts', commands(chat.input).map(([value, label]) => m('option', { value, label })))])]) } }
-
-// ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
-const form = { token: '', err: '', docs: [], pick: '' }
-const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes('doc/') ? 'doc/' : form.docs[0] || ''; m.redraw() }
-const showSetup = on => { chat.setup = on }
-const openSetup = () => { form.err = ''; showSetup(true); loadDocs() }
-const finish = async () => { const tok = form.token.trim(); if (tok) Object.assign(chat, await api.setup(tok)); showSetup(false); form.token = ''   // an empty box keeps the saved token
-  if (form.pick && form.pick !== (chat.mdRoot || 'doc/')) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
-  m.redraw(); if (tok && chat.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
-const clearToken = async () => { Object.assign(chat, await api.setup('')); form.token = ''; say('已清除 token'.T) }
-// a native modal <dialog>: the top layer, the focus trap, the inert page and Esc come with it; .out plays the exit animation before Mithril removes it
-const outside = e => { const r = e.currentTarget.getBoundingClientRect(); return e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) }
-const Setup = { view: () => chat.setup &&
-  m('dialog.setup', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); showSetup(false) }, onclick: e => outside(e) && showSetup(false),
-    onbeforeremove: v => { v.dom.classList.add('out'); return new Promise(r => setTimeout(r, 80)) } }, [          // no <form>/password field: Chrome would offer to save a "password"
-    m('h3', 'Chat 初始设置'.T),
-    m('label', 'token', m('input.secret', { type: 'text', autofocus: true, name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,
-      placeholder: chat.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : 'OpenRouter / ZenMux token · Magpie本机'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
-    m('.det', '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
-    m('.row', [
-      m('button[type=button]', { onclick: async () => { try { chat.folder = await api.pickFolder(); form.err = ''; await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
-        chat.folder ? T`文件夹: ${chat.folder}` : '打开 chat 文件夹…'.T),
-      chat.ready ? m('button[type=button]', { onclick: clearToken }, '清除 token'.T) : m('button[type=button]', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试'.T)]),
-    form.docs.length > 0 && m('label', 'mdRoot(文档目录)'.T, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
-      form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
-    form.err && m('.det', form.err),
-    m('.row', [m('button[type=button]', { onclick: () => showSetup(false) }, '取消'.T), m('button.go[type=button]', { onclick: finish }, '完成'.T)])]) }
-
-// ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
-const mountAt = (name, root) => { let at = null
-  const put = dom => { if (dom === at) return; if (at) m.mount(at, null); at = dom; if (dom) m.mount(dom, root) }
-  put(hostOf(name)); on('host', h => h.name === name && put(h.dom)) }
-mountAt('chat', Chat); mountAt('chat-setup', Setup)
+const openSetup = () => { chat.setup = true }                                    // (its dialog is chat-view.js's: it opens on the flag)
+const tldrMain = () => { if (narrow.matches && slot.ready) slot.full = !slot.full; else openSetup() }
 on('send', text => { chat.input = text; submit() })                              // the black-box seam (test/): 'send' types a line and presses Enter, 'done' (emitted by run) carries the finished reply
 on('chat', what => { what === 'setup' ? openSetup() : tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)
+// what chat-view.js reads and calls
+export { chat }
+Object.assign(chat, { session, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })

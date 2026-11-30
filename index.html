@@ -5,7 +5,7 @@
 <link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css>
 <body><script src=vendor/mithril.min.js></script>
 <script type=module>
-// Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
+// Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js, src/chat-view.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
 import { app, index, titleOf, catOf, ids, scan, T, root, cx, text, narrow, hashDoc } from './src/store.js'
 import { cfg, setTme, MdView } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
@@ -77,5 +77,5 @@ m.mount(document.body, { view: () => {
 if (new URLSearchParams(location.search).get('chat') !== 'no') {
   const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'src/chat.css' })
   await new Promise(done => { css.onload = css.onerror = done; document.head.append(css) })      // before the first paint of its parts
-  await import('./src/chat.js').catch(e => console.error('chat: not loaded —', e)) }       // a missing or broken chat must not take the reader down
+  await import('./src/chat-view.js').catch(e => console.error('chat: not loaded —', e)) }       // a missing or broken chat must not take the reader down
 </script>

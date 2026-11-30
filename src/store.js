@@ -59,7 +59,7 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)')
 // change state under a View Transition (CSS: view-transition-name on what should animate; see ui.css). Without the API it just runs.
 export const transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
 export const hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
-const stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
+export const stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
   let v; try { v = JSON.parse(ls[ns + k]) } catch {}
   v ??= d
   return [k, { enumerable: true, get: () => v, set: x => { v = x; ls[ns + k] = JSON.stringify(x) } }] }))

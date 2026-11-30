@@ -25,6 +25,14 @@ const pi = (() => { let p; return () => p ??= import('../vendor/pi.mjs') })()
 
 
 
+// ---- tool calls, pi style. A call and its result live inside the assistant text as one-line-JSON fences, so a saved session stays plain markdown:
+//   ~~~tool\n{"id","name","args"}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
+// One model turn writes all its calls first, then their results (tool1 tool2 result1 result2), so a tool after a result starts the next turn.
+export const fence = (kind, json) => `~~~${kind}\n${JSON.stringify(json)}\n~~~\n\n`
+export const parts = src => { const out = []; let last = 0
+  for (const x of src.matchAll(inf.FENCE)) { if (x.index > last) out.push({ text: src.slice(last, x.index) })
+    let json; try { json = JSON.parse(x[2]) } catch { json = {} } out.push({ kind: x[1], json }); last = x.index + x[0].length }
+  if (last < src.length) out.push({ text: src.slice(last) }); return out }
 // A session on disk is markdown: a user turn is ">> one line", or ">>" + lines + "---" when it spans several; everything else is the assistant.
 // "<!-- injected: [...] -->" on top remembers which documents were injected as context; "<!-- doc: 分类/文 -->" marks the document that was open from there on.
 export const toMd = t => { let doc = ''
