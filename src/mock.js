@@ -2,7 +2,7 @@
 // as the same AssistantMessageEvents pi's loop gets from a real one, so the real loop, tools and files run unchanged. Loaded on the first mock reply (chat-api.js).
 // test/index.html drives it black-box: only the chat's send / done events and sh.js. Add a canned reply or a script here, a case there.
 import { WORK } from './kit.js'
-const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+import { blank } from './chat-api.js'
 // ---- mock replies: [pattern, reply(text of last user message, lines of the open doc)] ----
 const lineNo = (lines, k) => lines[Math.min(lines.length - 1, k)]?.n ?? 1
 const HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
@@ -92,19 +92,18 @@ async function* mockReply({ systemPrompt: sys = '', messages, tools = [] }, { ef
     return }
   yield* type(out) }
 // mockReply as a pi stream function: the same AssistantMessageEvents a real provider streams (start, text/thinking deltas, tool calls, done | error)
-export const mockStream = make => (model, context, options) => { const s = make(), at = () => out.content.length - 1
-  const out = { role: 'assistant', content: [], api: model.api, provider: model.provider, model: model.id, stopReason: 'stop', timestamp: Date.now(),
-    usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...ZERO, total: 0 } } }
+export const mockStream = make => (model, context, options) => { const s = make(), out = blank(model.id, [], { provider: model.provider }), at = () => out.content.length - 1
+  const push = (type, more) => s.push({ type, partial: out, ...more }), part = (type, more) => push(type, { contentIndex: at(), ...more })
   let blk = null
-  const close = () => { if (blk) s.push({ type: blk.type + '_end', contentIndex: out.content.indexOf(blk), content: blk.text ?? blk.thinking, partial: out }); blk = null }
-  const open = type => { if (blk?.type !== type) { close(); out.content.push(blk = type === 'text' ? { type, text: '' } : { type, thinking: '' }); s.push({ type: type + '_start', contentIndex: at(), partial: out }) } return blk }
-  ;(async () => { s.push({ type: 'start', partial: out })
+  const close = () => { if (blk) push(blk.type + '_end', { contentIndex: out.content.indexOf(blk), content: blk.text ?? blk.thinking }); blk = null }
+  const open = type => { if (blk?.type !== type) { close(); out.content.push(blk = type === 'text' ? { type, text: '' } : { type, thinking: '' }); part(type + '_start') } return blk }
+  ;(async () => { push('start')
     try {
       for await (const d of mockReply(context, options)) {
-        if (typeof d == 'string') { open('text').text += d; s.push({ type: 'text_delta', contentIndex: at(), delta: d, partial: out }) }
-        else if (d.think != null) { open('thinking').thinking += d.think; s.push({ type: 'thinking_delta', contentIndex: at(), delta: d.think, partial: out }) }
+        if (typeof d == 'string') { open('text').text += d; part('text_delta', { delta: d }) }
+        else if (d.think != null) { open('thinking').thinking += d.think; part('thinking_delta', { delta: d.think }) }
         else { close(); const toolCall = { type: 'toolCall', id: d.id, name: d.name, arguments: d.args }; out.content.push(toolCall)
-          s.push({ type: 'toolcall_start', contentIndex: at(), partial: out }); s.push({ type: 'toolcall_end', contentIndex: at(), toolCall, partial: out }) } }
-      close(); out.stopReason = out.content.some(c => c.type === 'toolCall') ? 'toolUse' : 'stop'; s.push({ type: 'done', reason: out.stopReason, message: out }) }
-    catch (e) { close(); out.stopReason = e.name === 'AbortError' ? 'aborted' : 'error'; out.errorMessage = e.message; s.push({ type: 'error', reason: out.stopReason, error: out }) } })()
+          part('toolcall_start'); part('toolcall_end', { toolCall }) } }
+      close(); out.stopReason = out.content.some(c => c.type === 'toolCall') ? 'toolUse' : 'stop'; push('done', { reason: out.stopReason, message: out }) }
+    catch (e) { close(); out.stopReason = e.name === 'AbortError' ? 'aborted' : 'error'; out.errorMessage = e.message; push('error', { reason: out.stopReason, error: out }) } })()
   return s }

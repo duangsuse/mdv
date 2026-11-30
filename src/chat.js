@@ -5,7 +5,8 @@
 import { inf, reader, slot, chatDoc, hostOf, on, emit, T, transition, narrow, coarse, WORK, MdView, IcoChev, scrollArea, paneOf, scrollToRange, flash, showVeil, menu } from './kit.js'
 import { sh } from './sh.js'
 import { changes, record, revert, revertAll, accept, forget, totals } from './changes.js'
-import { api, toMd, fromMd, TOOLS } from './chat-api.js'
+import { api, blank, toMd, fromMd } from './chat-api.js'
+import { agentTools, made, toolOf, labelOf } from './chat-tools.js'
 const { titleOf, text } = reader
 
 const params = new URLSearchParams(location.search)
@@ -63,7 +64,7 @@ const parts = src => { const out = []; let last = 0
   if (last < src.length) out.push({ text: src.slice(last) }); return out }
 // session messages → pi's Message[] (user / assistant with toolCall blocks / toolResult). Calls without a result (cut off) and results without a call are dropped.
 const piMsg = (role, content, more) => ({ role, content, timestamp: 0, ...more })
-const said = text => piMsg('assistant', text, { api: 'openai-completions', provider: '', model: chat.model, stopReason: 'stop', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } })
+const said = text => blank(chat.model, text, { timestamp: 0 })
 const wire = (msgs, cur) => msgs.flatMap(x => {
   const note = x.doc && x.doc !== cur ? `\n\n(this was about 「${x.doc}」, not the open document)` : ''   // lines cited earlier belong to the document it was about
   if (x.role !== 'assistant') return [piMsg(x.role, x.text + note)]
@@ -78,121 +79,13 @@ const wire = (msgs, cur) => msgs.flatMap(x => {
     else if (s.kind === 'result') res.push(piMsg('toolResult', [{ type: 'text', text: s.json.text ?? '' }], { toolCallId: s.json.id, toolName: s.json.name, isError: !!s.json.isError })) }
   flush(); return out })
 
-const pathOf = c => { const p = String(c.args?.path ?? '').trim().replace(/^\/+/, '').split('/').filter(Boolean)
-  if (p.some(x => x === '..' || x === '.')) throw new Error('bad path')
-  if (c.name === 'grep' || c.name === 'finish-dirs') return p
-  if (c.name === 'mkdir') { if (p.length !== 1 || !WORK.test(p[0])) throw new Error('mkdir /name: one level, and name must be prefix.分类 (en.PNP, zh.PNP, short.PNP), my.目录 or tmp'); return p }
-  if (c.name === 'ls') { if (p.length > 1) throw new Error('ls: only "" (categories) or "分类/" (documents)'); return p }
-  if (p.length !== 2) throw new Error('path must be 分类/文.md (the app has no deeper documents)')
-  if (!/\.md$/.test(p[1])) p[1] += '.md'; return p }
-const made = new Set()                                                          // files this session created or already got approval for: write/edit on them need none
 const ask = (c, signal) => new Promise(ok => {                                  // write / edit wait for the reader: click the block = approve, right click = refuse
   if (signal.aborted) return ok(false)
   let done = false; const onAbort = () => entry.ok(false)
   const entry = { c, ok: v => { if (done) return; done = true; signal.removeEventListener('abort', onAbort); if (session.ask === entry) session.ask = null; ok(v); m.redraw() } }
   session.ask = entry; signal.addEventListener('abort', onAbort, { once: true }); m.redraw() })
-const register = (p, content) => reader.addDoc(p[0] + '/' + p[1].replace(/\.md$/, ''), content)   // a new document joins the drawer (index.json is not touched)
-// finish-dirs: en.PNP → <root minus />-en/PNP/ (a docs root of its own, so it is a doc* folder the setup dialog offers); tmp is deleted
-// my.目录 → 目录/ in this same root (only the prefix goes)
-const aim = d => { if (d.toLowerCase() === 'tmp') return { del: true }; const [prefix, ...rest] = d.split('.'), cat = rest.join('.')
-  return prefix.toLowerCase() === 'my' ? { here: true, cat } : { root: reader.root.replace(/\/$/, '') + '-' + prefix + '/', cat } }
-const dirsOf = c => [].concat(c.args?.dirs ?? []).map(d => String(d).replace(/^\/+|\/+$/g, '')).filter((d, i, a) => d && a.indexOf(d) === i)
-const finishDirs = async (c, signal) => { const dirs = dirsOf(c); if (!dirs.length) throw new Error('finish-dirs: dirs is empty')
-  for (const d of dirs) { if (!WORK.test(d)) throw new Error(`${d}: only prefix.分类 and tmp can be finished`); if (!(d in reader.cats)) throw new Error('no such folder: ' + d) }
-  const plan = [], root = reader.root, indexes = new Map()                          // indexes: each target root's index.json, read (and parsed) once — a bad one fails now, before anything moves
-  const indexOf = async r => { if (!indexes.has(r)) { const t = (await sh.read(r + 'index.json', false)).text
-      try { indexes.set(r, t == null ? { ...reader.site } : JSON.parse(t)) } catch { throw new Error(`${r}index.json is not valid JSON`) } }   // a new root carries the site settings along
-    return indexes.get(r) }
-  for (const d of dirs) { const to = aim(d), files = (await sh.ls(root + d + '/', false)).filter(x => x.endsWith('.md')).map(x => x.slice(0, -3))
-    if (to.here && (to.cat in reader.cats || (await sh.ls(root + to.cat + '/', false)).length)) throw new Error(`${to.cat}/ already exists`)
-    if (!to.del && !to.here) { await indexOf(to.root); for (const f of files) if ((await sh.read(to.root + to.cat + '/' + f + '.md', false)).text != null) throw new Error(`${to.root}${to.cat}/${f}.md already exists`) }   // nothing moves if anything would be overwritten
-    plan.push({ d, to, files }) }
-  if (!await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
-  const said = []; let failed = null
-  const gone = d => { reader.dropCats([d]); forget([d]); for (const f of [...made]) if (f.startsWith(root + d + '/')) made.delete(f) }
-  for (const { d, to, files } of plan) {                                           // one folder at a time: disk, then the reader's memory of it, so a failure leaves both in step
-    const order = reader.cats[d] || [], landed = []
-    try {
-      if (to.del) { await sh.rm(root + d, true); said.push(`deleted ${d}/ (${files.length} docs)`) }
-      else if (to.here) { await sh.mv(root + d, root + to.cat); said.push(`${d}/ → ${to.cat}/ (${files.length} docs)`)
-        for (const f of [...new Set([...order.filter(t => files.includes(t)), ...files])]) landed.push([f, await sh.cat(root + to.cat + '/' + f + '.md')]) }
-      else { await sh.mv(root + d, to.root + to.cat)
-        const j = await indexOf(to.root); j[to.cat] = [...new Set([...(j[to.cat] || []), ...order.filter(t => files.includes(t)), ...files])]
-        await sh.set(to.root + 'index.json', JSON.stringify(j, null, 1)); said.push(`${d}/ → ${to.root}${to.cat}/ (${files.length} docs)`) } }
-    catch (e) { failed = `${d}: ${e.message}`; if (!(await sh.ls(root + d + '/', false)).length && !to.del) gone(d); break }   // (a folder already moved away but not yet indexed is gone from disk: the drawer drops it too)
-    gone(d)
-    if (to.here) { reader.addCat(to.cat); for (const [f, t] of landed) reader.addDoc(to.cat + '/' + f, t ?? '') } }
-  const text = said.join('\n') + (plan.some(x => x.to.root) && !failed ? '\nnew docs roots can be chosen in the setup dialog (click TLDR)' : '')
-  return failed ? { isError: true, text: (text ? text + '\n' : '') + 'stopped at ' + failed + (said.length ? ' (the folders above were finished, the rest untouched)' : '') } : { text } }
-// read: whole lines from `offset` (1-based) while they fit `limit` lines and inf.MAX_READ chars; when it stops short, the note says where to go on
-const slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines.length, start = Math.max(1, Math.floor(+offset) || 1), max = Math.floor(+limit) > 0 ? Math.floor(+limit) : Infinity
-  if (start > total) return { isError: true, text: `offset ${start} is past the end: ${total} lines` }
-  let end = start - 1, got = 0
-  while (end < total && end - start + 1 < max && (end < start || got + lines[end].length + 1 <= inf.MAX_READ)) got += lines[end++].length + 1
-  const text = lines.slice(start - 1, end).join('\n').slice(0, inf.MAX_READ)
-  if (end === start && lines[start - 1].length > inf.MAX_READ) return { text: text + `\n[truncated: line ${start} has ${lines[start - 1].length} chars, only the first ${inf.MAX_READ} are shown]` }
-  return { text: end >= total ? text : text + `\n[truncated: lines ${start}-${end} of ${total} (${text.length}/${x.length} chars); call read with offset=${end + 1} to continue]` } }
-const exec = async (c, signal) => {
-  if (signal?.aborted) return { isError: true, text: 'aborted' }                // stopped: the calls after it do nothing
-  try {
-    if (c.name === 'viewer') { const raw = [].concat(c.args?.paths ?? c.args?.path ?? []), keys = [...new Set(raw.map(x => pathOf({ name: 'read', args: { path: x } }).join('/').replace(/\.md$/, '')))].slice(0, 5)
-      if (!keys.length) return { isError: true, text: 'viewer: paths is empty' }
-      const miss = keys.filter(k => !reader.docs.includes(k)); if (miss.length) return { isError: true, text: 'no such document: ' + miss.join(', ') }
-      reader.openMany(keys); return { text: 'opened ' + keys.join(', ') } }
-    const p = pathOf(c), file = reader.root + p.join('/'), key = p.join('/').replace(/\.md$/, ''), a = c.args || {}
-    if (c.name === 'mkdir') { if (p[0] in reader.cats) return { text: 'exists: ' + p[0] }
-      await sh.mkdir(reader.root + p[0]); reader.addCat(p[0]); return { text: 'created ' + p[0] + '/' } }
-    if (c.name === 'finish-dirs') return finishDirs(c, signal)
-    if (c.name === 'ls') return { text: (p[0] ? (reader.cats[p[0]] || []).map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' }   // the drawer's own index: what the reader sees
-    if (c.name === 'read') { const x = await sh.cat(file); return x == null ? { isError: true, text: 'not found: ' + p.join('/') } : slice(x, a.offset, a.limit) }
-    if (c.name === 'grep') {                                                      // the Ctrl K box, same lookup and same facts per hit
-      let q = String(a.pattern ?? '').trimStart(); const { lookup, quotedBy } = reader
-      if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
-      const r = lookup(q)
-      if (r.cats) return { text: r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.n + ' docs')).join('\n') || 'no matches' }
-      const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length].filter(Boolean)
-      return { text: r.hits.map(h => h.k + '.md' + (flags(h.k).length ? ' [' + flags(h.k).join(', ') + ']' : '') + (h.snip ? ': ' + h.snip : '')).concat(r.more ? `… ${r.more} more` : []).join('\n') || 'no matches' } }
-    if ((c.name === 'write' || c.name === 'edit') && reader.pins.includes(key)) return { isError: true, text: key + ' is pinned by the reader: read-only (open it with viewer, or write a copy into a work folder)' }
-    if (c.name === 'write') { if (!(p[0] in reader.cats)) return { isError: true, text: `no such category: ${p[0]} — mkdir /name first (prefix.分类 such as en.PNP, or tmp)` }
-      const content = String(a.content ?? ''), before = await sh.read(file)    // a new file (or one made this session) is written freely; overwriting an older one asks
-      if (!made.has(file) && (before.text != null || !WORK.test(p[0])) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }   // asks to overwrite, and to add to a real category (the work folders are free)
-      await sh.set(file, content); record(file, key, before, content); made.add(file); register(p, content); return { text: `wrote ${content.length} chars to ${p.join('/')}` } }
-    if (c.name === 'edit') { const before = await sh.read(file); if (before.text == null) return { isError: true, text: 'not found: ' + p.join('/') }
-      const count = x => x ? before.text.split(x).length - 1 : 0, crlf = x => String(x ?? '').replace(/\r?\n/g, '\r\n')
-      let [from, to] = [a.oldText, a.newText ?? ''], n = count(from)
-      if (!n && before.text.includes('\r\n') && count(crlf(from)) === 1) { from = crlf(from); to = crlf(to); n = 1 }     // a CRLF file: the model wrote plain \n
-      if (n !== 1) return { isError: true, text: `oldText must match exactly once, it matches ${n} times` }
-      if (!made.has(file) && !await ask(c, signal)) return { isError: true, text: 'refused by the reader' }
-      const next = before.text.replace(from, () => to); await sh.set(file, next); record(file, key, before, next); made.add(file); register(p, next); return { text: 'edited ' + p.join('/') } }
-    return { isError: true, text: 'unknown tool: ' + c.name }
-  } catch (e) { return { isError: true, text: e.message } } }
-
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
-// The tools are exec() above, one at a time; write / edit / finish-dirs wait for the reader's approval inside it.
-// What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
-// The newest KEEP rounds stay whole; the older ones are shrunk in steps of STEP rounds (the request prefix then changes only every STEP rounds, which keeps the provider's prompt cache).
-// Shrunk: what a read returned, what a write / edit sent, long grep results, long errors; the model can call read again. ls / mkdir / viewer / finish-dirs are short and stay; reasoning and its signatures are never touched.
-const compact = messages => { const C = inf.COMPACT, rounds = []
-  messages.forEach((x, i) => { if (x.role === 'assistant' && Array.isArray(x.content) && x.content.some(b => b.type === 'toolCall')) rounds.push(i) })
-  const cut = Math.max(0, Math.floor((rounds.length - C.KEEP) / C.STEP) * C.STEP); if (!cut) return messages
-  const until = rounds[cut], calls = new Map(), failed = new Set(), body = x => x.content.map(c => c.text ?? '').join('')
-  for (const x of messages) { if (x.role === 'assistant' && Array.isArray(x.content)) for (const b of x.content) if (b.type === 'toolCall') calls.set(b.id, b); if (x.role === 'toolResult' && x.isError) failed.add(x.toolCallId) }
-  const shrink = (b, a = b.arguments ?? {}) => {
-    if (b.name === 'write' && !failed.has(b.id) && String(a.content ?? '').length > C.WRITE) return { ...b, arguments: { ...a, content: `[omitted: wrote ${a.content.length} chars to ${a.path}]` } }
-    if (b.name === 'edit' && !failed.has(b.id) && String(a.oldText ?? '').length + String(a.newText ?? '').length > C.EDIT) return { ...b, arguments: { ...a, oldText: `[omitted: ${String(a.oldText ?? '').length} chars]`, newText: `[omitted: ${String(a.newText ?? '').length} chars]` } }
-    return b }
-  const reword = (x, text) => ({ ...x, content: [{ type: 'text', text }] })
-  return messages.map((x, i) => { if (i >= until) return x
-    if (x.role === 'assistant' && Array.isArray(x.content)) return x.content.some(b => b.type === 'toolCall') ? { ...x, content: x.content.map(b => b.type === 'toolCall' ? shrink(b) : b) } : x
-    if (x.role !== 'toolResult') return x
-    const t = body(x), lines = t.split('\n')
-    if (x.isError) return t.length > C.ERROR ? reword(x, t.slice(0, C.ERROR) + '…') : x
-    if (x.toolName === 'read' && t.length > C.READ) return reword(x, `[omitted earlier read of ${calls.get(x.toolCallId)?.arguments?.path}: ${t.length} chars, ${lines.length} lines; call read again if needed]`)
-    if (x.toolName === 'grep' && t.length > C.GREP) return reword(x, lines.slice(0, C.GREP_LINES).join('\n') + `\n[omitted ${lines.length - C.GREP_LINES} lines from earlier grep]`)
-    return x }) }
-const agentTools = writable => TOOLS.filter(x => writable || inf.READ_ONLY.has(x.name)).map(x => ({ ...x, label: x.name,
-  execute: async (id, args, signal) => { const r = await exec({ id, name: x.name, args }, signal); if (r.isError) throw new Error(r.text)
-    return { content: [{ type: 'text', text: r.text }], details: {} } } }))
+// The tools are chat-tools.js's, one at a time; write / edit / finish-dirs wait for the reader's approval (`ask` above) inside them.
 const run = async ({ anchor = false, effort = null, at } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
   const t = session; t.busy?.abort()                                              // stop the running reply before its message may be reused
   const ctl = new AbortController(), i = at ?? t.msgs.length - 1, doc = t.msgs[i].doc || here(); let reply = t.msgs[i + 1]
@@ -205,7 +98,7 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   const t0 = performance.now(), tick = setInterval(() => { chat.clock = performance.now() - t0; m.redraw() }, 250); chat.clock = 0
   let turns = 0
   try { const writable = await sh.state() === 'granted'
-    await api.run({ system: system(doc, t, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable), model: chat.model, effort, signal: ctl.signal, transform: compact,
+    await api.run({ system: system(doc, t, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,
       stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
       on: e => { if (!mine()) return
         if (e.type === 'turn_end') keepSoon()
@@ -285,7 +178,7 @@ const resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid 
 
 // The input's <datalist> (native: on Android the keyboard shows it as suggestions). Picking one of these submits at once;
 // a command that takes an argument ("…␠") only fills the input.
-const pending = () => session.ask && `${session.ask.c.name} ${session.ask.c.args?.path ?? dirsOf(session.ask.c).join(' ')}`.trim()   // what waits for the reader's yes / no
+const pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
 const COMPLETE = () => [...pending() ? ['>>y', '>>n'] : [], ...session.busy ? ['>>stop'] : [], '>>set', ...models().map(x => '>>sw ' + x.short), ...models().map(x => '>>rm sw ' + x.short), ...chat.saved.map(s => '>>rm ' + s), ...chat.saved.map(s => '>>' + s), '>>good', '>>0', '>>1', '>>2', '>>3']
 const commands = v => {
   if (v.startsWith('>>sw')) return models().map(x => ['>>sw ' + x.short, x.id])             // each command is one help line; its arguments only show once you type it
@@ -452,13 +345,12 @@ const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblc
     el.textContent = msg.text } }, m.trust(msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))) }
 
 const open = new Set()                                                            // tool blocks / reasoning the reader toggled away from their default
-const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, shown = ask || open.has(call.id) !== inf.OPEN.has(call.name)
-  const detail = call.name === 'write' ? a.content : call.name === 'edit' ? `- ${a.oldText}\n+ ${a.newText}`
-    : call.name === 'finish-dirs' ? dirsOf(call).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root ?? ''}${aim(d).cat}/`).concat('(cannot be undone)').join('\n') : ''
+const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, tool = toolOf(call.name), shown = ask || open.has(call.id) !== !!tool?.open
+  const detail = tool?.detail?.(a) ?? ''
   return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', shown && 'open'].filter(Boolean).join(' '),
     onclick: () => { if (ask) coarse.matches ? document.querySelector('.chat .say')?.focus() : t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
     oncontextmenu: e => { if (ask && !coarse.matches) { e.preventDefault(); t.ask.ok(false) } } }, [
-    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', a.path ?? a.pattern ?? (a.paths ? [].concat(a.paths).join(' ') : dirsOf(call).join(' ')), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 批准 · >>n 拒绝' : '点击批准 · 右键拒绝').T)),
+    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 批准 · >>n 拒绝' : '点击批准 · 右键拒绝').T)),
     shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 // The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.

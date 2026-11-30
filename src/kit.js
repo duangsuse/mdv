@@ -14,9 +14,8 @@ export const inf = {
   // chat · how a reply is made
   ROUNDS: 60,                          // model turns in one reply: a whole category goes document by document
   RETRIES: 2,                            // requests retried before anything streamed (429 / 5xx / network)
-  COMPACT: { KEEP: 2, STEP: 8, READ: 1200, WRITE: 800, EDIT: 1200, GREP: 1500, GREP_LINES: 5, ERROR: 2000 },   // chat.js compact(): what earlier tool rounds shrink to (chars) — the newest KEEP rounds stay whole, the rest are cut back every STEP rounds
+  COMPACT: { KEEP: 2, STEP: 8, READ: 1200, WRITE: 800, EDIT: 1200, GREP: 1500, GREP_LINES: 5, ERROR: 2000 },   // chat-api.js compact(): what earlier tool rounds shrink to (chars) — the newest KEEP rounds stay whole, the rest are cut back every STEP rounds
   MAX_READ: 30000,                       // chars one `read` call returns (a longer document is cut at a line, with a note on where to go on)
-  READ_ONLY: new Set(['ls', 'grep', 'read', 'viewer']),      // the tools that need no write access
   EFFORTS: { L: 'low', M: 'medium', H: 'high', X: 'xhigh', Y: 'max' },   // >>L/M/H/X/Y
   MOON: { low: '🌑', medium: '🌓', high: '🌔', xhigh: '🌝', max: '🔥' },   // reasoning effort, as shown
   // chat · what it says to the model
@@ -44,7 +43,6 @@ Cross-references (a small job, keep it short): a document may start with "#id:N"
   ls: (ns || lsKey) + 'session',        // the live session in localStorage: one per docs root
   key: ns + 'changes',                  // the session's change ledger in kv: one per docs root (the default root keeps the old key)
   // chat · the log
-  OPEN: new Set(['grep']),               // tool blocks that start expanded
   NEAR: 4,                                // anchors: how many lines from a click still count as near
   BLOCKS: 'p,li,h1,h2,h3,h4,h5,h6,pre,td,th,.q-body',   // the blocks a click is snapped to
   // reader

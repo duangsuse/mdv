@@ -13,6 +13,9 @@ const detect = tok => inf.PROVIDERS.find(([re]) => re.test(tok.trim()))
 // pi's model object for a model id. One request shape for every model: `reasoning: {effort}` only when an effort is asked for (OpenRouter maps it to each
 // vendor's own knob, Gemini's thinking budget included), else no reasoning field at all (the model's default). pi's levels stop at xhigh: >>Y sends "max" on that level.
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+// an assistant message with nothing in it yet (the shape pi's loop and its providers use): chat.js files the saved turns under it, the mock streams into it
+export const blank = (model, content = [], more) => ({ role: 'assistant', content, api: 'openai-completions', provider: '', model, stopReason: 'stop', timestamp: Date.now(),
+  usage: { ...ZERO, totalTokens: 0, cost: { ...ZERO, total: 0 } }, ...more })
 const modelOf = ([, provider, baseUrl], id, effort) => ({ id: provider === 'magpie' ? 'auto/' + id.split('/').pop() : id, name: id,   // Magpie names its models auto/<name>
   api: 'openai-completions', provider, baseUrl, reasoning: true, thinkingLevelMap: { off: null, xhigh: effort === 'max' ? 'max' : 'xhigh' },
   input: ['text'], cost: ZERO, contextWindow: 0, maxTokens: 0,                // maxTokens 0: no max_tokens field, as before
@@ -40,17 +43,27 @@ export const fromMd = md => {
     else { if (cur?.role !== 'assistant') { flush(); cur = { role: 'assistant', text: '', doc } } cur.text += l + '\n' } }
   flush(); return t }
 
-// ---- tools, pi style: read / write / edit / ls. Paths are relative to mdRoot and at most 分类/文.md deep (chat.js runs them through sh) ----
-export const TOOLS = [
-  { name: 'ls', description: 'List categories ("") or documents in a category ("分类/").', parameters: { type: 'object', properties: { path: { type: 'string' } } } },
-  { name: 'grep', description: 'Search documents. Syntax: words (all match title/body), "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##" (list categories).', parameters: { type: 'object', properties: { pattern: { type: 'string' } }, required: ['pattern'] } },
-  { name: 'read', description: `Read a document (分类/文.md). At most ${inf.MAX_READ} chars per call: a longer one is cut at a line and says where to continue; offset (first line, from 1) and limit (max lines) read a part.`, parameters: { type: 'object', properties: { path: { type: 'string' }, offset: { type: 'integer' }, limit: { type: 'integer' } }, required: ['path'] } },
-  { name: 'viewer', description: 'Open up to 5 documents (["分类/文.md", …]) in the reader (first in left pane, rest in recent bar).', parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' } } }, required: ['paths'] } },
-  { name: 'write', description: 'Write one document (分类/文.md). Category must exist (use mkdir for work folders). Pinned docs are read-only; overwriting an existing doc, or writing outside the work folders (prefix.分类, my.目录, tmp), requires reader approval.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } },
-  { name: 'edit', description: 'Replace one unique exact occurrence of oldText with newText in a document (分类/文.md). Pinned docs are read-only; requires reader approval.', parameters: { type: 'object', properties: { path: { type: 'string' }, oldText: { type: 'string' }, newText: { type: 'string' } }, required: ['path', 'oldText', 'newText'] } },
-  { name: 'mkdir', description: 'Create a top-level work folder ("/name"): prefix.分类 (e.g. en.PNP, short.PNP → new doc root on finish), my.目录 (→ 目录 in this root), or tmp (scratch).', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } },
-  { name: 'finish-dirs', description: 'Finalize work folders (irreversible, requires reader approval): moves prefix.分类 to <root>-prefix/分类/, renames my.目录 to 目录/, deletes tmp.', parameters: { type: 'object', properties: { dirs: { type: 'array', items: { type: 'string' } } }, required: ['dirs'] } }]
-
+// What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
+// The newest KEEP rounds stay whole; the older ones are shrunk in steps of STEP rounds (the request prefix then changes only every STEP rounds, which keeps the provider's prompt cache).
+// Shrunk: what a read returned, what a write / edit sent, long grep results, long errors; the model can call read again. ls / mkdir / viewer / finish-dirs are short and stay; reasoning and its signatures are never touched.
+const compact = messages => { const C = inf.COMPACT, rounds = []
+  messages.forEach((x, i) => { if (x.role === 'assistant' && Array.isArray(x.content) && x.content.some(b => b.type === 'toolCall')) rounds.push(i) })
+  const cut = Math.max(0, Math.floor((rounds.length - C.KEEP) / C.STEP) * C.STEP); if (!cut) return messages
+  const until = rounds[cut], calls = new Map(), failed = new Set(), body = x => x.content.map(c => c.text ?? '').join('')
+  for (const x of messages) { if (x.role === 'assistant' && Array.isArray(x.content)) for (const b of x.content) if (b.type === 'toolCall') calls.set(b.id, b); if (x.role === 'toolResult' && x.isError) failed.add(x.toolCallId) }
+  const shrink = (b, a = b.arguments ?? {}) => {
+    if (b.name === 'write' && !failed.has(b.id) && String(a.content ?? '').length > C.WRITE) return { ...b, arguments: { ...a, content: `[omitted: wrote ${a.content.length} chars to ${a.path}]` } }
+    if (b.name === 'edit' && !failed.has(b.id) && String(a.oldText ?? '').length + String(a.newText ?? '').length > C.EDIT) return { ...b, arguments: { ...a, oldText: `[omitted: ${String(a.oldText ?? '').length} chars]`, newText: `[omitted: ${String(a.newText ?? '').length} chars]` } }
+    return b }
+  const reword = (x, text) => ({ ...x, content: [{ type: 'text', text }] })
+  return messages.map((x, i) => { if (i >= until) return x
+    if (x.role === 'assistant' && Array.isArray(x.content)) return x.content.some(b => b.type === 'toolCall') ? { ...x, content: x.content.map(b => b.type === 'toolCall' ? shrink(b) : b) } : x
+    if (x.role !== 'toolResult') return x
+    const t = body(x), lines = t.split('\n')
+    if (x.isError) return t.length > C.ERROR ? reword(x, t.slice(0, C.ERROR) + '…') : x
+    if (x.toolName === 'read' && t.length > C.READ) return reword(x, `[omitted earlier read of ${calls.get(x.toolCallId)?.arguments?.path}: ${t.length} chars, ${lines.length} lines; call read again if needed]`)
+    if (x.toolName === 'grep' && t.length > C.GREP) return reword(x, lines.slice(0, C.GREP_LINES).join('\n') + `\n[omitted ${lines.length - C.GREP_LINES} lines from earlier grep]`)
+    return x }) }
 
 export const api = {
   models: inf.MODELS,
@@ -64,16 +77,16 @@ export const api = {
   ensure: () => sh.ensure(),                                            // needs a user gesture: call from Enter
 
   // One reply: pi's agent loop over `messages` (pi's Message[], ending in a user message or tool results) until the model answers in text, or `stop()` says so.
-  // transform(messages) → messages: what the model gets to see this turn (a copy: the loop's own messages stay whole)
+  // compact() above is what the model gets to see of the earlier rounds each turn (a copy: the loop's own messages stay whole)
   // on(event): pi's AgentEvents (message_update / message_end / tool_execution_end …). tools: pi AgentTools (chat.js runs them). A model error ends as an
   // assistant message with stopReason "error"; an abort as "aborted".
-  async run({ system, messages, tools, model, effort, signal, on, stop, transform }) {
+  async run({ system, messages, tools, model, effort, signal, on, stop }) {
     const token = ((await kv.get('token')) ?? '').trim(), p = detect(token)
     if (!p) throw new Error(token ? 'unknown token: sk-or-… (OpenRouter), sk-payg-/sk-subs-… (ZenMux), sk-magpie-… (Magpie) or mock' : 'no token (right-click TLDR)')
     const { runAgentLoopContinue, streamSimpleOpenAICompletions, createAssistantMessageEventStream } = await pi()
     await runAgentLoopContinue({ systemPrompt: system, messages, tools },
       { model: modelOf(p, model, effort), apiKey: token, reasoning: levelOf(effort), effort, maxRetries: inf.RETRIES,     // retries: 429 / 5xx / network, before anything streamed
-        convertToLlm: x => x, toolExecution: 'sequential', shouldStopAfterTurn: stop, transformContext: transform && (async msgs => transform(msgs)) },                         // one tool at a time: approvals come one by one
+        convertToLlm: x => x, toolExecution: 'sequential', shouldStopAfterTurn: stop, transformContext: async msgs => compact(msgs) },                         // one tool at a time: approvals come one by one
       on, signal, p[1] === 'mock' ? (await import('./mock.js')).mockStream(createAssistantMessageEventStream) : streamSimpleOpenAICompletions) },
 
   // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB, each {md, good, at, title, n, snip}. Not files; >>good makes a file.

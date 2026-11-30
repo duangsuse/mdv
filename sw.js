@@ -3,7 +3,7 @@
 // Two caches: the app's own code (pages, scripts, styles) lives in CACHE, whose name changes with every release (see .githooks/pre-commit) and whose
 // predecessors are deleted on activate; everything it reads (documents, index.json, translations, fonts) lives in RES, which has no version and survives upgrades.
 // Never on localhost (index.html does not register it there, and removes one registered earlier): development must see its edits.
-const CACHE = 'mdv-2611302138', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
+const CACHE = 'mdv-2611302156', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
 const code = req => req.mode === 'navigate' || (new URL(req.url).origin === location.origin && /\.(m?js|css|html)$/.test(new URL(req.url).pathname))   // .mjs: vendor modules ship with the code
 
 addEventListener('install', () => skipWaiting())
