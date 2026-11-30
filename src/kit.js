@@ -3,7 +3,7 @@
 //   docItem — one document in any of its three lists (bar pill, drawer row, search hit): the same gestures, the same state classes
 //   menu    — the completion popup under the search box (the chat input keeps a native <datalist>: Android keyboards show it as suggestions)
 //   scrollArea / bounce — every scroller (document panes, the chat log): elastic overscroll + scroll memory
-//   paneOf / scrollToRange / locate / scrollPreview / flash / showVeil — small DOM helpers
+//   paneOf / scrollToRange / locate / rangeFor / linesOf / select / scrollPreview / flash / showVeil — small DOM helpers (the chat gets them as `ui`)
 //   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
 //   inf — the parameters that hold still (limits, lists, prompts, formats), one object
 import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
@@ -229,7 +229,7 @@ export const menu = (first = 0) => { const s = { sel: first, dom: null,
   return s }
 
 // ---- the chat seam ----
-// The chat (chat.js, chat-api.js, changes.js) is a guest: it imports only this file and sh.js, and nothing of the reader imports it (index.html just loads it).
+// The chat (chat.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it imports only this file and sh.js, and nothing of the reader imports it (index.html just loads it).
 // The two share
 //   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its dialog);
 //            the guest mounts its own Mithril root in it (hostOf / the 'host' event). Mithril redraws every root together.

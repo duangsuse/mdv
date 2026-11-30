@@ -2,7 +2,7 @@
 // reader, kit.js: the chat seam: mounts its own Mithril roots in the reader's Host divs, hears the reader's events, does everything else to it through `reader`).
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \n---\n). `>>` commands: see CMDS.
-import { inf, reader, slot, chatDoc, on, emit, T, cx, transition, narrow, coarse, lsKey, stored, ui } from './kit.js'
+import { inf, reader, slot, chatDoc, on, emit, T, transition, narrow, coarse, lsKey, stored, ui } from './kit.js'
 import { sh } from './sh.js'
 import { changes, accept } from './changes.js'
 import { api, blank, parts, fence, toMd, fromMd } from './chat-api.js'
