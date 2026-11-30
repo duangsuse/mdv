@@ -8,7 +8,8 @@
 .chat.bulb .msg.u,.chat.bulb .msg.a>.body{animation:bulbsoft .8s linear}
 .chat .head{flex:none;position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 1rem;font:12px ui-monospace,monospace;color:var(--dim);border-bottom:1px solid var(--line)}
 .chat .clk{flex:none;min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums} .chat .clk.on{color:var(--accent)}
-.chat .ttlw{position:relative;min-width:0} .chat .ttlw .menu{left:0;top:calc(100% + 8px);width:min(26rem,calc(100vw - 2rem))}
+.chat .ttlw{position:relative;min-width:0;display:flex;align-items:center;gap:.6em} .chat .ttl{min-width:0}
+.chat .new,.chat .eff{flex:none;padding:0 .3em;border:0;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer;border-radius:4px} .chat .new{font-size:15px} .chat .new:hover{color:var(--accent);background:var(--surface)} .chat .eff:hover{background:var(--surface)} .chat .ttlw .menu{left:0;top:calc(100% + 8px);width:min(26rem,calc(100vw - 2rem))}
 .chat .ttl{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer} .chat .ttl:hover,.chat .ttl[aria-expanded=true]{color:var(--accent)}
 .chat .ttl .n{margin-left:.5em;font-style:normal;padding:0 .45em;border-radius:99px;border:1px solid var(--line)} .chat .mod{color:var(--accent);flex:none}
 /* the log is a .scroll (ui.css: native scroll + elastic overscroll glow) whose one child is a .doc, the same column the articles use */

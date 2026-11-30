@@ -6,11 +6,11 @@
 <body><script src=vendor/mithril.js></script>
 <script type=module>
 // Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
-import { app, index, titleOf, catOf, ids, scan, T, root, cx, text, narrow, readSecs } from './src/store.js'
+import { app, index, titleOf, catOf, ids, scan, T, root, cx, text, narrow } from './src/store.js'
 import { cfg, setTme, MdView } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Tldr, More, Search, Logos, Theme, focusSearch } from './src/tools.js'
-import { scrollArea, Host, chatDoc } from './src/kit.js'
+import { inf, readSecs, scrollArea, Host, chatDoc } from './src/kit.js'
 import './src/chat.js'
 
 // Two columns: left = pinned doc, right = temporary preview. A pane is keyed by its doc, so promoting the right
@@ -19,7 +19,7 @@ import './src/chat.js'
 const Pane = {
   onbeforeremove: ({ dom }) => {                           // wait for the exit animation unless a view transition does it
     if (app.vt) return
-    dom.classList.add('out'); return new Promise(done => setTimeout(done, 280)) },
+    dom.classList.add('out'); return new Promise(done => setTimeout(done, inf.timing.FADE_MS)) },
   oncreate: v => { const { dom, state: s } = v, doc = v.attrs.doc                 // a document that fits one screen cannot be scrolled to its end: it counts as read once it stayed open (tab visible) for its reading time
     s.seen = 0; s.tick = setInterval(() => { if (document.visibilityState !== 'visible' || typeof text(doc) != 'string') return
       if (dom.scrollHeight > dom.clientHeight + 1) return clearInterval(s.tick)                  // longer than a screen: scrolling to the end is what counts

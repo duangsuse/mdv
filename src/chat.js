@@ -2,25 +2,25 @@
 // Mithril roots in the reader's Host divs, hears the reader's events, and does everything else to it through `reader`. The model and files go through `api`.
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \\n---\\n). `>>` commands: see `submit`.
-import { reader, slot, chatDoc, hostOf, on, T, transition, narrow, coarse, WORK, MdView, IcoChev, scrollArea, paneOf, scrollToRange, flash, showVeil, menu } from './kit.js'
+import { inf, reader, slot, chatDoc, hostOf, on, T, transition, narrow, coarse, WORK, MdView, IcoChev, scrollArea, paneOf, scrollToRange, flash, showVeil, menu } from './kit.js'
 import { sh } from './sh.js'
 import { changes, record, revert, revertAll, accept, forget, totals } from './changes.js'
-import { api, toMd, fromMd, MODELS, EFFORTS, TOOLS } from './chat-api.js'
+import { api, toMd, fromMd, TOOLS } from './chat-api.js'
 const { titleOf, text } = reader
 
 const params = new URLSearchParams(location.search)
 // The model list `>>sw` picks from: the presets (chat-api.js) with the reader's changes on top, kept like the `>>` prompts. Only the changes are stored, so new presets still arrive.
 const mine = (() => { try { return { add: [], rm: [], ...JSON.parse(localStorage['mdv.models']) } } catch { return { add: [], rm: [] } } })()   // add: [{id, short}] · rm: preset ids
-const models = () => [...MODELS.filter(x => !mine.rm.includes(x.id)), ...mine.add]
+const models = () => [...inf.MODELS.filter(x => !mine.rm.includes(x.id)), ...mine.add]
 const keepModels = () => localStorage['mdv.models'] = JSON.stringify(mine)
 const chat = {
   provider: '', folder: '', mdRoot: '', setup: false,
-  model: params.get('chat') || models()[0]?.id || MODELS[0].id,                                // ?chat=google/gemini-4-neon
+  model: params.get('chat') || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
   fold: false,                                                              // Ctrl held: assistant messages collapse
   input: '', draft: '', staged: null, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · staged: {keys} · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
   saved: JSON.parse(localStorage['mdv.prompts'] || '[]'), note: '', clock: null,
-  recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most RECENT) · list: their popup under the title is open   // clock: ms since the running reply started (or how long the last one took)
+  recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most inf.RECENT) · list: their popup under the title is open   // clock: ms since the running reply started (or how long the last one took)
 // ready (configured) and full (phones: the chat covers the document) are the reader's to know: kit.js's slot
 Object.defineProperties(chat, Object.fromEntries(['ready', 'full'].map(k => [k, { enumerable: true, get: () => slot[k], set: v => { slot[k] = v } }])))
 // Where the chat is on screen: chatDoc() (kit.js) — the reader renders the Host by it; quoting, anchors, Ctrl+J and >>md all go by it.
@@ -36,15 +36,8 @@ const keep = () => api.keep(session.msgs.length ? session : null)
 const here = () => chatDoc() || reader.left                                            // the document beside the chat
 
 const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')        // hashline: every line numbered, so replies can cite [[L12-L18]]
-const SYS = `Reading and document-processing assistant. Reply in the reader's language.
-Documents are 分类/文.md; the open document (# DOC) is line-numbered ("12| text").
-Anchors (for # DOC only): cite as [[L12-L18]] (or [[L12]]). Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`
-const SYS_EDIT = `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.`
-const SYS_RO = `\nRead-only: no local folder is open, so file editing is unavailable.`
-const ANCHOR = '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.'
-const READ_ONLY = new Set(['ls', 'grep', 'read', 'viewer'])
-const system = (doc, t, writable, anchor) => [SYS + (writable ? SYS_EDIT : SYS_RO), `# DOC ${doc}\n` + hash(text(doc) || ''),
-  ...t.injected.filter(k => k !== doc).map(k => `# CONTEXT ${k}\n` + hash(text(k) || '')), ...anchor ? [ANCHOR] : []].join('\n\n')
+const system = (doc, t, writable, anchor) => [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO), `# DOC ${doc}\n` + hash(text(doc) || ''),
+  ...t.injected.filter(k => k !== doc).map(k => `# CONTEXT ${k}\n` + hash(text(k) || '')), ...anchor ? [inf.ANCHOR] : []].join('\n\n')
 
 // The log follows the bottom only while the reader is at the bottom: scrolling up lets go, coming back to the end (or sending) takes hold again.
 // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
@@ -59,10 +52,9 @@ const clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padS
 // ---- tool calls, pi style. A call and its result live inside the assistant text as one-line-JSON fences, so a saved session stays plain markdown:
 //   ~~~tool\n{"id","name","args"}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
 // One model turn writes all its calls first, then their results (tool1 tool2 result1 result2), so a tool after a result starts the next turn.
-const FENCE = /~~~(tool|result)\n(.*)\n~~~/g
 const fence = (kind, json) => `~~~${kind}\n${JSON.stringify(json)}\n~~~\n\n`
 const parts = src => { const out = []; let last = 0
-  for (const x of src.matchAll(FENCE)) { if (x.index > last) out.push({ text: src.slice(last, x.index) })
+  for (const x of src.matchAll(inf.FENCE)) { if (x.index > last) out.push({ text: src.slice(last, x.index) })
     let json; try { json = JSON.parse(x[2]) } catch { json = {} } out.push({ kind: x[1], json }); last = x.index + x[0].length }
   if (last < src.length) out.push({ text: src.slice(last) }); return out }
 // session messages → pi's Message[] (user / assistant with toolCall blocks / toolResult). Calls without a result (cut off) and results without a call are dropped.
@@ -136,10 +128,10 @@ const exec = async (c, signal) => {
     if (c.name === 'ls') return { text: (p[0] ? (reader.cats[p[0]] || []).map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' }   // the drawer's own index: what the reader sees
     if (c.name === 'read') { const x = await sh.cat(file); return x == null ? { isError: true, text: 'not found: ' + p.join('/') } : { text: x.slice(0, 30000) } }
     if (c.name === 'grep') {                                                      // the Ctrl K box, same lookup and same facts per hit
-      let q = String(a.pattern ?? '').trimStart(); const { lookup, quotedBy, PIN, XREF } = reader
-      if (/^##\S+$/.test(q) && lookup(q).cats.some(k => k.toLowerCase() === q.slice(2).toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
+      let q = String(a.pattern ?? '').trimStart(); const { lookup, quotedBy } = reader
+      if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
       const r = lookup(q)
-      if (r.cats) return { text: r.cats.map(k => '##' + k + ' · ' + (k === PIN ? reader.pins.length + ' pinned' : k === XREF ? 'documents quoted by others' : reader.cats[k].length + ' docs')).join('\n') || 'no matches' }
+      if (r.cats) return { text: r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.n + ' docs')).join('\n') || 'no matches' }
       const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length].filter(Boolean)
       return { text: r.hits.map(h => h.k + '.md' + (flags(h.k).length ? ' [' + flags(h.k).join(', ') + ']' : '') + (h.snip ? ': ' + h.snip : '')).concat(r.more ? `… ${r.more} more` : []).join('\n') || 'no matches' } }
     if ((c.name === 'write' || c.name === 'edit') && reader.pins.includes(key)) return { isError: true, text: key + ' is pinned by the reader: read-only (open it with viewer, or write a copy into a work folder)' }
@@ -156,8 +148,7 @@ const exec = async (c, signal) => {
 
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
 // The tools are exec() above, one at a time; write / edit / finish-dirs wait for the reader's approval inside it.
-const ROUNDS = 60                                                                  // model turns in one reply: a whole category goes document by document
-const agentTools = writable => TOOLS.filter(x => writable || READ_ONLY.has(x.name)).map(x => ({ ...x, label: x.name,
+const agentTools = writable => TOOLS.filter(x => writable || inf.READ_ONLY.has(x.name)).map(x => ({ ...x, label: x.name,
   execute: async (id, args, signal) => { const r = await exec({ id, name: x.name, args }, signal); if (r.isError) throw new Error(r.text)
     return { content: [{ type: 'text', text: r.text }], details: {} } } }))
 const run = async ({ anchor = false, effort = null, at } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
@@ -173,7 +164,7 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   let turns = 0
   try { const writable = await sh.state() === 'granted'
     await api.run({ system: system(doc, t, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable), model: chat.model, effort, signal: ctl.signal,
-      stop: () => ctl.signal.aborted || ++turns >= ROUNDS,                         // stopped (Esc, a newer run): no further turn
+      stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
       on: e => { if (!mine()) return
         if (e.type === 'message_update') { const d = e.assistantMessageEvent
           if (d.type === 'text_delta') add(d.delta)
@@ -182,7 +173,7 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
           for (const c of e.message.content.filter(c => c.type === 'toolCall')) add(gap() + fence('tool', { id: c.id, name: c.name, args: c.arguments }))
           if (e.message.stopReason === 'error') note(e.message.errorMessage || 'error') }
         else if (e.type === 'tool_execution_end') add(fence('result', { id: e.toolCallId, name: e.toolName, ...e.isError && { isError: true }, text: e.result.content.map(c => c.text ?? '').join('') })) } })
-    if (turns >= ROUNDS) add(gap() + T`⚠ 已到 ${ROUNDS} 轮上限 · 说「继续」接着做`) }
+    if (turns >= inf.ROUNDS) add(gap() + T`⚠ 已到 ${inf.ROUNDS} 轮上限 · 说「继续」接着做`) }
   catch (e) { if (e.name !== 'AbortError') note(e.message) }
   finally { clearInterval(tick); reply.live = false; if (mine()) chat.clock = performance.now() - t0 }
   if (!mine()) return                                                             // superseded
@@ -215,12 +206,11 @@ on('pin', ({ k, on }) => { if (!chat.ready || (!on && !chat.staged?.keys.include
   chat.staged = keys.length ? { keys } : null
   if (keys.length) say(T`上文 · ${keys.length} 篇,下次发送时带上 · 点预览(↩️)`) })
 // Recent topics: leaving a session (Ctrl+J, picking another, continuing an old md one) files it at the front of `chat.recent` (8 at most, the oldest drops off).
-const RECENT = 8
 const snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = [...t.msgs].reverse().find(x => x.role === 'assistant' && parts(x.text).some(p => p.text?.trim()))
   return { md: toMd(t), good: t.good || '', at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
     snip: last ? parts(last.text).filter(p => p.text != null).map(p => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 100) : '' } }
 const stash = () => { if (!session.msgs.length) return false
-  const s = snapOf(session); chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, RECENT); api.setRecents(chat.recent); return true }
+  const s = snapOf(session); chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT); api.setRecents(chat.recent); return true }
 const reset = (extra = {}) => { session.busy?.abort(); const n = accept(); made.clear()                                  // the changes so far are accepted
   Object.assign(session, { msgs: [], injected: [], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
   chat.draft = ''; chat.staged = null; chat.clock = null; chat.list = false; return n }
@@ -270,7 +260,7 @@ const submit = async () => {
   if (value.startsWith('>>') && !cmd) return
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
     if ((x = /^sw(?:\s+(.*))?$/.exec(cmd))) { const k = x[1]?.trim(); if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
-      const pre = MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
+      const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
       let mod = models().find(y => y.short === k || y.id === k)
       if (!mod) { if (pre) { mine.rm = mine.rm.filter(id => id !== pre.id); mod = pre } else { mod = { id: k, short: k.split('/').pop() }; mine.add = [...mine.add, mod] }; keepModels() }
       return (chat.model = mod.id, say(T`模型: ${mod.id}`)) }
@@ -278,7 +268,7 @@ const submit = async () => {
     if ((x = /^rm\s+(.*)$/s.exec(cmd))) { const k = x[1].trim(), name = /^sw\s+(.*)$/s.exec(k)?.[1].trim()      // ">>rm sw 名" is a model (presets too), ">>rm 文字" a prompt
       if (name == null && chat.saved.includes(k)) { chat.saved = chat.saved.filter(s => s !== k); keepPrompts(); return }
       const mod = models().find(y => y.short === (name ?? k) || y.id === (name ?? k)); if (!mod) return
-      mine.add = mine.add.filter(y => y.id !== mod.id); if (MODELS.some(y => y.id === mod.id)) mine.rm = [...new Set([...mine.rm, mod.id])]
+      mine.add = mine.add.filter(y => y.id !== mod.id); if (inf.MODELS.some(y => y.id === mod.id)) mine.rm = [...new Set([...mine.rm, mod.id])]
       keepModels(); return say(T`已删除模型: ${mod.id}`) }
     if ((x = /^good(?:\s+(.*))?$/s.exec(cmd))) return good(x[1]?.trim())
     if ((x = /^md(?:\s+(.*))?$/s.exec(cmd))) { chat.prefix = x[1]?.trim() ?? null
@@ -286,7 +276,7 @@ const submit = async () => {
       return say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」+ 全文(刷新页面前有效)`) }
     if ((x = /^(10|\d)\b\s*(.*)$/s.exec(cmd))) { const keys = pick(+x[1]); chat.staged = keys.length ? { keys } : null      // takes effect at once (shown above the input)
       if (keys.length) say(T`将注入 ${keys.length} 篇,点预览可撤回`); rest = x[2].trim(); if (!rest && !d.trim()) return }
-    else if ((x = /^([LMHXY])\b\s*(.*)$/s.exec(cmd))) { const e = EFFORTS[x[1]]; rest = x[2].trim()
+    else if ((x = /^([LMHXY])\b\s*(.*)$/s.exec(cmd))) { const e = inf.EFFORTS[x[1]]; rest = x[2].trim()
       if (rest || d.trim()) chat.effort = e
       else { chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
         if (chat.effortDefault) say(T`默认推理深度: ${e}`); return } }
@@ -341,19 +331,18 @@ document.addEventListener('copy', () => {
   else { chat.draft = [d, chat.input.trim(), quote].filter(Boolean).join('\n'); chat.input = '' }
   m.redraw() })
 // Right click in the open document, with nothing selected (a selection keeps the browser's own menu): the chat scrolls to (and flashes) the anchor nearest to
-// where you clicked, up to NEAR lines away; again = the next nearest. Blank space counts: the nearest paragraph stands in.
+// where you clicked, up to inf.NEAR lines away; again = the next nearest. Blank space counts: the nearest paragraph stands in.
 // An anchor that covers the spot is just shown; one a few lines off also selects its exact range in the document. Nothing near: the whole chat flashes.
-const NEAR = 4, BLOCKS = 'p,li,h1,h2,h3,h4,h5,h6,pre,td,th,.q-body'
 let cycle = { key: '', n: 0 }
-const blockAt = (pane, e) => { const hit = e.target.closest(BLOCKS); if (hit && pane.contains(hit)) return hit
+const blockAt = (pane, e) => { const hit = e.target.closest(inf.BLOCKS); if (hit && pane.contains(hit)) return hit
   let best, near = Infinity
-  for (const b of pane.querySelectorAll(BLOCKS)) { const r = b.getBoundingClientRect(), d = Math.max(0, r.top - e.clientY, e.clientY - r.bottom); if (d < near) { near = d; best = b } }
+  for (const b of pane.querySelectorAll(inf.BLOCKS)) { const r = b.getBoundingClientRect(), d = Math.max(0, r.top - e.clientY, e.clientY - r.bottom); if (d < near) { near = d; best = b } }
   return best }
 const pointAtChat = (doc, ln) => { if (!ln) return false
   const hits = [...document.querySelectorAll('.chat a[href^="#anchor:"]')].flatMap(a => {
     if (a.closest('[data-doc]')?.dataset.doc !== doc) return []                           // anchors of another document
     const span = a.getAttribute('href').slice(8).split('-').map(Number), d = Math.max(0, span[0] - ln[1], ln[0] - span[1])   // lines between the two ranges
-    return d <= NEAR ? [{ a, d, span }] : [] }).sort((p, q) => p.d - q.d)
+    return d <= inf.NEAR ? [{ a, d, span }] : [] }).sort((p, q) => p.d - q.d)
   if (!hits.length) return false
   const key = doc + ln; cycle = { key, n: cycle.key === key ? (cycle.n + 1) % hits.length : 0 }
   const { a, d, span } = hits[cycle.n]; a.scrollIntoView({ block: 'center', behavior: 'smooth' }); flash(a, 'hit', 900)
@@ -407,26 +396,27 @@ const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblc
     if (!document.hasFocus()) return                                              // the window lost focus (alt-tab, devtools): keep the edit
     el.textContent = msg.text } }, m.trust(msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))) }
 
-const open = new Set()                                                            // tool blocks the reader expanded
-const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}
+const open = new Set()                                                            // tool blocks / reasoning the reader toggled away from their default
+const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, shown = ask || open.has(call.id) !== inf.OPEN.has(call.name)
   const detail = call.name === 'write' ? a.content : call.name === 'edit' ? `- ${a.oldText}\n+ ${a.newText}`
     : call.name === 'finish-dirs' ? dirsOf(call).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root ?? ''}${aim(d).cat}/`).concat('(cannot be undone)').join('\n') : ''
-  return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', (ask || open.has(call.id)) && 'open'].filter(Boolean).join(' '),
+  return m('.msg.c', { key: call.id, class: [ask && 'ask', res?.isError && 'err', shown && 'open'].filter(Boolean).join(' '),
     onclick: () => { if (ask) t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },
     oncontextmenu: e => { if (ask) { e.preventDefault(); t.ask.ok(false) } } }, [
     m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', a.path ?? (a.paths ? [].concat(a.paths).join(' ') : dirsOf(call).join(' ')), ask && m('em', ' ' + '点击批准 · 右键拒绝'.T)),
-    (ask || open.has(call.id)) && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
+    shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 // The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
 const Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.live && !msg.text
-  return m('blockquote.tgq.expandable.th' + (on ? '.expanded' : ''), { key: 'think', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
+  return m('blockquote.tgq.expandable.th', { key: 'think', class: on ? 'expanded' : '', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
     m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (live ? ' …' : '')),
     m('.q-body', { oncreate: v => v.dom.scrollTop = v.dom.scrollHeight, onupdate: v => { if (live && !on) v.dom.scrollTop = v.dom.scrollHeight } }, msg.think.trim()),
     IcoChev()]) }
 const Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
-  if (!msg.text) return th.length ? th : m('.msg.a', m('.body', m('.typing', '…')))
+  if (!msg.text) return th.length ? th : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))]   // always a keyed list: the component's DOM is patched, never swapped
   return th.concat(ps.flatMap((s, i) => s.text != null ? (s.text.trim() ? [m('.msg.a', { key: 'a' + i, 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget; copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(s.text) })))] : [])   // data-doc: where its anchors point
     : s.kind === 'tool' ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : [])) } }
+
 
 // The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
 const topics = menu(0), when = at => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
@@ -436,6 +426,7 @@ const Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reade
       onclick: () => { chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
       onkeydown: e => { if (!chat.list) return; if (!topics.key(e, chat.recent, swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
       label, chat.recent.length > 0 && m('i.n', chat.recent.length)),
+    m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: clearTopic }, '+'),
     chat.list && topics.view({ items: chat.recent, pick: swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
       row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) })]) }
 
@@ -470,10 +461,11 @@ const Chat = {                                                                  
       onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
         e.preventDefault(); const [x, y] = a.getAttribute('href').slice(8).split('-').map(Number); jump(a.closest('[data-doc]')?.dataset.doc || doc, x, y) } }, [
       m('.head', [Topics(t),
-        m('.hr', [chip, m('span.mod', (models().find(x => x.id === chat.model)?.short ?? chat.model) + (chat.effortDefault ? ' · ' + chat.effortDefault : '')),
+        m('.hr', [chip, m('span.mod', models().find(x => x.id === chat.model)?.short ?? chat.model),
+          chat.effortDefault && m('button.eff', { title: T`默认推理深度: ${chat.effortDefault}` + ' · ' + '点击新建话题 (Ctrl+J)'.T, onclick: clearTopic }, inf.MOON[chat.effortDefault]),
           chat.clock != null && m('span.clk', { class: t.busy ? 'on' : '' }, clockOf(chat.clock))])]),
       panel,
-      m('.log.scroll' + (t.msgs.length ? '.has' : ''), scrollArea(), m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
+      m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...scrollArea() }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
         arch,
         t.injected.length > 0 && m('.inj', { key: 'inj' }, T`上文 · ${t.injected.map(titleOf).join('、'.T)}`),
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
@@ -482,7 +474,7 @@ const Chat = {                                                                  
           m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k'))))].flat().filter(Boolean))),
       m('.foot', [
         chat.note && m('.note', chat.note),
-        chat.effort && m('.stage', T`推理深度 · ${chat.effort}`),
+        chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
         (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
           onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),

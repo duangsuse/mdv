@@ -5,8 +5,60 @@
 //   scrollArea / bounce — every scroller (document panes, the chat log): elastic overscroll + scroll memory
 //   paneOf / scrollToRange / locate / scrollPreview / flash / showVeil — small DOM helpers
 //   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
-import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, search, lookup, quotedBy, PIN, XREF, addDoc, addCat, dropCats, removeDoc, put, rescan } from './store.js'
+//   inf — the parameters that hold still (limits, lists, prompts, formats), one object
+import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, text, peek, search, lookup, quotedBy, addDoc, addCat, dropCats, removeDoc, put, rescan } from './store.js'
 import { MdView, IcoChev } from './md.js'
+
+// ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
+export const inf = {
+  // chat · how a reply is made
+  ROUNDS: 60,                          // model turns in one reply: a whole category goes document by document
+  RETRIES: 2,                            // requests retried before anything streamed (429 / 5xx / network)
+  READ_ONLY: new Set(['ls', 'grep', 'read', 'viewer']),      // the tools that need no write access
+  EFFORTS: { L: 'low', M: 'medium', H: 'high', X: 'xhigh', Y: 'max' },   // >>L/M/H/X/Y
+  MOON: { low: '🌑', medium: '🌓', high: '🌔', xhigh: '🌝', max: '🔥' },   // reasoning effort, as shown
+  // chat · what it says to the model
+  SYS: `Reading and document-processing assistant. Reply in the reader's language.
+Documents are 分类/文.md; the open document (# DOC) is line-numbered ("12| text").
+Anchors (for # DOC only): cite as [[L12-L18]] (or [[L12]]). Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`,
+  SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.`,
+  SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable.`,
+  ANCHOR: '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.',
+  // chat · models and services
+  MODELS: [                            // the presets `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
+    { id: 'google/gemini-4-neon', short: 'neon' },
+    { id: 'openai/gpt-6-astra', short: 'astra' },
+    { id: 'anthropic/claude-haiku-5-5', short: 'haiku' },
+    { id: 'deepseek/deepseek-v4.1-flash', short: 'dpsc' }],
+  PROVIDERS: [                         // by the key's prefix: [pattern, name, base URL]
+    [/^sk-or-/, 'openrouter', 'https://openrouter.ai/api/v1'],
+    [/^sk-(payg|subs)-/, 'zenmux', 'https://zenmux.ai/api/v1'],
+    [/^sk-magpie-/, 'magpie', 'http://127.0.0.1:3425/v1'],   // Magpie on this machine (its gateway key)
+    [/^mock$/i, 'mock', '']],                                // "mock": canned replies (the setup dialog's "Try mock mode")
+  // chat · the transcript and the session
+  FENCE: /~~~(tool|result)\n(.*)\n~~~/g,                    // ~~~tool / ~~~result blocks of a saved topic (>>good's file format)
+  RECENT: 8,                                       // recent topics kept (newest first, the oldest drops off)
+  ls: (ns || lsKey) + 'session',        // the live session in localStorage: one per docs root
+  key: ns + 'changes',                  // the session's change ledger in kv: one per docs root (the default root keeps the old key)
+  // chat · the log
+  OPEN: new Set(['grep']),               // tool blocks that start expanded
+  NEAR: 4,                                // anchors: how many lines from a click still count as near
+  BLOCKS: 'p,li,h1,h2,h3,h4,h5,h6,pre,td,th,.q-body',   // the blocks a click is snapped to
+  // reader
+  PALETTE: ['var(--accent)', 'var(--yellow)', 'var(--magenta)', 'var(--green)', 'var(--red)', 'var(--cyan)'],   // the veil's link colours: the themes' own, so it reads on dark and light alike
+  // time
+  timing: {
+    FADE_MS: 280,                        // a pane's exit animation
+    HOVER_MS: 170,                       // a pointer rests this long on a pill / row / hit before it previews
+    READ_CJK_PER_MIN: 400, READ_WORDS_PER_MIN: 220, READ_MIN_SECS: 5 } }   // expected reading time: never under 5 s (a hover must not count as reading)
+
+// Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
+const secsMemo = new Map(), CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
+export const readSecs = k => { const t = peek(k); if (!t) return 0
+  let e = secsMemo.get(k); if (e?.src !== t) { const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing, cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
+    secsMemo.set(k, e = { src: t, secs: Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60)) }) }
+  return e.secs }
+export const readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 
 export const paneOf = doc => [...document.querySelectorAll('.pane')].find(p => p.dataset.doc === doc)
 // put a range at `frac` of its pane's height (the top, when it is taller than that)
@@ -82,20 +134,21 @@ export const scrollArea = memo => ({
   onupdate: ({ dom }) => place(dom, memo) })
 
 // ---- veil: where a reply's anchors point, in one full-screen SVG ----
-// showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of PALETTE:
+// showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
 // a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
-// (transparent) where they meet. Off screen, the curve ends at the pane's edge the passage lies beyond. It fades in like a bulb and stays until the reader scrolls (or resizes / Esc).
-export const PALETTE = ['var(--accent)', 'var(--yellow)', 'var(--magenta)', 'var(--green)', 'var(--red)', 'var(--cyan)']   // the themes' own colours, so it reads on dark and light alike
+// (transparent) where they meet. Off screen, the curve ends at the pane's edge the passage lies beyond. It fades in like a bulb and stays until the reader scrolls, wheels, drags, clicks, presses a scrolling key, resizes or hits Esc.
 let veil = null, veilId = 0
 export const unveil = () => { const v = veil; veil = null; if (!v) return; v.classList.add('out'); setTimeout(() => v.remove(), 260) }
 document.addEventListener('scroll', e => { if (veil && (e.target === document || e.target.matches?.('.pane,.scroll'))) unveil() }, true)
-addEventListener('resize', unveil); addEventListener('keydown', e => { if (e.key === 'Escape') unveil() })
+// A scroll event never comes when there is nowhere left to scroll (up at the top, down at the end), so the intent is read too: wheel, touch drag, a click, a scrolling key.
+for (const t of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener(t, unveil, { capture: true, passive: true })
+addEventListener('resize', unveil); addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
 const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 export const showVeil = links => { unveil()
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), id = ++veilId
   const el = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n }
   const shape = links.map(({ from, box, pane }, i) => { const on = box.bottom > pane.top && box.top < pane.bottom, top = Math.max(box.top, pane.top), bottom = Math.min(box.bottom, pane.bottom)
-    return { i, color: PALETTE[i % PALETTE.length], on, from,
+    return { i, color: inf.PALETTE[i % inf.PALETTE.length], on, from,
       rect: { x: box.left - 4, y: top - 2, w: box.width + 8, h: bottom - top + 4 },
       to: { x: Math.min(box.right + 6, pane.right - 8), y: on ? (top + bottom) / 2 : box.top < pane.top ? pane.top + 6 : pane.bottom - 6 } } })
   const shown = shape.filter(s => s.on).sort((p, q) => q.rect.w * q.rect.h - p.rect.w * p.rect.h)      // biggest first: the smaller ones are drawn over it
@@ -124,7 +177,7 @@ export const docItem = (k, { cls, enter, pick, found } = {}) => ({
   'aria-current': k === app.left ? 'page' : null,
   style: app.read[k] > 1 ? { '--p': app.read[k] + '%' } : null,       // reading progress: ui.css paints it behind the label
   class: cx(cls, k === app.left && 'on', k === app.right && 'pv', app.pins.includes(k) && 'pin'),
-  onpointerenter: e => { enter?.(); if (e.pointerType === 'mouse' && !pinHover(e, k)) app.hover(k, found) },
+  onpointerenter: e => { enter?.(); if (e.pointerType === 'mouse' && !pinHover(e, k)) app.hover(k, found, inf.timing.HOVER_MS) },
   onpointerleave: () => app.unhover(),
   onwheel: e => { const box = e.currentTarget.closest('[data-scrolls]')
     if (box && box.scrollHeight > box.clientHeight) e.redraw = false; else scrollPreview(e) },
@@ -176,7 +229,7 @@ export const reader = {
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
   get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
   get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins },
-  text, titleOf, catOf, lookup, quotedBy, PIN, XREF,
+  text, titleOf, catOf, lookup, quotedBy,
   progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
   open: k => app.promote(k), openMany: ks => app.openMany(ks),
   candidates: () => { const q = app.q.trim() || app.lastQ; return q ? search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history

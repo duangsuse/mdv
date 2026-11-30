@@ -1,6 +1,6 @@
 // Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
-import { app, cx, titleOf, readLabel } from './store.js'
-import { docItem } from './kit.js'
+import { app, cx, titleOf } from './store.js'
+import { docItem, readLabel } from './kit.js'
 
 // Attrs to spread on an element. Use with CSS `touch-action:none; user-select:none` on that element.
 // Drag a handle vertically; reports whole `step`s moved since pointerdown.

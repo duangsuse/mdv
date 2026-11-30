@@ -2,12 +2,11 @@
 // (top right of the chat) and can take any of them back. The ledger survives reloads (IndexedDB); Ctrl+J / a new session accepts what is in it.
 //   files[path] = { key: "分类/文", base: text | null (the file did not exist), from: 'folder' | 'web' | null, now, add, del }
 import { sh, kv } from './sh.js'
-import { reader, WORK, ns } from './kit.js'                             // the chat's side of the seam: the reader only through `reader`
+import { inf, reader, WORK } from './kit.js'                             // the chat's side of the seam: the reader only through `reader`
 
 export const changes = { files: {}, open: false }
-const KEY = ns + 'changes'                                               // one ledger per docs root (the default root keeps the old key)
-const ready = kv.get(KEY).then(f => { if (f) { changes.files = { ...f, ...changes.files }; m.redraw() } })   // a change recorded before this arrived is kept
-const keep = () => ready.then(() => kv.set(KEY, Object.keys(changes.files).length ? changes.files : null))
+const ready = kv.get(inf.key).then(f => { if (f) { changes.files = { ...f, ...changes.files }; m.redraw() } })   // a change recorded before this arrived is kept
+const keep = () => ready.then(() => kv.set(inf.key, Object.keys(changes.files).length ? changes.files : null))
 
 // line counts (insertions, deletions) by Myers' O(ND) walk after trimming what both sides share
 const linesOf = t => t ? t.replace(/\n$/, '').split('\n') : []

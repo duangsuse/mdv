@@ -81,7 +81,7 @@ export const app = {
   preview(k) { if (k !== this.left && k !== this.right) this.show(this.left, k, false) },     // no view transition: hover must stay light
   follow(k) { narrow.matches ? this.promote(k) : this.preview(k) },                           // a link inside a doc
   promote(k) { if (k !== this.left || this.right) this.show(k) },
-  hover(k, after) { clearTimeout(this.hovering); this.hovering = setTimeout(() => { this.preview(k); after?.() }, 100) },   // pills, drawer items, search hits
+  hover(k, after, ms) { clearTimeout(this.hovering); this.hovering = setTimeout(() => { this.preview(k); after?.() }, ms) },   // pills, drawer items, search hits
   unhover() { clearTimeout(this.hovering) },
   closePreview() { if (this.right) this.show(this.left) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
@@ -144,6 +144,7 @@ export const rescan = async () => { const extra = await overlay(); if (!extra) r
   app.load(merge(app.idx, extra))
   if (want && want !== app.left && app.docs.includes(want)) app.show(want)   // the doc the URL asked for was in the folder: open it now
   for (const k of Object.entries(extra).flatMap(([c, fs]) => fs.map(f => c + '/' + f))) pull(k).then(t => put(k, t)) }
+export const peek = k => cache.get(k)         // what is loaded, without asking for more
 export const text = k => {                    // string once loaded, null while loading
   if (!cache.has(k)) { cache.set(k, null); pull(k).then(t => { cache.set(k, t); m.redraw() }) }
   return cache.get(k) }
@@ -156,24 +157,18 @@ export async function scan(keys) {            // 6 workers: load every source, f
 // Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.
 // Lower-cased copies are built lazily, on the first query (and rebuilt if a source changes).
 const lower = new Map()
-// Expected reading time in seconds: ~400 CJK characters or ~220 words a minute, never under 5 s (a hover must not count as reading).
-const secsMemo = new Map()
-export const readSecs = k => { const t = cache.get(k); if (!t) return 0
-  let e = secsMemo.get(k); if (e?.src !== t) { const cjk = (t.match(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length, words = (t.replace(/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
-    secsMemo.set(k, e = { src: t, secs: Math.max(5, Math.round(cjk / 400 * 60 + words / 220 * 60)) }) }
-  return e.secs }
-export const readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 const lo = k => { const s = text(k); if (!s) return ''
   let e = lower.get(k); if (e?.src !== s) lower.set(k, e = { src: s, low: s.toLowerCase() }); return e.low }
-export const PIN = 'pin', XREF = 'xref'        // ##pin: the pseudo-category of pinned docs · ##xref: of the docs other docs quote (#q:ID), with who quotes them
+const PIN = 'pin', XREF = 'xref'               // the query language's two pseudo-categories (private: callers get them as lookup's `what`) — ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them
 let refs = null                                // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
 const xrefs = () => { if (refs) return refs; refs = new Map()
   for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]; if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
   return refs }
 export const quotedBy = k => [...xrefs().get(k) ?? []]
-// What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories (##pin first, then ##xref), anything else is hits (capped; `more` = how many were cut)
+// What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories {cat, n (how many docs), what ('pinned' | 'quoted' for the two pseudo ones)}, ##pin first, then ##xref; anything else is hits (capped; `more` = how many were cut)
 export const lookup = q => { const typing = /^##(\S*)$/.exec(q)
-  if (typing) return { cats: [...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase())) }
+  if (typing) return { cats: [...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase()))
+    .map(cat => cat === PIN ? { cat, n: app.pins.length, what: 'pinned' } : cat === XREF ? { cat, what: 'quoted' } : { cat, n: app.idx[cat].length }) }
   const all = search(q), cap = q.startsWith('#') ? 40 : 12; return { hits: all.slice(0, cap), more: Math.max(0, all.length - cap) } }
 export const search = q => {                  // all terms must appear (title or body); title matches first
   const cat = /^##(\S*)\s*/.exec(q), xref = cat?.[1].toLowerCase() === XREF, titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text

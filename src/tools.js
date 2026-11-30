@@ -1,5 +1,5 @@
 // Small header widgets.
-import { app, T, THEMES, LIGHT, titleOf, catOf, text, lookup, coarse, PIN, XREF, transition } from './store.js'
+import { app, T, THEMES, LIGHT, titleOf, catOf, text, lookup, coarse, transition } from './store.js'
 import { docItem, menu, locate, scrollPreview, flash, emit } from './kit.js'
 import { foldedCount } from './md.js'
 
@@ -36,13 +36,13 @@ export const Search = () => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
     close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); app.q = ''; document.activeElement.blur() }
   const row = (h, at) => h.cat
-    ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.cat === PIN ? T`已固定 ${app.pins.length} 篇` : h.cat === XREF ? T`被引用` : app.idx[h.cat].length)))
+    ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.what === 'pinned' ? T`已固定 ${h.n} 篇` : h.what === 'quoted' ? T`被引用` : h.n)))
     : m('button.res', { key: h.k, title: 'Ctrl+悬停:固定 / 选为上文'.T,
         ...docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }) },
       [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))), h.snip && m('.rs', h.w ? mark(h) : h.snip)])
   return { view() {
     const q = app.q, found = focused ? lookup(q) : {}              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
-    const hits = found.cats ? found.cats.map(cat => ({ cat })) : found.hits ?? []
+    const hits = found.cats ?? found.hits ?? []
     return m('.searchbox', [
       m('input.search', { type: 'search', value: q, placeholder: focused ? '搜索时移到这下滚'.T : 'Ctrl K #本站'.T, autocomplete: 'off', name: 'q',
         onwheel: scrollPreview,                                                          // wheel on the box = wheel on the preview

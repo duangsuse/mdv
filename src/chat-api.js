@@ -4,21 +4,11 @@
 // from a small dictionary of canned replies instead (mockStream: the same events, so the same loop runs it).
 
 import { sh, kv } from './sh.js'
-import { reader, WORK, ns, lsKey } from './kit.js'
+import { inf, reader, WORK } from './kit.js'
 
-export const MODELS = [                     // the preset list `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
-  { id: 'google/gemini-4-neon', short: 'neon' },
-  { id: 'openai/gpt-6-astra', short: 'astra' },
-  { id: 'anthropic/claude-haiku-5-5', short: 'haiku' },
-  { id: 'deepseek/deepseek-v4.1-flash', short: 'dpsc' }]
-export const EFFORTS = { L: 'low', M: 'medium', H: 'high', X: 'xhigh', Y: 'max' }   // >>L/M/H/X/Y
 
-// provider from the key prefix: [pattern, name, base URL]
-const PROVIDERS = [[/^sk-or-/, 'openrouter', 'https://openrouter.ai/api/v1'],
-  [/^sk-(payg|subs)-/, 'zenmux', 'https://zenmux.ai/api/v1'],
-  [/^sk-magpie-/, 'magpie', 'http://127.0.0.1:3425/v1'],   // Magpie on this machine (its gateway key)
-  [/^mock$/i, 'mock', '']]   // "mock": canned replies (the setup dialog's "Try mock mode")
-const detect = tok => PROVIDERS.find(([re]) => re.test(tok.trim()))
+// the provider from the key's prefix (inf.PROVIDERS)
+const detect = tok => inf.PROVIDERS.find(([re]) => re.test(tok.trim()))
 
 // pi's model object for a model id. One request shape for every model: `reasoning: {effort}` only when an effort is asked for (OpenRouter maps it to each
 // vendor's own knob, Gemini's thinking budget included), else no reasoning field at all (the model's default). pi's levels stop at xhigh: >>Y sends "max" on that level.
@@ -67,7 +57,6 @@ const reasoningOf = effort => effort ? `reasoning: ${JSON.stringify({ effort })}
 const sleep = (ms, signal) => new Promise((ok, no) => { const stop = () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')) }, t = setTimeout(ok, ms)
   signal?.aborted ? stop() : signal?.addEventListener('abort', stop, { once: true }) })
 
-const LS = (ns || lsKey) + 'session'                          // one live session per docs root: its messages name docs by "分类/文"
 
 // A session on disk is markdown: a user turn is ">> one line", or ">>" + lines + "---" when it spans several; everything else is the assistant.
 // "<!-- injected: [...] -->" on top remembers which documents were injected as context; "<!-- doc: 分类/文 -->" marks the document that was open from there on.
@@ -168,7 +157,7 @@ const mockStream = make => (model, context, options) => { const s = make(), at =
   return s }
 
 export const api = {
-  models: MODELS,
+  models: inf.MODELS,
   async init() { const token = await kv.get('token'), dir = await kv.get('dir')
     return { ready: !!token, provider: token ? detect(token)?.[1] ?? '' : '', folder: dir?.name ?? '', mdRoot: await kv.get('mdroot') ?? '' } },
   async setup(token) { token = token.trim(); await kv.set('token', token || null)
@@ -186,7 +175,7 @@ export const api = {
     if (!p) throw new Error(token ? 'unknown token: sk-or-… (OpenRouter), sk-payg-/sk-subs-… (ZenMux), sk-magpie-… (Magpie) or mock' : 'no token (right-click TLDR)')
     const { runAgentLoopContinue, streamSimpleOpenAICompletions, createAssistantMessageEventStream } = await pi()
     await runAgentLoopContinue({ systemPrompt: system, messages, tools },
-      { model: modelOf(p, model, effort), apiKey: token, reasoning: levelOf(effort), effort, maxRetries: 2,     // retries: 429 / 5xx / network, before anything streamed
+      { model: modelOf(p, model, effort), apiKey: token, reasoning: levelOf(effort), effort, maxRetries: inf.RETRIES,     // retries: 429 / 5xx / network, before anything streamed
         convertToLlm: x => x, toolExecution: 'sequential', shouldStopAfterTurn: stop },                         // one tool at a time: approvals come one by one
       on, signal, p[1] === 'mock' ? mockStream(createAssistantMessageEventStream) : streamSimpleOpenAICompletions) },
 
@@ -201,6 +190,6 @@ export const api = {
     const path = cat + '/' + best[0].slice(0, -3), r = await sh.read('chat/' + path + '.md'); return r.text == null ? null : { path, ...fromMd(r.text) } },
   exists: async path => (await sh.read('chat/' + path + '.md')).text != null,
   // the live session survives a reload in localStorage; it is not a file and nothing else reads it
-  keep(t) { try { t ? localStorage[LS] = JSON.stringify({ md: toMd(t), good: t.good || '' }) : localStorage.removeItem(LS) } catch {} },
-  restore() { try { const j = JSON.parse(localStorage[LS]); return { ...fromMd(j.md), good: j.good } } catch { return null } },
+  keep(t) { try { t ? localStorage[inf.ls] = JSON.stringify({ md: toMd(t), good: t.good || '' }) : localStorage.removeItem(inf.ls) } catch {} },
+  restore() { try { const j = JSON.parse(localStorage[inf.ls]); return { ...fromMd(j.md), good: j.good } } catch { return null } },
 }
