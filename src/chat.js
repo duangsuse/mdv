@@ -78,11 +78,31 @@ const ask = (c, signal) => new Promise(ok => {                                  
   session.ask = entry; signal.addEventListener('abort', onAbort, { once: true }); m.redraw() })
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
 // The tools are chat-tools.js's, one at a time; write / edit / finish-dirs wait for the reader's approval (`ask` above) inside them.
+// The typewriter: a reply shows `reply.shown` characters of its prose (chat-view.js; a tool block counts as nothing and comes out once the prose before it has). The pointer chases what has
+// streamed in — a token per tick at least, faster the longer the backlog (it catches up in about a third of a second). A token is a word as Intl.Segmenter sees it (it knows where Chinese words end);
+// the spaces and marks before it come out with it.
+// Other replies (a restored session, a saved topic) have no `shown`: all of it. Reduced motion: no typing.
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const words = new Intl.Segmenter(navigator.language, { granularity: 'word' })
+const upTo = (prose, from, want) => { let to = from                                 // the end of the first word that makes `want` characters from `from`
+  for (const { segment, isWordLike } of words.segment(prose.slice(from, from + want + 64))) { to += segment.length; if (isWordLike && to - from >= want) break }
+  return to }
+// Gemini's reasoning summaries head each step **like this**: the newest heading shows beside "推理 · 12s" (chat-view.js) and is typed out by the same ticker.
+const subtitleOf = think => [...(think ?? '').matchAll(/^\*\*(.+?)\*\*[ \t]*$/gm)].at(-1)?.[1]
+const typewrite = reply => { clearInterval(reply.typer); if (calm.matches) return void (reply.shown = Infinity); reply.shown = 0; reply.sub = ''; reply.subShown = 0
+  reply.typer = setInterval(() => { if (!session.msgs.includes(reply)) return clearInterval(reply.typer)      // the topic was cleared meanwhile
+    const prose = parts(reply.text).map(p => p.text ?? '').join(''), gap = prose.length - reply.shown, sub = subtitleOf(reply.think) ?? ''
+    if (sub !== reply.sub) { reply.sub = sub; reply.subShown = 0 }                                            // a new heading starts over
+    const typingSub = reply.subShown < sub.length
+    if (gap <= 0 && !typingSub) { if (!reply.live) { clearInterval(reply.typer); reply.shown = reply.subShown = Infinity; m.redraw() } return }
+    if (gap > 0) reply.shown = upTo(prose, reply.shown, Math.max(1, Math.ceil(gap / 12)))
+    if (typingSub) reply.subShown = upTo(sub, reply.subShown, 1)
+    m.redraw() }, 30) }
 const run = async ({ anchor = false, effort = null, at } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
   const t = session; t.busy?.abort()                                              // stop the running reply before its message may be reused
   const ctl = new AbortController(), i = at ?? t.msgs.length - 1, doc = t.msgs[i].doc || here(); let reply = t.msgs[i + 1]
   if (at != null && reply?.role === 'assistant') Object.assign(reply, { text: '', doc }); else t.msgs.splice(i + 1, 0, reply = { role: 'assistant', text: '', id: ++uid, doc })
-  t.busy = ctl; reply.live = true; delete reply.think; delete reply.thinkAt
+  t.busy = ctl; reply.live = true; delete reply.think; delete reply.thinkAt; typewrite(reply)
   const mine = () => t.busy === ctl                                               // a newer run (re-asked, new topic) owns the reply now: write nothing more
   const add = s => { if (mine()) { reply.text += s; m.redraw() } }
   const gap = () => reply.text && !reply.text.endsWith('\n\n') ? '\n\n' : ''
@@ -293,4 +313,4 @@ on('send', text => { chat.input = text; submit() })                             
 on('chat', what => { what === 'setup' ? openSetup() : tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)
 // what chat-view.js reads and calls
 export { chat }
-Object.assign(chat, { session, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })
+Object.assign(chat, { session, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })

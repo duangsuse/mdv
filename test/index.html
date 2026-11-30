@@ -40,6 +40,7 @@ t('总结: anchors inside the document, in order', async () => { const r = await
   const a = [...r.matchAll(/\[\[L(\d+)-L(\d+)\]\]/g)].map(x => [+x[1], +x[2]]); assert(a.length === 3, 'three anchors: ' + r)
   a.forEach(([x, y]) => assert(x >= 1 && x <= y && y <= n, `anchor L${x}-L${y} outside the ${n} lines`)); assert(a[0][0] <= a[1][0] && a[1][0] <= a[2][0], 'ascending') })
 t('总结, double click: the veil draws the anchors', async () => { await send('总结'); const d = fr.contentDocument
+  await until(() => d.querySelectorAll('.chat .msg.a a[href^="#anchor:"]').length >= 3, 'the typed-out anchors')   // the typewriter is still revealing the reply when mdv:done comes
   d.querySelector('.chat .msg.a').dispatchEvent(new fr.contentWindow.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
   await until(() => d.querySelector('svg.veil'), 'the veil') })
 t('翻译', async () => has(await send('翻译'), 'Translation (mock)'))

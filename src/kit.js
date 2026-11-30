@@ -8,7 +8,7 @@
 //   inf — the parameters that hold still (limits, lists, prompts, formats), one object
 import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
 import { docs } from './docs.js'
-import { MdView, IcoChev } from './md.js'
+import { MdView, IcoChev, unfoldAll } from './md.js'
 
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
 export const inf = {
@@ -31,7 +31,7 @@ Cross-references (a small job, keep it short): a document may start with "#id:N"
   MODELS: [                            // the presets `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
     { id: 'google/gemini-4-neon', short: 'neon' },
     { id: 'openai/gpt-6-astra', short: 'astra' },
-    { id: 'anthropic/claude-haiku-5-5', short: 'haiku' },
+    { id: 'anthropic/claude-haiku-5.5', short: 'haiku' },
     { id: 'deepseek/deepseek-v4.1-flash', short: 'dpsc' }],
   PROVIDERS: [                         // by the key's prefix: [pattern, name, base URL]
     [/^sk-or-/, 'openrouter', 'https://openrouter.ai/api/v1'],
@@ -261,4 +261,4 @@ export const reader = {
   ...docs }                                                                  // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
 export { T, cx, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
-export const ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select }
+export const ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }

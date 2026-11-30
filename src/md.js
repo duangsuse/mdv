@@ -9,7 +9,8 @@ import { MiniGFM } from '../vendor/minigfm.mjs'
 
 // `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
-export const cfg = { tme: '', docOf: () => undefined, openq: null, find: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
+// cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
+export const cfg = { tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
 export const setTme = t => { cfg.tme = (t || 'https://t.me/wtf/1').replace(/^(?!\w+:)/, 'https://').replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
 const gfm = new MiniGFM({ unsafe: true }) // corpus is local; <u> etc. must survive
@@ -59,7 +60,8 @@ export const sanitize = html => { const d = document.createElement('div')
   if (!native) { d.textContent = html; return d.innerHTML }
   d.setHTML(html, { sanitizer: native })
   d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
-const renderNow = md => sanitize(tags(fix(blocks(md).map(b => { const urls = [], h = unpark(gfm.parse(park(b, urls)), urls); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join(''))))
+const docs = html => html.replace(/<code>([^<]+\.md)<\/code>/g, (all, t) => { const k = cfg.keyOf(t.replace(/&amp;/g, '&')); return k ? `<code class="doc" data-doc="${k.replace(/"/g, '&quot;')}">${t}</code>` : all })   // `分类/文.md` that is a document
+const renderNow = md => sanitize(docs(tags(fix(blocks(md).map(b => { const urls = [], h = unpark(gfm.parse(park(b, urls)), urls); return /^\s*<(p|h\d|ul|ol|li|pre|table|hr|blockquote|div)\b/.test(h) ? h : `<p>${h}</p>` }).join('')))))
 
 // Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
 const memo = fn => { const c = new Map(); let rev = -1
@@ -68,7 +70,7 @@ const render = memo(renderNow)
 
 // split into [{html}] / [{quote:{open,title,body}}]
 const DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
-const segments = memo(function (src) {
+function segmentsOf(src) {
   const out = []; let last = 0, x
   DET.lastIndex = 0
   while ((x = DET.exec(src))) {
@@ -78,7 +80,8 @@ const segments = memo(function (src) {
   }
   if (last < src.length) out.push({ md: src.slice(last) })
   return out.filter(s => s.quote || s.md.trim())
-})
+}
+const segments = memo(segmentsOf)
 
 const Html = { view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
 
@@ -93,6 +96,7 @@ export const IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const folded = new Set() // long blocks shown folded, page-wide: the TLDR toggle shows its size
 export const foldedCount = () => folded.size
+export const unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) } m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
 const fold = s => { // s.folded mirrors membership in `folded`
   const f = !!(s.long && !s.expanded)
   if (f !== !!s.folded) { s.folded = f; f ? folded.add(s) : folded.delete(s) } }
@@ -126,14 +130,14 @@ const Quote = {
   },
   onremove(v) { v.state.ro?.disconnect(); if (v.state.folded) { folded.delete(v.state); m.redraw() } },
   view(v) {
-    const { title, body, tldr } = v.attrs, s = v.state
+    const { title, body, tldr, live } = v.attrs, s = v.state
     const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
     return m('blockquote.tgq', {
       class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
       onclick(e) { e.redraw = false; if (e.target.closest('a')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
     }, [
       title && m('.q-title', title),
-      m('.q-body', m.trust(render(body))),
+      m('.q-body', m.trust((live ? renderNow : render)(body))),
       s.overflow ? IcoChev() : IcoQuote(),
     ])
   },
@@ -141,12 +145,13 @@ const Quote = {
 
 export const MdView = {
   view: v => m('article.md', {
-    onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected)
+    onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane
+      const code = e.target.closest('code[data-doc]'); if (code && getSelection().isCollapsed) return cfg.open?.(code.dataset.doc)
       const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
       const a = e.target.closest('a[data-q]'); if (!a) return
       e.preventDefault(); const id = a.dataset.q
       if (cfg.docOf(id)) cfg.openq?.(id)
     },
-  }, segments(v.attrs.src).map(s =>
-    s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr }) : m(Html, { html: render(s.md) }))),
+  }, (v.attrs.live ? segmentsOf : segments)(v.attrs.src).map(s =>      // live: a reply still being typed, every frame a new string: not worth remembering
+    s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr, live: v.attrs.live }) : m(Html, { html: (v.attrs.live ? renderNow : render)(s.md) }))),
 }

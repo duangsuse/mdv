@@ -44,6 +44,10 @@ const Panes = {
 
 cfg.docOf = id => docs.ids[id] && titleOf(docs.ids[id])             // for `#q:N` tags in md.js
 cfg.openq = id => app.follow(docs.ids[id])
+cfg.keyOf = t => { let k = t.trim().replace(/^\/+/, '').replace(/\.md$/, ''); if (k.startsWith(root)) k = k.slice(root.length)   // `分类/文.md`, `doc/分类/文.md`, or `文.md` when that title is unique
+  if (app.docs.includes(k)) return k
+  const same = app.docs.filter(d => titleOf(d) === k); return same.length === 1 ? same[0] : undefined }
+cfg.open = k => app.promote(k)                              // …opened in the left pane
 cfg.find = focusSearch                                     // a #tag in a document → full-text search
 
 // <root>index.json: {TI:"网站标题", T_ME:"https://t.me/dsuse/1", NAV_LOGOS:"[:weibo:](链接) …", 分类:[书名…]} — strings are config, arrays are categories

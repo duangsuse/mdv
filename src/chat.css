@@ -10,15 +10,15 @@
 
 /* ---- header: topics (title + new), model, changes chip, clock ---- */
 .chat .head{flex:none;position:relative;display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:.5rem 1rem;font:12px var(--mono);color:var(--dim);border-bottom:1px solid var(--line)}
-.chat .hr{display:flex;align-items:center;gap:.7rem;flex:none}
+.chat .hr{display:flex;align-items:center;gap:.7rem;flex:none;cursor:pointer;padding:0 .3em;border-radius:4px}   /* a click anywhere in it starts a new topic */
+.chat .hr:hover{background:var(--surface)}
 .chat .ttlw{position:relative;min-width:0;display:flex;align-items:center;gap:.6em}
 .chat .ttl{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
 .chat .ttl:hover,.chat .ttl[aria-expanded=true]{color:var(--accent)}
 .chat .ttl .n{margin-left:.5em;font-style:normal;padding:0 .45em;border-radius:99px;border:1px solid var(--line)}
-.chat .new,.chat .eff{flex:none;padding:0 .3em;border:0;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer;border-radius:4px}
+.chat .new{flex:none;padding:0 .3em;border:0;background:none;color:inherit;font:inherit;line-height:1;cursor:pointer;border-radius:4px}
 .chat .new{font-size:15px}
 .chat .new:hover{color:var(--accent);background:var(--surface)}
-.chat .eff:hover{background:var(--surface)}
 .chat .ttlw .menu{left:0;top:calc(100% + 8px);width:min(26rem,calc(100vw - 2rem))}
 .chat .ttlw .menu::before{content:'';position:absolute;left:0;right:0;top:-8px;height:8px}   /* bridges the gap, so the pointer can travel from the title into the list */
 .chat .mod{color:var(--accent);flex:none}
@@ -145,3 +145,7 @@
   .veil{animation:veilout .3s reverse both}
   .setup,.setup::backdrop{animation:none}
 }
+.log>.doc{position:relative}
+.caret{position:absolute;left:0;top:0;width:2px;margin-left:1px;border-radius:1px;background:var(--accent);pointer-events:none;transition:transform .07s linear,height .07s;animation:blink 1s steps(2) infinite}   /* the typewriter's caret (chat-view.js place) */
+.tgq.th .q-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tgq.th .q-in{transition:transform .45s cubic-bezier(.2,.8,.2,1);will-change:transform}

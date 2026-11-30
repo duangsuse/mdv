@@ -43,3 +43,5 @@
 .tgq.collapsed .q-body{--fade:1.9em}
 .tgq.tldr-hidden{opacity:0;pointer-events:none}   /* TLDR: long blocks fade out, layout stays */
 .tgq.expanded .q-chev{transform:rotate(180deg)}
+code.doc{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}   /* `xx.md` that is a document: click opens it */
+code.doc:hover{color:var(--accent)}

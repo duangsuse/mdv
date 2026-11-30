@@ -10,6 +10,7 @@ const log = () => document.querySelector('.chat .log')
 const clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0'); return s < 60 ? z(s) + 's' : Math.floor(s / 60) + 'm' + z(s % 60) + 's' }
 
 const showAnchors = el => { const box = log()?.getBoundingClientRect(); if (!box) return
+  ui.unfoldAll()                                                                    // a passage inside a folded <details> is not where it seems: open them all first
   ui.showVeil([...el.querySelectorAll('a[href^="#anchor:"]')].slice(0, 12).flatMap(a => {
     const [x, y] = ui.spanOf(a), doc = ui.docOf(a), hit = doc && ui.rangeFor(doc, x, y), from = a.getBoundingClientRect()
     return !hit || from.bottom < box.top || from.top > box.bottom ? [] : [{ from, box: hit.r.getBoundingClientRect(), pane: hit.pane.getBoundingClientRect() }] })) }   // not shown: its passage is not on a pane, or the anchor itself is scrolled out of the log
@@ -55,21 +56,37 @@ const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.a
     shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 // The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
+// The reasoning shows its newest lines in a window of fixed height: the text sits in .q-in, which slides up (a CSS ease) as it grows, instead of the window jumping to the bottom.
+const slide = (dom, collapsed) => { const inn = dom.firstChild, d = collapsed ? Math.max(0, inn.offsetHeight - dom.clientHeight) : 0; inn.style.transform = d ? `translateY(${-d}px)` : '' }
 const Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.live && !msg.text
+  const sub = chat.subtitleOf(msg.think), head = sub?.slice(0, msg.subShown == null ? Infinity : msg.sub === sub ? msg.subShown : 0)   // the newest **heading**, being typed out (chat.js)
   return m('blockquote.tgq.expandable.th', { key: 'think', class: on ? 'expanded' : '', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
-    m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (live ? ' …' : '')),
-    m('.q-body', { oncreate: v => v.dom.scrollTop = v.dom.scrollHeight, onupdate: v => { if (live && !on) v.dom.scrollTop = v.dom.scrollHeight } }, msg.think.trim()),
+    m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (head ? ' · ' + head : '') + (live ? ' …' : '')),
+    m('.q-body', { oncreate: v => slide(v.dom, !on), onupdate: v => slide(v.dom, !on) }, m('.q-in', msg.think.trim())),
     IcoChev()]) }
+// The caret: a real element placed after the last character that is out, wherever that is (inside bold, code, a list item), measured with a Range — it is always at the visual end of the text.
+const place = el => { const box = el.parentNode, at = [...box.querySelectorAll('.msg.a.writing')].at(-1), w = at && document.createTreeWalker(at, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() ? 1 : 3 })
+  let last = null; for (let n; w && (n = w.nextNode());) last = n
+  const r = document.createRange(), end = last?.data.trimEnd().length
+  if (last) { r.setStart(last, end - 1); r.setEnd(last, end) }
+  const rs = last ? r.getClientRects() : [], q = rs[rs.length - 1], b = box.getBoundingClientRect(), was = el.hidden
+  if (!q) return void (el.hidden = true)
+  if (was) el.style.transition = 'none'                                            // it appears where it is, it does not fly in from the corner
+  el.hidden = false; el.style.height = q.height + 'px'; el.style.transform = `translate(${q.right - b.left}px, ${q.top - b.top}px)`
+  if (was) { void el.offsetWidth; el.style.transition = '' } }
 const Assistant = { view: ({ attrs: { msg } }) => { const t = chat.session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
   if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
-  return th.concat(ps.flatMap((s, i) => s.text != null ? (s.text.trim() ? [m('.msg.a', { key: 'a' + i, 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget; copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(s.text) })))] : [])   // data-doc: where its anchors point
-    : s.kind === 'tool' ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : [])) } }
+  let left = msg.shown ?? Infinity; const typing = left !== Infinity    // the typewriter (chat.js): how many more characters of prose may show; a tool block comes out once the prose before it has
+  const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
+    const shown = s.text.slice(0, Math.max(0, left)); left -= s.text.length
+    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: typing ? 'writing' : '', 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget; copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
+  return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
 
 // The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
 const topics = ui.menu(0), when = at => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
 const hover = (e, open) => { if (e.pointerType !== 'mouse') return; e.redraw = false; clearTimeout(hover.t)
-  hover.t = setTimeout(() => { if (open) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : 250) }
+  hover.t = setTimeout(() => { if (open && !chat.list) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : 250) }   // reset the highlight only when the list opens: the list itself hears this too, and must not undo a row the pointer already reached
 const Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? '话题 · 未保存'.T : '话题'.T
   const shut = () => { chat.list = false; m.redraw() }
   // A mouse opens the list by resting on the title (inf.timing.HOVER_MS, like the pills) and closes it a moment after leaving the title and the list (the "+" is neither); touch / keyboard click toggles
@@ -117,8 +134,9 @@ const Chat = {                                                                  
         if (!a || a.contains(e.relatedTarget) || (ui.docOf(a) || doc) !== doc) return; clearTimeout(pointAt.t); pointAt.t = setTimeout(() => pointAt(a, doc), inf.timing.HOVER_MS) },
       onpointerout: e => { e.redraw = false; if (e.target.closest('a[href^="#anchor:"]')) clearTimeout(pointAt.t) } }, [
       m('.head', [Topics(t),
-        m('.hr', [chip, m('span.mod', chat.models().find(x => x.id === chat.model)?.short ?? chat.model),
-          chat.effortDefault && m('button.eff', { title: T`默认推理深度: ${chat.effortDefault}` + ' · ' + '点击新建话题 (Ctrl+J)'.T, onclick: chat.clearTopic }, inf.MOON[chat.effortDefault]),
+        // the whole corner starts a new topic, except its changes button (it opens the list)
+        m('.hr', { title: '点击新建话题 (Ctrl+J)'.T, onclick: e => { if (!e.target.closest('.chg')) chat.clearTopic() } }, [chip, m('span.mod', chat.models().find(x => x.id === chat.model)?.short ?? chat.model),
+          chat.effortDefault && m('i.eff', { title: T`默认推理深度: ${chat.effortDefault}` }, inf.MOON[chat.effortDefault]),
           chat.clock != null && m('span.clk', { class: t.busy ? 'on' : '' }, clockOf(chat.clock))])]),
       panel,
       m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea() }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
@@ -127,7 +145,8 @@ const Chat = {                                                                  
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
         rows,
         st && m('.msg.t', { key: 'inject', onclick: () => chat.staged = null },       // >>N: a centred preview in the log; click withdraws it
-          m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k'))))].flat().filter(Boolean))),
+          m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k')))),
+        m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
       m('.foot', [
         chat.note && m('.note', chat.note),
         chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
