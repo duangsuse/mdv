@@ -3,6 +3,7 @@ import { app, T, THEMES, LIGHT, titleOf, catOf, coarse, transition } from './sto
 import { docs } from './docs.js'
 import { docItem, menu, locate, scrollPreview, flash, emit, slot, inf } from './kit.js'
 import { foldedCount } from './md.js'
+import { nutCount, nutClose } from './pyexpander.js'
 
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 const flick = cls => flash(document.documentElement, cls)
@@ -57,10 +58,15 @@ export const Search = () => {
       focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
 
 // NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
-export const Logos = { view: () => app.site.logos && m('nav.logos', [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)].map(([, label, href]) => {
-  const icon = /^:(!?)([\w-]+):$/.exec(label)
-  return m('a', { href: /^(https?:|[^:]*$)/i.test(href) ? href || null : null, target: '_blank', rel: 'noopener', title: icon ? icon[2] : label },
-    icon ? m('i', { class: `fa-${icon[1] ? 'solid' : 'brands'} fa-${icon[2]}` }) : label) })) }
+// While a Nutshell (md.js) is open the first logo is "collapse all" instead (the only one when there are no logos)
+export const Logos = { view: () => { const n = nutCount(), ls = app.site.logos ? [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)] : []
+  if (!n && !ls.length) return null
+  const links = ls.map(([, label, href]) => { const icon = /^:(!?)([\w-]+):$/.exec(label)
+    return m('a', { href: /^(https?:|[^:]*$)/i.test(href) ? href || null : null, target: '_blank', rel: 'noopener', title: icon ? icon[2] : label },
+      icon ? m('i', { class: `fa-${icon[1] ? 'solid' : 'brands'} fa-${icon[2]}` }) : label) })
+  if (n) links.splice(0, 1, m('a.nut-all', { href: '#', title: T`折叠全部展开 (${n})`, onclick: e => { e.preventDefault(); nutClose() } },
+    m('img', { src: 'vendor/nutshell.png', width: 18, height: 18, alt: '' })))
+  return m('nav.logos', links) } }
 
 export const Theme = { view: () => m('label.theme', { title: 'theme' }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),

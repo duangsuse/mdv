@@ -2,7 +2,7 @@
 <link rel=icon href=vendor/logo.svg type=image/svg+xml><link rel=manifest href=manifest.webmanifest><meta name=theme-color content="#1B4B58">
 <meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-<link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css>
+<link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/pyexpander.css><link rel=stylesheet href=src/ui.css>
 <body><script src=vendor/mithril.min.js></script>
 <script type=module>
 // Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js, src/chat-view.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
@@ -11,9 +11,8 @@ import { docs } from './src/docs.js'
 import { cfg, setTme, MdView } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Tldr, More, Search, Logos, Theme, focusSearch } from './src/header.js'
-import { inf, readSecs, scrollArea, Host, chatDoc, slot, iconfont } from './src/kit.js'
+import { inf, readSecs, scrollArea, Host, chatDoc, slot, iconfont, Lightbox } from './src/kit.js'
 import { Settings } from './src/settings.js'
-import { Lightbox } from './src/lightbox.js'
 
 // Two columns: left = pinned doc, right = temporary preview. A pane is keyed by its doc, so promoting the right
 // one just changes its slot: the CSS transition slides it over while the old left leaves.
@@ -53,6 +52,7 @@ const Panes = {
       panes.map(([doc, slot]) => m(Pane, { key: doc, doc, slot })), chatting && m(Host, { name: 'chat' })) } }
 
 cfg.docOf = id => docs.ids[id] && titleOf(docs.ids[id])             // for `#q:N` tags in md.js
+cfg.load = k => docs.peek(k) ?? docs.load(k)                       // `[:词](分类/文.md#标题)`: the target's text
 cfg.openq = id => app.follow(docs.ids[id])
 cfg.keyOf = t => { let k = t.trim().replace(/^\/+/, '').replace(/\.md$/, ''); if (k.startsWith(root)) k = k.slice(root.length)   // `分类/文.md`, `doc/分类/文.md`, or `文.md` when that title is unique
   if (app.docs.includes(k)) return k

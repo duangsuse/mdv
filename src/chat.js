@@ -3,7 +3,8 @@
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \n---\n). `>>` commands: see CMDS.
 import { inf, reader, slot, chatDoc, on, emit, T, transition, narrow, coarse, lsKey, stored, ui } from './kit.js'
-import { sh } from './sh.js'
+import { sh, kv } from './sh.js'
+import { cfg } from './md.js'
 import { changes, accept } from './changes.js'
 import { api, blank, parts, fence, toMd, fromMd } from './chat-api.js'
 import { agentTools, made, labelOf } from './chat-tools.js'
@@ -83,6 +84,19 @@ const wire = (msgs, cur) => msgs.flatMap(x => {
     else if (s.kind === 'tool') { if (res.length) flush(); calls.push(s.json) }
     else if (s.kind === 'result') res.push(piMsg('toolResult', [{ type: 'text', text: s.json.text ?? '' }], { toolCallId: s.json.id, toolName: s.json.name, isError: !!s.json.isError })) }
   flush(); return out })
+
+// md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词 about the article, streamed to the box and kept in IndexedDB (per docs root, note and article) so the next click is free
+const GLOSS = `You annotate an article. The reader's note follows "# NOTE" below the article: answer it about this article, in the note's language, as a short self-contained markdown explanation (up to 120 words, no headings, no preamble). A term: define it as this article uses it. A question: answer it.`
+cfg.gen = async (note, doc, onText, signal) => {
+  if (!slot.ready) throw new Error('AI 未配置 · 右键 TLDR'.T)
+  const key = `nut:${reader.root}\0${note}\0${doc.length}:${doc.slice(0, 60)}`, hit = await kv.get(key); if (hit) return hit
+  let out = '', err = ''
+  await api.run({ system: GLOSS, messages: [piMsg('user', `${doc.slice(0, inf.MAX_READ)}\n\n# NOTE\n${note}`)], tools: [], model: chat.model, effort: chat.effortDefault, signal, stop: () => signal.aborted,
+    on: e => { if (e.type === 'message_update' && e.assistantMessageEvent.type === 'text_delta') { out += e.assistantMessageEvent.delta; onText(out) }
+      else if (e.type === 'message_end' && e.message.role === 'assistant' && e.message.stopReason === 'error') err = e.message.errorMessage || 'error' } })
+  if (!out.trim()) throw new Error(err || 'no answer')
+  if (!signal.aborted && !err) kv.set(key, out)
+  return out }
 
 const askOne = (c, signal, onAll) => new Promise(ok => {                         // write / edit wait for the reader: click = approve one, >>y / >>n = approve / refuse all remaining in this reply
   if (signal.aborted) return ok(false)

@@ -112,3 +112,5 @@ token信息高亮	Token info highlight
 中文读者	Chinese reader
 低推理提速(默认) · 再输取消	Low reasoning for speed (default) · repeat to clear
 悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)\n右键TLDR配置AI, ?chat=no 禁用此组件	Hover to preview · Click to open on left · Ctrl+hover to pin (Chat context)\nRight-click TLDR to configure AI, ?chat=no to disable
+折叠全部展开 ({})	Collapse all expanded notes ({})
+AI 未配置 · 右键 TLDR	AI not set up · right-click TLDR

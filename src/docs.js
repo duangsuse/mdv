@@ -77,4 +77,4 @@ const search = q => {                  // all terms must appear (title or body);
       snip: xref && i < 0 ? who(k) : dt && i < 0 ? day(dtOf(k)) : i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
   return xref || dt ? hits : hits.sort((a, b) => b.title - a.title) }
 
-export const docs = { retryMs: 0, ids, text, peek, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy, dtOf }
+export const docs = { retryMs: 0, ids, text, peek, load, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy, dtOf }

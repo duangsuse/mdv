@@ -7,22 +7,25 @@
 //                              Expanding adds ≤3 lines → open by default; more → folded (TLDR toggle hides it).
 //                              `<summary>` becomes the quote title.
 //   * footnotes [^1] (GFM): the reference and the note scroll to each other inside the article (ids become data-fn: the sanitizer has no ids)
-//   * an image click opens the lightbox (lightbox.js)
+//   * an image click opens the lightbox (kit.js, through cfg.zoom)
 //   * #hashtag               -> tag pill
+//   * Nutshell (ncase.me/nutshell): `[:词](分类/文.md#标题)` expands that section under the paragraph (recursively; `#标题` = this document) · `[:词]` expands the footnote `[^词]: …`, or when
+//     there is none, the AI's answer to 词 (cfg.gen, cached) · `[:: 词]` is reserved for runnable embeds (shown as \(ツ)> 词, does nothing yet)
 import quikdown from '../vendor/quikdown.esm.min.js'
-import { show as lightbox } from './lightbox.js'
 
 // `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
 // cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
-export const cfg = { tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
+// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src) opens a Nutshell link (pyexpander.js)
+export const cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
 export const setTme = t => { cfg.tme = (t || 'https://t.me/wtf/1').replace(/^(?!\w+:)/, 'https://').replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
 const tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
   let skip = 0
   return html.split(/(<[^>]+>)/).map((s, i) => {
     if (i % 2) { const t = /^<(\/?)(code|pre|a)\b/.exec(s); if (t) skip += t[1] ? -1 : 1; return s }
-    return skip > 0 ? s : s.replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
+    return skip > 0 ? s : s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-ref="${t}" role="button" tabindex="0">${t}</a>`)
+      .replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
       const id = /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`
         : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : '未收录'.T}"`
@@ -35,14 +38,15 @@ const tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
 // Sanitize: the corpus may come from anywhere (?mdroot=gh/…, a pasted AI reply), and raw HTML passes through quikdown (`allow_unsafe_html`: corpus is local; <u> etc. must survive), so the result goes through
 // the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
 const KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
-const ATTR = ['href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']      // + every data-* (the tag pills' data-find / data-q)
+const ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']      // + every data-* (the tag pills' data-find / data-q)
 const native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
 export const sanitize = html => { const d = document.createElement('div')
   if (!native) { d.textContent = html; return d.innerHTML }
   d.setHTML(html, { sanitizer: native })
   d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
 const docs = html => html.replace(/<code>([^<]+\.md)<\/code>/g, (all, t) => { const k = cfg.keyOf(t.replace(/&amp;/g, '&')); return k ? `<code class="doc" data-doc="${k.replace(/"/g, '&quot;')}">${t}</code>` : all })   // `分类/文.md` that is a document
-const post = h => h.replace(/<a class="quikdown-a" href="(?=https?:)/g, '<a target="_blank" href="')
+const post = h => h.replace(/<a class="quikdown-a" href="(?!https?:)([^"]*)">(:{1,2})[ \t]*([^<]*)<\/a>/g, (_, to, c, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-nut="${to}" role="button" tabindex="0">${t}</a>`)   // [:词](目标) · [::词](…)
+  .replace(/<a class="quikdown-a" href="(?=https?:)/g, '<a target="_blank" href="')
   .replace(/<a href="#(fn-[^"]*)" id="(fnref-[^"]*)">/g, '<a data-go="$1" data-fn="$2">').replace(/<a href="#(fnref-[^"]*)" class="quikdown-footnote-backref">/g, '<a data-go="$1" class="back">')   // footnotes: ids / #links would clash with the page (several articles, the #hash is the open document)
   .replace(/<li class="quikdown-li" id="(fn-[^"]*)">/g, '<li data-fn="$1">').replace('<section class="quikdown-footnotes">', '<div class="footnotes">').replace('</section>', '</div>')
   .replace(/ class="quikdown-[\w-]+"/g, '')   // external links open a tab; quikdown's own classes are not used (md.css styles the tags)
@@ -57,7 +61,8 @@ const make = { n: 0, // each: (source) → html; import() runs once per library 
   async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
   async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
   async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default; d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' }); return d }))
-    return (await mm.render('mmd' + ++make.n, src)).svg },   // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
+    const id = 'mmd' + ++make.n                                      // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
+    try { return (await mm.render(id, src)).svg } finally { document.getElementById('d' + id)?.remove() } },   // a failed render leaves its error "bomb" in <body>: cleared
 }
 const fig = (kind, code, tag = 'div') => {
   const key = kind + '\0' + code
@@ -73,22 +78,31 @@ const fence = (code, lang) => { const kind = KIND[(lang || '').toLowerCase()]; i
 let lexer, lq = Promise.resolve(); const lex = code => { code.classList.add('hl'); const src = code.textContent
   lq = lq.then(async () => { const { parse } = await (lexer ??= import('../vendor/gpu-lexer.js')), spans = await parse(src)   // one at a time: the first call sets up the GPU device; apart from `queue` so a stuck GPU never holds a diagram back
     if (code.textContent === src) code.replaceChildren(...spans.map(x => { const t = src.slice(x.start, x.end); if (x.type == 'plain') return t; const e = document.createElement('span'); e.className = 'tk-' + x.type; e.textContent = t; return e })) }).catch(() => {}) }
-const fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent); if (h) { el.innerHTML = h; el.classList.add('done') } })
+export const fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent); if (h) { el.innerHTML = h; el.classList.add('done') } })
   if (navigator.gpu) v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
 
 // `$$tex$$` (one line, outside code) → a token that survives quikdown (its `_` / `*` would be read as emphasis); alone on its line it is display math
 const TEX = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)|\$\$([^\n$]+?)\$\$/g, tex = []
-const park = md => md.replace(TEX, (all, code, t, at, s) => { if (code) return all
+// `> quote` lines (GitHub style, nested): quikdown does not read them once raw html is allowed. Each run of them is rendered on its own (inner `>` stripped) and parked behind a token the outer
+// document carries as a paragraph; unpark puts the <blockquote> back.
+const quotes = [], qd = md => post(quikdown(park(md), { allow_unsafe_html: true, footnotes: true, fence_plugin: { render: fence } }))
+const hoist = md => { const out = []; let g = null, fenced = false
+  const flush = () => { if (!g) return; quotes.push(qd(g.join('\n'))); out.push('', `\u0003${quotes.length - 1}\u0003`, ''); g = null }
+  for (const l of md.split('\n')) { if (/^\s*(```|~~~)/.test(l)) fenced = !fenced
+    const q = !fenced && /^ {0,3}>[ ]?(.*)$/.exec(l); if (q) (g ??= []).push(q[1]); else { flush(); out.push(l) } }
+  flush(); return out.join('\n') }
+const park = md => hoist(md).replace(TEX, (all, code, t, at, s) => { if (code) return all
   const end = at + all.length; tex.push([(!at || s[at - 1] == '\n') && (end == s.length || s[end] == '\n') ? 'katex' : 'katexi', t.trim()]); return `\u0002${tex.length - 1}\u0002` })
-const unpark = h => h.replace(/\u0002(\d+)\u0002/g, (_, i) => fig(...tex[i], 'span'))
+const unpark = h => { while (/\u0003\d+\u0003/.test(h)) h = h.replace(/(?:<p>)?\u0003(\d+)\u0003(?:<\/p>)?/g, (_, i) => `<blockquote>${quotes[i]}</blockquote>`); return h }
+const unparkTex = h => h.replace(/\u0002(\d+)\u0002/g, (_, i) => fig(...tex[i], 'span'))
 
-const renderNow = (md, typing) => { live = !!typing; tex.length = 0
-  try { return sanitize(unpark(docs(tags(post(quikdown(park(md), { allow_unsafe_html: true, footnotes: true, fence_plugin: { render: fence } })))))) } finally { live = false } }
+export const renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
+  try { return sanitize(unparkTex(docs(tags(unpark(post(quikdown(park(md), { allow_unsafe_html: true, footnotes: true, fence_plugin: { render: fence } }))))))) } finally { live = false } }
 
 // Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
 const memo = fn => { const c = new Map(); let rev = -1
   return a => { if (rev !== cfg.rev) { c.clear(); rev = cfg.rev } if (!c.has(a)) c.set(a, fn(a)); return c.get(a) } }
-const render = memo(a => renderNow(a))
+export const render = memo(a => renderNow(a))
 
 // split into [{html}] / [{quote:{open,title,body}}]
 const DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
@@ -105,17 +119,21 @@ function segmentsOf(src) {
 }
 const segments = memo(segmentsOf)
 
-const Html = { oncreate: fill, onupdate: fill, view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
+const dropBox = b => { b._abort?.abort(); b.remove() }                                   // a Nutshell box (pyexpander.js) is a foreign node: gone before the html around it is replaced
+const Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll(':scope > .nut-box').forEach(dropBox) },   // the boxes are foreign nodes: gone before the html is replaced
+   view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
 
 const IcoQuote = () => m('svg.q-ico', { viewBox: '0 0 24 24' },
   m('path', { d: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z' }))
 export const IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
   m('path', { d: 'M7 10l5 5 5-5', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
 
+// glide: the one easing every expand / collapse uses (the quote's, and pyexpander.js's boxes); `more`: other timing options
+export const glide = (el, frames, more) => el.animate(frames, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)', ...more })
 // Expand/collapse animation, reflow-conscious: layout is read twice per toggle (before/after the state
 // flip, via redraw.sync), then a single compositor-friendly WAAPI height animation runs on .q-body only.
 // Overflow is measured once on create and when the width changes (ResizeObserver) — never per redraw.
-const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+export const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const folded = new Set() // long blocks shown folded, page-wide: the TLDR toggle shows its size
 export const foldedCount = () => folded.size
 export const unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) } m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
@@ -138,7 +156,7 @@ function toggle(v) {
   if (reduced.matches || from === to) return
   body.style.overflow = 'hidden'
   const hs = [from + 'px', to + 'px'] // maxHeight too: the collapsed CSS clamp would otherwise cut a closing animation short
-  s.anim = body.animate({ height: hs, maxHeight: hs }, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)' })
+  s.anim = glide(body, { height: hs, maxHeight: hs })
   s.anim.onfinish = s.anim.oncancel = () => { body.style.overflow = ''; s.anim = null }
 }
 
@@ -150,13 +168,14 @@ const Quote = {
     v.state.ro = new ResizeObserver(() => { if (v.dom.clientWidth !== w) { w = v.dom.clientWidth; measure(v) } })
     v.state.ro.observe(v.dom)
   },
+  onbeforeupdate: (v, old) => { if (v.attrs.body !== old.attrs.body) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },
   onremove(v) { v.state.ro?.disconnect(); if (v.state.folded) { folded.delete(v.state); m.redraw() } },
   view(v) {
     const { title, body, tldr, live } = v.attrs, s = v.state
     const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
     return m('blockquote.tgq', {
       class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
-      onclick(e) { e.redraw = false; if (e.target.closest('a')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
+      onclick(e) { e.redraw = false; if (e.target.closest('a, .nut-box')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
     }, [
       title && m('.q-title', title),
       m('.q-body', { oncreate: fill, onupdate: fill }, m.trust(live ? renderNow(body, true) : render(body))),
@@ -167,11 +186,13 @@ const Quote = {
 
 export const MdView = {
   view: v => m('article.md', {
+    onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
+      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !v.attrs.live) cfg.expand?.(nut, v.attrs.src); return }
       const go = e.target.closest('a[data-go]')
       if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`); if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' }); to.classList.add('hit'); to.addEventListener('animationend', () => to.classList.remove('hit'), { once: true }) } return }
       const img = e.target.closest('img')
-      if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a')); return lightbox(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
+      if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a')); return cfg.zoom?.(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
       const code = e.target.closest('code[data-doc]'); if (code && getSelection().isCollapsed) return cfg.open?.(code.dataset.doc)
       const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
       const a = e.target.closest('a[data-q]'); if (!a) return

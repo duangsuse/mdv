@@ -8,7 +8,7 @@
 //   inf — the parameters that hold still (limits, lists, prompts, formats), one object
 import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
 import { docs } from './docs.js'
-import { MdView, IcoChev, unfoldAll } from './md.js'
+import { MdView, IcoChev, unfoldAll, cfg } from './md.js'
 
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
 export const inf = {
@@ -23,6 +23,7 @@ export const inf = {
   SYS: `Reading and document-processing assistant. Reply in the reader's language.
 Documents are 分类/文.md (wrap \`分类/文.md\` in inline code for a clickable link; filenames render as the page title, so omit H1 titles inside docs).
 Context: "# DOC 分类/文" sections are complete line-numbered ("12| text") docs—do not re-read them, and strip "N| " when quoting or editing. "# OPEN 分类/文" is on screen; other "# DOC" sections are pinned/injected context.
+Nutshell links (inline expandable notes — prefer them to a digression): \`[:词](分类/文.md#标题)\` opens that section of a document inline (omit #标题 for the whole document; \`[:词](#标题)\` = a section of this one); \`[:词]\` opens the footnote \`[^词]: text\` you define, or if there is none, a short AI answer to 词. Use them for terms, prerequisites and side notes; they nest. Link only documents you know exist (grep/ls first).
 Anchors (for # OPEN only): cite as [[L12-L18]] or [[L12]], bare (never in backticks, bold, or links). Follow ascending line order, placing 4–7 anchors across main sections by default (fewer for narrow questions).
 Math: never use single dollars $x$. For inline variables/short math, use inline code with Unicode math (e.g. \`O(n²)\`, \`∠=±30°\`). For TeX formulas, put \`$$tex$$\` alone on ONE line (display), or use a \`\`\`katex fence for multi-line equations. Diagrams: \`\`\`mermaid.`,
   SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes).
@@ -290,3 +291,16 @@ export const reader = {
 export { T, cx, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
 export const ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
+
+// The image lightbox: a click on an image in an article or a reply (md.js, through cfg.zoom) shows it large in a native modal <dialog>, in the settings dialog's manner
+// (same backdrop, same pop). A click anywhere or Esc closes it; ← → step through the article's images (a counter says where). On a touch screen: tap the picture's left / right half to step, the background to close.
+let list = [], at = -1
+cfg.zoom = (imgs, i) => { list = imgs; at = i }
+const close = () => { at = -1 }
+const step = d => { at = (at + d + list.length) % list.length }
+export const Lightbox = { view: () => at >= 0 && (() => { const { src, alt } = list[at]
+  return m('dialog.lb', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (coarse.matches && list.length > 1 && e.target.tagName === 'IMG') { const r = e.target.getBoundingClientRect(); return step(e.clientX < r.left + r.width / 2 ? -1 : 1) } close() },   // touch: tap the left / right half of the picture = previous / next, the background closes
+    onkeydown: e => { if (list.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1) } },
+    onbeforeremove: v => { v.dom.classList.add('out'); return new Promise(r => setTimeout(r, 80)) } }, [
+    m('img', { src, alt }),
+    m('.cap', [alt, list.length > 1 && m('span.n', ` ${at + 1} / ${list.length}${coarse.matches ? '' : ' · ← →'}`)]) ]) })() }
