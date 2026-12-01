@@ -22,11 +22,17 @@ export const inf = {
   // chat · what it says to the model
   SYS: `Reading and document-processing assistant. Reply in the reader's language.
 Documents are 分类/文.md. The ones the reader gave you are "# DOC 分类/文" sections, line-numbered ("12| text"); "# OPEN 分类/文" names the one open on screen; the others are pinned or added as context.
-Anchors (for the open # DOC only): cite as [[L12-L18]] (or [[L12]]), written bare: never inside backticks, bold or a link. Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`,
+Anchors (for the open # DOC only): cite as [[L12-L18]] (or [[L12]]), written bare: never inside backticks, bold or a link. Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.
+Math: never write $tex$ with single dollars. Write $$tex$$ on one line (inline within a sentence; alone on its line it is displayed), or a \`\`\`katex fence for several lines. Diagrams: a \`\`\`mermaid fence.`,
   SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.
 Cross-references (a small job, keep it short): a document may start with "#id:N". To make doc A link to doc B, append " #q:N" (B's id) to A's first line with edit. Find the candidates A by grep on B's title / category, and read with limit 1 to get first lines; skip a B that has no #id.`,
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable.`,
   ANCHOR: '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.',
+  // reading fonts (picked in the settings dialog, set as --read in md.css): FONTS.EN = Latin faces shipped in vendor/fonts (@font-face in md.css) [family, what it is] · FONTS.CJK = Chinese faces loaded from a CDN on first pick [label, family, stylesheets]
+  FONTS: { EN: [['Lexend', 'sans · easy reading'], ['Literata', 'serif'], ['Atkinson Hyperlegible Next', 'sans · high legibility'], ['Nunito', 'rounded sans']],
+    CJK: [['思源宋体', 'Noto Serif SC', ['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5/400.css', 'https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5/700.css']],   // split by unicode-range: only the pieces a page uses are fetched
+      ['霞鹜新致宋', 'LXGW Neo ZhiSong', ['https://cdn.jsdelivr.net/npm/lxgw-neo-zhisong-webfont@1.0.0/style.css']],                                                                // one 4.4 MB file, regular only (the service worker keeps it after the first load)
+      ['霞鹜文楷', 'LXGW WenKai', ['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css', 'https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-bold.css']]] },
   // chat · models and services
   MODELS: [                            // the presets `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
     { id: 'google/gemini-4-neon', short: 'neon' },
@@ -244,11 +250,11 @@ export const menu = (first = 0) => { const s = { sel: first, dom: null,
 // ---- the chat seam ----
 // The chat (chat.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it imports only this file and sh.js, and nothing of the reader imports it (index.html just loads it).
 // The two share
-//   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its dialog);
+//   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its part of the settings dialog);
 //            the guest mounts its own Mithril root in it (hostOf / the 'host' event). Mithril redraws every root together.
 //   files  — sh.js: documents, saved topics
 //   events — emit / on, DOM CustomEvents "mdv:<type>" on window:
-//              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' | 'setup' (the TLDR button) · 'host' {name, dom | null}
+//              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' (the TLDR button, phones) · 'settings' 'done' (the dialog's 完成: the chat saves its part) · 'host' {name, dom | null}
 // and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
 export { emit, on }                            // (store.js: it emits 'pin' itself)
 const hosts = {}
@@ -263,10 +269,15 @@ export const slot = { present: false, ready: false, full: false }
 export const chatDoc = () => !slot.ready || !app.left ? '' : narrow.matches ? (slot.full ? app.right || app.left : '') : app.right ? '' : app.left
 // reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
 docs.retryMs = inf.timing.RETRY_MS
+// The icon font (Font Awesome 7 from the CDN, `<i class="fa-solid fa-moon">`): loaded the first time something shows an icon (the site's logos, the settings dialog's links)
+export const iconfont = () => { if (document.querySelector('link[data-icons]')) return
+  const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css', crossOrigin: 'anonymous', integrity: 'sha384-rWj9FmWWt3OMqd9vBkWRhFavvVUYalYqGPoMdL1brs/qvvqz88gvLShYa4hKNyqb' })
+  l.setAttribute('data-icons', ''); document.head.append(l) }
 export const reader = {
   get left() { return app.left },                                             // the document open in the left pane
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
   get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
+  get settings() { return app.settings }, set settings(v) { app.settings = v },   // the settings dialog (settings.js) is open: the chat's part of it is its own Host
   get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins }, togglePin: k => app.togglePin(k),
   titleOf, catOf,
   progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %

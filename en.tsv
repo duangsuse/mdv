@@ -1,4 +1,4 @@
-隐去长段:折叠的长块变透明 · 右键:Chat 设置	TLDR: fade folded quotes · Right-click: Chat setup
+隐去长段:折叠的长块变透明 · 右键:设置	TLDR: fade folded quotes · Right-click: Settings
 展开全部分类	Show all categories
 收起	Close
 余下{}项	{} more
@@ -43,7 +43,7 @@ Ctrl+Enter 发送 · Esc 返回输入框	Ctrl+Enter: send · Esc: return to inpu
 >> 命令 · Enter 发送 · [ ] j k 换着读	>> commands · Enter: send · [ ] j k: Navigate
 mock 模式已就绪	Mock mode ready
 已保存 token	Token saved
-Chat 初始设置	Chat setup
+设置	Settings
 话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md	Topics save only via >>good to chat/<category>/<name>.md
 此浏览器不能打开文件夹(需要 Chromium)	Folder access requires a Chromium browser
 打开 chat 文件夹…	Open local folder…
@@ -99,3 +99,14 @@ Chat 设置 (token / 文件夹 / mdRoot)	Chat setup (token / folder / mdRoot)
 隐去长段:折叠的长块变透明	TLDR: fade folded quotes
 已达长度上限 · 回复被截断	Hit the length limit · reply cut off
 悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定	Hover to preview · Click to open on left · Ctrl+hover to pin
+阅读字体(英文)	Reading font (Latin)
+阅读字体(中文)	Reading font (Chinese)
+跟随系统	System
+跟随系统 (苹方 / 微软雅黑 / Noto Sans CJK)	System (PingFang / YaHei / Noto Sans CJK)
+栏宽	Column width
+字号	Text size
+有更新时间	has update time
+全局暗色模式	Dark mode everywhere
+token信息高亮	Token info highlight
+多语言读者	Multilingual reader
+中文读者	Chinese reader

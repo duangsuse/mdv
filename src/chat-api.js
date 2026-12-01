@@ -80,7 +80,9 @@ export const api = {
   async setup(token) { token = token.trim(); await kv.set('token', token || null)
     return { ready: !!token, provider: token ? detect(token)?.[1] ?? 'unknown' : '' } },
   pickFolder: () => sh.pick(),                                          // → folder name
-  async docDirs() { return (await sh.ls('').catch(() => [])).filter(x => /^doc.*\/$/.test(x)) },   // the doc* folders inside it: candidates for mdRoot
+  async docDirs() { const dirs = (await sh.ls('').catch(() => [])).filter(x => x.endsWith('/') && x[0] !== '.')       // the folders inside it that hold an index.json (or the open root): candidates for mdRoot, whatever they are called
+    const has = await Promise.all(dirs.map(d => d === reader.root || sh.ls(d).then(l => l.includes('index.json'), () => false)))
+    return dirs.filter((_, i) => has[i]) },
   setMdRoot: name => kv.set('mdroot', name || null),
   ensure: () => sh.ensure(),                                            // needs a user gesture: call from Enter
 

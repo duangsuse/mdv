@@ -47,31 +47,34 @@ async function scan(keys) {            // 6 workers: load every source, filling 
 const lower = new Map()
 const lo = k => { const s = text(k); if (!s) return ''
   let e = lower.get(k); if (e?.src !== s) lower.set(k, e = { src: s, low: s.toLowerCase() }); return e.low }
-const PIN = 'pin', XREF = 'xref'               // the query language's two pseudo-categories (private: callers get them as lookup's `what`) — ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them
+const PIN = 'pin', XREF = 'xref', DT = 'dt'    // the query language's pseudo-categories (private: callers get them as lookup's `what`) — ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them · ##dt: the docs with an update time, newest first (##dt:2026XXXX: only those matching the mask)
+const dtOf = k => /(?:^|\s)#dt:(\d{8})\b/.exec((text(k) || '').split('\n', 1)[0])?.[1]   // the first line may carry #dt:20261201 (updated that day) next to #id / #q / #img
+const day = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6)
 let refs = null                                // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
 const xrefs = () => { if (refs) return refs; refs = new Map()
   for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]; if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
   return refs }
 const quotedBy = k => [...xrefs().get(k) ?? []]
-// What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories {cat, n (how many docs), what ('pinned' | 'quoted' for the two pseudo ones)}, ##pin first, then ##xref; anything else is hits (capped; `more` = how many were cut)
-const lookup = q => { const typing = /^##(\S*)$/.exec(q)
-  if (typing) return { cats: [...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase()))
-    .map(cat => cat === PIN ? { cat, n: app.pins.length, what: 'pinned' } : cat === XREF ? { cat, what: 'quoted' } : { cat, n: app.idx[cat].length }) }
+// What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories {cat, n (how many docs), what ('pinned' | 'quoted' | 'updated' for the pseudo ones)}, ##dt, ##pin, ##xref in that order; anything else is hits (capped; `more` = how many were cut)
+const lookup = q => { const typing = /^##([^\s:]*)(:\S*)?$/.exec(q)               // (a ##dt:mask is still typing the name)
+  if (typing) return { cats: [DT, ...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase()))
+    .map(cat => cat === PIN ? { cat, n: app.pins.length, what: 'pinned' } : cat === XREF ? { cat, what: 'quoted' } : cat === DT ? { cat, what: 'updated' } : { cat, n: app.idx[cat].length }) }
   const all = search(q), cap = q.startsWith('#') ? 40 : 12; return { hits: all.slice(0, cap), more: Math.max(0, all.length - cap) } }
 const search = q => {                  // all terms must appear (title or body); title matches first
-  const cat = /^##(\S*)\s*/.exec(q), xref = cat?.[1].toLowerCase() === XREF, titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
-  const pool = !cat ? app.docs : cat[1].toLowerCase() === PIN ? app.pins.filter(k => app.docs.includes(k))   // pins that exist, in pin order
+  const cat = /^##([^\s:]*)(?::(\S*))?\s*/.exec(q), name = cat?.[1].toLowerCase(), xref = name === XREF, dt = name === DT, titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
+  const pool = !cat ? app.docs : name === PIN ? app.pins.filter(k => app.docs.includes(k))   // pins that exist, in pin order
     : xref ? app.docs.filter(k => quotedBy(k).length).sort((a, b) => quotedBy(b).length - quotedBy(a).length)   // most quoted first
+    : dt ? app.docs.filter(k => dtOf(k) && [...(cat[2] || '').toUpperCase()].every((c, i) => c === 'X' || c === '?' || c === dtOf(k)[i])).sort((a, b) => dtOf(b).localeCompare(dtOf(a)))   // ##dt:2026XXXX = a mask (X / ? = any digit; shorter = a prefix), newest first
     : app.docs.filter(k => catOf(k).toLowerCase().includes(cat[1].toLowerCase()))
   const terms = q.slice(cat ? cat[0].length : titleOnly ? 1 : 0).toLowerCase().split(/\s+/).filter(Boolean)
   const who = k => { const by = quotedBy(k); return '← ' + by.length + ' · ' + by.map(titleOf).join(' · ') }      // ##xref: how many quote it, and who
-  if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: xref ? who(k) : '' })) : []
+  if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: xref ? who(k) : dt ? day(dtOf(k)) : '' })) : []
   const hits = pool.flatMap(k => {
     const t = titleOf(k).toLowerCase(), b = titleOnly ? '' : lo(k), by = xref ? quotedBy(k).map(x => titleOf(x).toLowerCase()).join('\n') : ''   // reverse lookup: a term can also name a quoting doc
     if (!terms.every(w => t.includes(w) || b.includes(w) || by.includes(w))) return []
     const w = terms.find(w => b.includes(w)), i = w ? b.indexOf(w) : -1
     return [{ k, w, title: terms.every(w => t.includes(w)),
-      snip: xref && i < 0 ? who(k) : i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
-  return xref ? hits : hits.sort((a, b) => b.title - a.title) }
+      snip: xref && i < 0 ? who(k) : dt && i < 0 ? day(dtOf(k)) : i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
+  return xref || dt ? hits : hits.sort((a, b) => b.title - a.title) }
 
-export const docs = { retryMs: 0, ids, text, peek, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy }
+export const docs = { retryMs: 0, ids, text, peek, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy, dtOf }

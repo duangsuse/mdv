@@ -1,6 +1,6 @@
 <!doctype html><meta charset=utf-8><title>mdv</title>
 <link rel=icon href=vendor/logo.svg type=image/svg+xml><link rel=manifest href=manifest.webmanifest><meta name=theme-color content="#1B4B58">
-<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net; font-src 'self' https://cdn.bootcdn.net data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css>
 <body><script src=vendor/mithril.min.js></script>
@@ -11,11 +11,20 @@ import { docs } from './src/docs.js'
 import { cfg, setTme, MdView } from './src/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Tldr, More, Search, Logos, Theme, focusSearch } from './src/header.js'
-import { inf, readSecs, scrollArea, Host, chatDoc, slot } from './src/kit.js'
+import { inf, readSecs, scrollArea, Host, chatDoc, slot, iconfont } from './src/kit.js'
+import { Settings } from './src/settings.js'
+import { Lightbox } from './src/lightbox.js'
 
 // Two columns: left = pinned doc, right = temporary preview. A pane is keyed by its doc, so promoting the right
 // one just changes its slot: the CSS transition slides it over while the old left leaves.
 // The empty right column (on phones: the whole screen, on demand) is the chat's Host — chatDoc() says which document it sits beside.
+const siblings = doc => (app.idx[catOf(doc)] || []).map(t => catOf(doc) + '/' + t)      // the document's category, in order: j / k step through it (wrapping)
+// The line under a document: who quotes it (#q), and where j / k lead (the open one only: they step from it)
+const Foot = { view: ({ attrs: { doc, left } }) => {
+  const by = docs.quotedBy(doc), all = siblings(doc), i = all.indexOf(doc), n = all.length, go = k => ({ title: k, onclick: () => app.promote(k) })
+  return (by.length || (left && n > 1)) && m('.foot', [
+    m('.by', by.length > 0 && ['←', ...by.map(k => m('a', go(k), titleOf(k)))]),
+    left && n > 1 && m('.jk', [['j', all[(i - 1 + n) % n]], ['k', all[(i + 1) % n]]].map(([key, k]) => m('a', { key, ...go(k) }, [m('kbd', key), titleOf(k)])))]) } }
 const Pane = {
   onbeforeremove: ({ dom }) => {                           // wait for the exit animation unless a view transition does it
     if (app.vt) return
@@ -34,7 +43,7 @@ const Pane = {
     return m('.pane', { class: slot ? 'r' : 'l', 'data-doc': doc, style: { '--slot': slot },
       onpointerenter: slot ? e => { e.redraw = false; app.keepPreview() } : null, onpointerleave: slot ? e => { e.redraw = false; app.leave(inf.timing.LEAVE_MS) } : null,   // resting in the preview keeps it; leaving it closes it
       ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof docs.text(doc) == "string" && app.keepScroll(doc, top, frac, inf.timing.SAVE_SCROLL_MS) }) },   // back where this doc was left, once its text is there
-      m('.doc', [m('h1.title', titleOf(doc)), ready ? m(MdView, { src, tldr: app.tldr }) : m('p.empty', '…')])) } }
+      m('.doc', [m('h1.title', titleOf(doc)), ready ? [m(MdView, { src, tldr: app.tldr }), m(Foot, { doc, left: !slot })] : m('p.empty', '…')])) } }
 const Panes = {
   view() {
     if (!app.left) return m('main.panes', m('p.empty', T`${root} 里没有文档`))
@@ -54,8 +63,7 @@ cfg.find = focusSearch                                     // a #tag in a docume
 // <root>index.json: {TI:"网站标题", T_ME:"https://t.me/dsuse/1", NAV_LOGOS:"[:weibo:](链接) …", 分类:[书名…]} — strings are config, arrays are categories
 setTme(new URLSearchParams(location.search).get('T_ME') || index.T_ME)
 app.site = { title: index.TI, logos: index.NAV_LOGOS }
-if (/\[:/.test(index.NAV_LOGOS)) document.head.append(Object.assign(document.createElement('link'),     // icon font, only when used
-  { rel: 'stylesheet', href: 'https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css', crossOrigin: 'anonymous', integrity: 'sha384-rWj9FmWWt3OMqd9vBkWRhFavvVUYalYqGPoMdL1brs/qvvqz88gvLShYa4hKNyqb' }))
+if (/\[:/.test(index.NAV_LOGOS)) iconfont()                 // icon font, only when used
 app.load(Object.fromEntries(Object.entries(index).filter(([, v]) => Array.isArray(v))))
 docs.scan(app.docs).then(() => cfg.rev++)
 if (navigator.serviceWorker) {                             // offline cache (sw.js) — never on localhost, where it would hide edits
@@ -67,16 +75,15 @@ addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch() }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && !(narrow.matches && slot.full) && !document.querySelector('dialog') && !e.target.closest('input,textarea,select,[contenteditable]')) {   // not under a dialog or the phone's fullscreen chat · [ ] = previous / next of the bar (pins, then recents) · j k = previous / next in the category
     const step = (list, d) => { const i = list.indexOf(app.left); if (i >= 0 && list.length > 1) { app.promote(list[(i + d + list.length) % list.length]); e.preventDefault() } }
-    const cat = () => (app.idx[catOf(app.left)] || []).map(t => catOf(app.left) + '/' + t)
     if (e.key === '[') step(app.barDocs, -1); else if (e.key === ']') step(app.barDocs, 1)
-    else if (e.key === 'j') step(cat(), -1); else if (e.key === 'k') step(cat(), 1) } })
+    else if (e.key === 'j') step(siblings(app.left), -1); else if (e.key === 'k') step(siblings(app.left), 1) } })
 
 m.mount(document.body, { view: () => {
   document.documentElement.dataset.theme = app.theme
   document.title = [app.left && titleOf(app.left), app.site.title].filter(Boolean).join(' · ') || 'mdv'
   return [ m('header', { ...unpeek }, m(Search), m(Bar), m('.side', m(Logos), m(Tldr), m(More), m(Theme)), m(Drawer)),
     m('.scrim', { class: app.drawer ? 'on' : '', onclick: () => app.drawer = false }),   // click outside closes
-    m(Panes), m(Host, { name: 'chat-setup' }) ] } })
+    m(Panes), m(Settings), m(Lightbox) ] } })
 
 // The chat is optional: ?chat=no leaves it out altogether (neither its code nor its stylesheet is fetched). Any other ?chat= value is the model id (chat.js).
 // It loads after the reader's first paint and finds its Host divs when it arrives (kit.js: hostOf / the 'host' event).

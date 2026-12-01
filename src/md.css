@@ -1,5 +1,15 @@
 /* Markdown body + TDesktop-style quote. Only uses theme variables. */
-.md{font:16px/1.85 "Noto Sans CJK SC","Noto Sans SC","PingFang SC",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere}
+/* Reading fonts (Latin subsets, vendor/fonts, loaded only when picked in Chat setup): --read goes first, so Latin letters use it and CJK falls through to the system face */
+@font-face{font-family:"Lexend";src:url(../vendor/fonts/lexend-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Literata";src:url(../vendor/fonts/literata-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url(../vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Nunito";src:url(../vendor/fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(../vendor/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+.md{font:calc(16px * var(--z,1))/1.85 var(--read,"Noto Sans CJK SC"),"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere}
+/* CJK + Latin mixing: strict line breaking, autospace between ideographs and letters, hanging punctuation trimmed at line starts, no orphans */
+.md,.title{line-break:strict;text-autospace:normal;text-spacing-trim:trim-start;text-wrap:pretty;font-synthesis:weight}   /* bold may be synthesized (a CJK face often has none), a fake italic is not */
+.md :is(h1,h2,h3),.title{text-wrap:balance;word-break:auto-phrase}
+.md :is(pre,code){text-autospace:no-autospace;font-variant-ligatures:normal}   /* JetBrains Mono's code ligatures (-> => != …) on */
 .md-chunk{margin-bottom:1em}
 .md-chunk>:first-child{margin-top:0} .md-chunk>:last-child{margin-bottom:0}
 .md p{margin:0 0 1em}
@@ -9,7 +19,8 @@
 .md a{color:var(--accent);text-decoration:none} .md a:hover{text-decoration:underline}
 .md h1,.md h2,.md h3,.md h4{color:var(--strong);line-height:1.35;margin:1.6em 0 .6em}
 .md h1{font-size:1.6em} .md h2{font-size:1.35em} .md h3{font-size:1.15em}
-.md code{font:.88em/1 ui-monospace,"JetBrains Mono","Cascadia Code",monospace;color:var(--cyan);background:var(--surface);padding:.15em .4em;border-radius:5px}
+.md pre,.md code{font-family:"JetBrains Mono",ui-monospace,monospace}   /* code is always JetBrains Mono, whatever the reading font */
+.md code{font-size:.88em;line-height:1;color:var(--cyan);background:var(--surface);padding:.15em .4em;border-radius:5px}
 .md pre{background:var(--surface);padding:.9em 1.1em;border-radius:8px;overflow:auto;line-height:1.55}
 .md pre code{background:none;padding:0;color:var(--fg)}
 .md ul,.md ol{padding-left:1.5em;margin:0 0 1em} .md li::marker{color:var(--dim)}
@@ -45,3 +56,26 @@
 .tgq.expanded .q-chev{transform:rotate(180deg)}
 code.doc{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}   /* `xx.md` that is a document: click opens it */
 code.doc:hover{color:var(--accent)}
+.md div.fig,.md span.fig.katex{display:block;margin:1em 0;text-align:center;overflow-x:auto}   /* ```mermaid / ```katex once rendered (md.js fill) */
+.md .fig.done svg{max-width:100%;height:auto}
+.md .fig:not(.done) pre{text-align:left}
+.md .fig .err{text-align:left;color:var(--danger,#e5534b)}
+/* gpu-lexer token types (md.js lex) */
+.md .tk-comment{color:var(--dim);font-style:italic}
+.md .tk-string{color:var(--green)}
+.md .tk-number,.md .tk-constant{color:var(--yellow)}
+.md .tk-keyword{color:var(--red)}
+.md .tk-type{color:var(--cyan)}
+.md .tk-function{color:var(--blue)}
+.md .tk-operator{color:var(--magenta)}
+/* footnotes (md.js: [^1] and its note scroll to each other) */
+.md a[data-go]{cursor:pointer;color:var(--accent);text-decoration:none}
+.md sup a[data-go]{padding:0 .1em}
+.md .footnotes{margin-top:2.5em;font-size:.9em;color:var(--dim)}
+.md .footnotes hr{margin:0 0 .6em}
+.md .footnotes ol{padding-left:1.6em;margin:0}
+.md .footnotes li{margin:.3em 0}
+.md .footnotes a.back{margin-left:.4em}
+.md .hit{animation:fnhit 1.4s ease-out}
+@keyframes fnhit{from{background:color-mix(in srgb,var(--accent) 28%,transparent)}}
+.md img{cursor:zoom-in}.md a img{cursor:pointer}   /* an image opens the lightbox (a linked one follows its link) */

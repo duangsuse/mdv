@@ -15,6 +15,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
   - `##category term`: search within a specific category (type `##` to autocomplete categories)
   - `##pin term`: search only among pinned articles
   - `##xref`: the articles other articles quote with `#q:ID`, most quoted first, with who quotes them; `##xref term` searches among them, and the term may also name a quoting article (reverse lookup)
+  - `##dt`: the articles whose first line carries `#dt:YYYYMMDD` (updated that day), newest first; `##dt term` searches among them
   - `#tag` pills in the body are clickable; `#q:ID` points to the quoted article in the collection (dimmed if not collected); `#id` opens the source link resolved via `?T_ME=…`
 - **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinned articles stay on the left of the top bar and are automatically added to the AI chat context.
 - **Keyboard & progress**: `[` `]` step through the bar (pins, then recents), `j` `k` the previous / next article of the current category (not while typing). Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
@@ -47,7 +48,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
 
 Continue a single topic across multiple articles. Press `Ctrl+J` to file the topic away and start fresh: the 8 most recent topics wait under the title (top left of the chat) and can be switched back to. `>>good` saves the topic as a file (`chat/…`); `>>good <name>` makes it a document `all/<name>` in the docs.
 
-On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Chat setup: enter an API token (OpenRouter `sk-or-…`, ZenMux `sk-payg-…`/`sk-subs-…`, or the Magpie app on this machine `sk-magpie-…`, which listens on `127.0.0.1:3425`) to enable, or click **Try mock mode** for zero-config testing.
+On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Settings (reading fonts, column width and text size; below them the Chat part): enter an API token (OpenRouter `sk-or-…`, ZenMux `sk-payg-…`/`sk-subs-…`, or the Magpie app on this machine `sk-magpie-…`, which listens on `127.0.0.1:3425`) to enable, or click **Try mock mode** for zero-config testing.
 
 **To save chats, edit articles, or batch-generate new documents, open your local collection folder in a Chromium-based browser.**
 

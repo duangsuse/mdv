@@ -12,11 +12,12 @@ const { titleOf, text } = reader
 const params = new URLSearchParams(location.search)
 // What the reader keeps between visits (localStorage, written on assignment): the model list `>>sw` picks from is the presets (inf.MODELS) with the reader's changes on top
 // ({add: [{id, short}], rm: [preset ids]}: only the changes, so new presets still arrive), and the `>>` prompts.
-const prefs = Object.defineProperties({}, stored({ models: { add: [], rm: [] }, prompts: [] }, lsKey))
+const prefs = Object.defineProperties({}, stored({ models: { add: [], rm: [] }, prompts: [], model: '', top: null }, lsKey))
 const models = () => [...inf.MODELS.filter(x => !prefs.models.rm.includes(x.id)), ...prefs.models.add]
 const chat = {
-  provider: '', folder: '', mdRoot: '', setup: false,
-  model: params.get('chat') || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
+  provider: '', folder: '', mdRoot: '',
+  get setup() { return reader.settings }, set setup(v) { reader.settings = v },   // the settings dialog is the reader's; this part of it shows while it is open
+  model: params.get('chat') || models().find(x => x.id === prefs.model)?.id || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
   fold: false, hold: null, follow: { on: true },                           // fold: Ctrl held, assistant messages collapse · hold: {el, off} the Ctrl-clicked message · follow: the log sticks to its bottom
   input: '', draft: '', effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
@@ -34,7 +35,7 @@ api.recents().then(r => { chat.recent = r; m.redraw() })
 // ---- the session: one for everything, loaded from the autosave ----
 let uid = 0
 const session = { msgs: [], injected: [], busy: null, queued: false, ask: null, good: '', autoed: new Set() }   // good: the file it was saved to by >>good · autoed: documents >>md already sent
-api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }); stick(); m.redraw() })   // (no top-level await: the reader mounts us as soon as this file has run)
+api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }); if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }; m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
 let warned = false
 const keep = () => api.keep(session.msgs.length ? session : null).then(ok => { if (!ok && !warned) { warned = true; say('会话未能持久化'.T) } })
 let keptAt = 0, keptT                                                              // while a reply runs it is stored after each model turn (at most every 2 s, the last one always), so a reload mid-task keeps what was done
@@ -56,6 +57,12 @@ const shown = doc => [doc, ...session.injected.filter(k => k !== doc)]          
 const follow = chat.follow
 const stick = () => { follow.on = true; requestAnimationFrame(() => { const l = log(); l && (l.scrollTop = l.scrollHeight) }) }
 let lastTop = 0
+// The log's scroll position outlives the chat's remounts and a reload. The replies are laid out late (markdown, fonts), so a restored position is held for 1.5 s while the log grows
+// (Chat.oncreate's ResizeObserver re-applies it; those programmatic scrolls are not saved) and let go at the first wheel / touch / press.
+const memo = { settle: null, at: () => null, top: () => prefs.top,
+  hold: top => { memo.settle = { top, until: performance.now() + 1500 }; const l = log(); if (l) l.scrollTop = top },
+  active: () => memo.settle && performance.now() < memo.settle.until ? memo.settle : null,
+  save: top => { if (memo.active()) return; clearTimeout(memo.t); memo.t = setTimeout(() => prefs.top = follow.on ? null : Math.round(top), 300) } }
 document.addEventListener('scroll', e => { const l = e.target; if (!l.matches?.('.chat .log')) return
   const gap = l.scrollHeight - l.clientHeight - l.scrollTop
   if (gap < 8) follow.on = true; else if (l.scrollTop < lastTop - 1) follow.on = false
@@ -205,7 +212,7 @@ const CMDS = {
       const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
       let mod = models().find(y => y.short === k || y.id === k)
       if (!mod) { if (pre) { prefs.models = { ...prefs.models, rm: prefs.models.rm.filter(id => id !== pre.id) }; mod = pre } else { mod = { id: k, short: k.split('/').pop() }; prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
-      chat.model = mod.id; say(T`模型: ${mod.id}`) } },
+      chat.model = prefs.model = mod.id; say(T`模型: ${mod.id}`) } },
   good: { is: /^good$/, taps: () => [['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T]], run: name => good(name) },
   set: { is: /^set(up)?$/, taps: () => [['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T]], run: () => openSetup() },
   N: { is: /^(10|\d)$/, taps: () => [['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]], also: ['>>0', '>>1', '>>2'],
@@ -312,11 +319,11 @@ addEventListener('keyup', e => { if (e.key === 'Control') unfold() })
 addEventListener('blur', unfold)
 addEventListener('focusin', () => { if (chat.fold && typing()) unfold() })
 
-// TLDR's main button (the reader's 'chat' event): the chat setup, or on phones (once configured) the fullscreen chat
-const openSetup = () => { chat.setup = true }                                    // (its dialog is chat-view.js's: it opens on the flag)
+// TLDR's main button (the reader's 'chat' event, phones): the settings, or once configured the fullscreen chat
+const openSetup = () => { chat.setup = true }
 const tldrMain = () => { if (narrow.matches && slot.ready) slot.full = !slot.full; else openSetup() }
 on('send', text => { chat.input = text; submit() })                              // the black-box seam (test/): 'send' types a line and presses Enter, 'done' (emitted by run) carries the finished reply
-on('chat', what => { what === 'setup' ? openSetup() : tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)
+on('chat', () => { tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)
 // what chat-view.js reads and calls
 export { chat }
-Object.assign(chat, { session, shown, drop, askSelection, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })
+Object.assign(chat, { memo, session, shown, drop, askSelection, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })

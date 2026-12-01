@@ -73,13 +73,13 @@ const slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines
 export const TOOLS = [
   { name: 'ls', args: 'path?', at: 'cat', description: 'List categories ("") or documents in a category ("分类/").',
     run: (a, c) => (c.p[0] ? (reader.cats[c.p[0]] || []).map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' },   // the drawer's own index: what the reader sees
-  { name: 'grep', args: 'pattern', open: true, description: 'Search documents. Syntax: words (all match title/body), "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##" (list categories).',
+  { name: 'grep', args: 'pattern', open: true, description: 'Search documents. Syntax: words (all match title/body), "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##dt words" or "##dt:2026XXXX words" (docs with an update time, newest first; X in the mask = any digit; the first line may carry #dt:YYYYMMDD), "##" (list categories).',
     run: a => {                                                                    // the Ctrl K box, same lookup and same facts per hit
       let q = a.pattern.trimStart(); const { lookup, quotedBy } = reader
-      if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
+      if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).split(':')[0].toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
       const r = lookup(q)
-      if (r.cats) return r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.n + ' docs')).join('\n') || 'no matches'
-      const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length].filter(Boolean)
+      if (r.cats) return r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.what === 'updated' ? 'documents with an update time (#dt:YYYYMMDD)' : x.n + ' docs')).join('\n') || 'no matches'
+      const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length, reader.dtOf(k) && 'updated ' + reader.dtOf(k)].filter(Boolean)
       return r.hits.map(h => h.k + '.md' + (flags(h.k).length ? ' [' + flags(h.k).join(', ') + ']' : '') + (h.snip ? ': ' + h.snip : '')).concat(r.more ? `… ${r.more} more` : []).join('\n') || 'no matches' } },
   { name: 'read', args: 'path offset?:integer limit?:integer', at: 'doc', description: `Read a document (分类/文.md). At most ${inf.MAX_READ} chars per call: a longer one is cut at a line and says where to continue; offset (first line, from 1) and limit (max lines) read a part.`,
     run: async (a, c) => { const x = await sh.cat(c.file); if (x == null) throw new Error('not found: ' + c.p.join('/')); return slice(x, a.offset, a.limit) } },

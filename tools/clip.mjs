@@ -9,7 +9,7 @@
 //    flat: string values = config variables (env, currently T_ME), array values = categories.
 // tg-copy.sh drives TG's context menu (copy link, then copy text) through keyd.
 import fs from 'node:fs'; import path from 'node:path'; import { spawn } from 'node:child_process'
-const self = import.meta.filename, DOC = path.join(import.meta.dirname, '..', 'doc'), LAST = path.join(DOC, '.last')
+const self = import.meta.filename, DOC = path.join(import.meta.dirname, '..', process.env.MDROOT || 'doc'), LAST = path.join(DOC, '.last')
 const E = { gt: '>', lt: '<', quot: '"', amp: '&', '#39': "'", nbsp: ' ' }
 const T = /《([^《》\n]+?)(?:\s*[:：]{2}\s*([^《》\n]*))?》/
 // header lines, any order: [ N 张图片 ] · [date] banner · "> reply" (after banner) · the 《…》 title line

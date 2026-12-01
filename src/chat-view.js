@@ -1,6 +1,6 @@
 // Chat views: the log, the head (topics, changes), the input, the setup dialog, mounted in the reader's Host divs (kit.js: the chat seam). Only draws: state and actions are chat.js's `chat`
 // (chat.session is the transcript), anchors and gestures that reach into the document are there too.
-import { inf, reader, slot, chatDoc, hostOf, on, T, cx, narrow, coarse, MdView, IcoChev, ui, readLabel } from './kit.js'
+import { inf, reader, slot, chatDoc, hostOf, on, T, cx, narrow, coarse, MdView, IcoChev, ui, readLabel, iconfont } from './kit.js'
 import { changes, revert, revertAll, totals } from './changes.js'
 import { api, parts } from './chat-api.js'
 import { toolOf, labelOf } from './chat-tools.js'
@@ -77,7 +77,7 @@ const place = el => { const box = el.parentNode, at = [...box.querySelectorAll('
 // The context, one row per document (the open one first): its share of the context's text on the right, and its reading time. A click takes any but the open one out.
 const Context = doc => { const keys = chat.shown(doc), len = k => (reader.text(k) || '').length, all = keys.reduce((n, k) => n + len(k), 0)
   return m('.inj', { key: 'inj' }, m('.k', '上文'.T), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => chat.drop(k) : null },
-    m('span.t', titleOf(k)), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
+    m('span.t', k), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
 // A double click inside a reply's selection (the browser narrows it to one word) asks about the whole selection: "{selection} ?". (The press that starts the double click collapses the selection before 'dblclick' fires, so it is kept from the first press.)
 let selAtDown = ''
 document.addEventListener('mousedown', e => { if (e.detail !== 1) return; const s = getSelection(); selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
@@ -123,9 +123,13 @@ const Changes = () => { const fs = Object.entries(changes.files), { add, del } =
         m('button.rv', { title: '撤回这一个'.T, onclick: () => undo(f) }, '↶')]))),
       m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => chat.say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
 
+// A double click counts across the full width of a row: a bubble of yours is only as wide as its text, so a click beside it (in the log's blank space, level with it) is handed to the row.
+const rowOf = e => { if (e.target.closest('.msg')) return; e.redraw = false
+  ;[...e.currentTarget.querySelectorAll('.msg.u,.msg.a')].find(r => { const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY <= b.bottom })?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY })) }
+const free = e => { e.redraw = false; chat.memo.settle = null }                  // the reader took over the scrolling: stop holding the restored position
 const Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
-  oncreate: v => { chat.stick()   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
-    const doc = v.dom.querySelector('.log > .doc'); if (doc) (v.state.ro = new ResizeObserver(() => { if (chat.follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight })).observe(doc) },
+  oncreate: v => { if (chat.follow.on) chat.stick(); else chat.memo.hold(chat.memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
+    const doc = v.dom.querySelector('.log > .doc'); if (doc) (v.state.ro = new ResizeObserver(() => { if (chat.follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight; else if (chat.memo.active()) doc.parentNode.scrollTop = chat.memo.active().top })).observe(doc) },
   onremove: v => v.state.ro?.disconnect(),
   onupdate: () => chat.auto(chatDoc()),
   view: () => {
@@ -147,7 +151,7 @@ const Chat = {                                                                  
           chat.effortDefault && m('i.eff', { title: T`默认推理深度: ${chat.effortDefault}` }, inf.MOON[chat.effortDefault]),
           chat.clock != null && m('span.clk', { class: t.busy ? 'on' : '' }, clockOf(chat.clock))])]),
       panel,
-      m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea() }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
+      m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(chat.memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
         arch,
         Context(doc),
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
@@ -175,28 +179,29 @@ const Chat = {                                                                  
 
 // ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
 const form = { token: '', err: '', docs: [], pick: '' }
-const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes('doc/') ? 'doc/' : form.docs[0] || ''; m.redraw() }
+const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''; m.redraw() }
 const finish = async () => { const tok = form.token.trim(); if (tok) chat.configure(await api.setup(tok)); (chat.setup = false); form.token = ''   // an empty box keeps the saved token
-  if (form.pick && form.pick !== (chat.mdRoot || 'doc/')) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
+  if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
   m.redraw(); if (tok && slot.ready) chat.say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
 const clearToken = async () => { chat.configure(await api.setup('')); form.token = ''; chat.say('已清除 token'.T) }
-// a native modal <dialog>: the top layer, the focus trap, the inert page and Esc come with it; .out plays the exit animation before Mithril removes it
-const outside = e => { const r = e.currentTarget.getBoundingClientRect(); return e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) }
-const Setup = { view: () => chat.setup &&
-  m('dialog.setup', { oncreate: v => { v.dom.showModal(); form.err = ''; loadDocs() }, oncancel: e => { e.preventDefault(); (chat.setup = false) }, onclick: e => outside(e) && (chat.setup = false),
-    onbeforeremove: v => { v.dom.classList.add('out'); return new Promise(r => setTimeout(r, 80)) } }, [          // no <form>/password field: Chrome would offer to save a "password"
-    m('h3', 'Chat 初始设置'.T),
-    m('label', 'token', m('input.secret', { type: 'text', autofocus: true, name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,
+// The chat's part of the settings dialog (the reader's: settings.js renders the dialog and a Host for this); it is mounted while the dialog is open. 完成 arrives as the 'settings' 'done' event.
+// things to try, for reading (icon font classes · link · label · what it is)
+const TRY = [['fa-solid fa-moon', 'https://darkreader.org/', '全局暗色模式', 'Dark Reader: dark mode on every site'], ['fa-solid fa-highlighter', 'https://info-lens.app/', 'token信息高亮', 'Info Lens: highlights what a token or number means'],
+  ['fa-brands fa-telegram', 'https://instantview.telegram.org/', '多语言读者', 'Telegram Instant View: zero-friction reading of web media'], ['fa-solid fa-book-open', 'https://sspai.com/post/39491', '中文读者', 'sspai: reading Chinese web media without friction']]
+const Setup = { oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.querySelector('.secret')?.focus() },
+  view: () => m('.chat-setup', [
+    m('label', 'token', m('input.secret', { type: 'text', name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,     // no <form>/password field: Chrome would offer to save a "password"
       placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : 'OpenRouter / ZenMux token · Magpie本机'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
     m('.det', '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
+    m('.row.links', TRY.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon }), label.T]))),
     m('.row', [
       m('button', { onclick: async () => { try { chat.folder = await api.pickFolder(); form.err = ''; await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
         chat.folder ? T`文件夹: ${chat.folder}` : '打开 chat 文件夹…'.T),
       slot.ready ? m('button', { onclick: clearToken }, '清除 token'.T) : m('button', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试'.T)]),
     form.docs.length > 0 && m('label', 'mdRoot(文档目录)'.T, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
       form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
-    form.err && m('.det', form.err),
-    m('.row', [m('button', { onclick: () => (chat.setup = false) }, '取消'.T), m('button.go', { onclick: finish }, '完成'.T)])]) }
+    form.err && m('.det', form.err) ]) }
+on('settings', what => what === 'done' && finish())
 
 // ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
 const mountAt = (name, root) => { let at = null

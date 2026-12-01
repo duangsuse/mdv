@@ -69,12 +69,14 @@ export const stored = (defaults, ns = '') => Object.fromEntries(Object.entries(d
 export const emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
 export const on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
 
+const HOME = ['all/home', 'all/about']      // the documents a root may have for a new reader: opened first, and the recent bar's start
 export const app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
   left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)
   drawer: false, sticky: false,             // sticky: opened by click (a hover-opened drawer closes when the pointer leaves)
   barCount: 0, q: '', lastQ: '',             // q: the search box text (a #tag in a document fills it) · lastQ: the last query the box was left with (chat >>N)
   site: {},                                 // {title, logos} from index.json (TI, NAV_LOGOS)
+  settings: false,                          // the settings dialog is open (settings.js; the chat opens it too, through `reader`)
   vt: false,                                // vt: a view transition is animating (leaving panes needn't wait)
 
   get docs() { return Object.entries(this.idx).flatMap(([c, ts]) => ts.map(t => c + '/' + t)) },
@@ -102,8 +104,9 @@ export const app = {
 
   load(idx) { // the whole index replaced (start-up, rescan, docs removed): forget stale keys — unless the folder is still pending (its documents only look stale)
     this.idx = idx; const ok = k => this.docs.includes(k), lost = !ok(this.left)
-    if (lost) this.left = this.docs[0] || ''
-    if (!pending) { this.pins = this.pins.filter(ok); this.history = this.history.filter(ok).slice(0, 5) }
+    if (lost) this.left = HOME.find(ok) || this.docs[0] || ''
+    if (!pending) { if (!ls[(ns || lsKey) + 'history'] && HOME.some(ok)) this.history = HOME.filter(ok)       // a new reader's recent bar: the root's own all/home and all/about, when it has them
+      this.pins = this.pins.filter(ok); this.history = this.history.filter(ok).slice(0, 5) }
     if (!(lost && pending)) this.visit(this.left)        // a stand-in doc does not enter history
     if (!pending || ok(hashDoc())) this.syncUrl(true) }, // pending: the #hash keeps the wanted doc until rescan can open it
 
