@@ -1,6 +1,6 @@
 // Chat views: the log, the head (topics, changes), the input, the setup dialog, mounted in the reader's Host divs (kit.js: the chat seam). Only draws: state and actions are chat.js's `chat`
 // (chat.session is the transcript), anchors and gestures that reach into the document are there too.
-import { inf, reader, slot, chatDoc, hostOf, on, T, cx, narrow, coarse, MdView, IcoChev, ui } from './kit.js'
+import { inf, reader, slot, chatDoc, hostOf, on, T, cx, narrow, coarse, MdView, IcoChev, ui, readLabel } from './kit.js'
 import { changes, revert, revertAll, totals } from './changes.js'
 import { api, parts } from './chat-api.js'
 import { toolOf, labelOf } from './chat-tools.js'
@@ -17,10 +17,10 @@ const showAnchors = el => { const box = log()?.getBoundingClientRect(); if (!box
 const jump = (doc, a, b, opened) => {
   const same = doc === chatDoc()
   if (narrow.matches && slot.full) { slot.full = false; m.redraw.sync() }          // phones: an anchor leads to the document, so the chat steps aside
-  if (!same && !opened) { reader.open(doc); return void setTimeout(() => jump(doc, a, b, true), 450) }   // the anchor belongs to another document: open it, then point
+  if (!same && !opened) { reader.open(doc); return void setTimeout(() => jump(doc, a, b, true), inf.timing.JUMP_MS) }   // the anchor belongs to another document: open it, then point
   const hit = ui.rangeFor(doc, a, b); if (!hit) return
   const { r, pane } = hit; ui.scrollToRange(pane, r, .4)
-  if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), 3500) }
+  if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), inf.timing.ANCHOR_MS) }
   else ui.select(r) }
 const pointAt = (a, doc) => { const [x, y] = ui.spanOf(a); jump(ui.docOf(a) || doc, x, y) }
 
@@ -74,19 +74,27 @@ const place = el => { const box = el.parentNode, at = [...box.querySelectorAll('
   if (was) el.style.transition = 'none'                                            // it appears where it is, it does not fly in from the corner
   el.hidden = false; el.style.height = q.height + 'px'; el.style.transform = `translate(${q.right - b.left}px, ${q.top - b.top}px)`
   if (was) { void el.offsetWidth; el.style.transition = '' } }
+// The context, one row per document (the open one first): its share of the context's text on the right, and its reading time. A click takes any but the open one out.
+const Context = doc => { const keys = chat.shown(doc), len = k => (reader.text(k) || '').length, all = keys.reduce((n, k) => n + len(k), 0)
+  return m('.inj', { key: 'inj' }, m('.k', '上文'.T), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => chat.drop(k) : null },
+    m('span.t', titleOf(k)), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
+// A double click inside a reply's selection (the browser narrows it to one word) asks about the whole selection: "{selection} ?". (The press that starts the double click collapses the selection before 'dblclick' fires, so it is kept from the first press.)
+let selAtDown = ''
+document.addEventListener('mousedown', e => { if (e.detail !== 1) return; const s = getSelection(); selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
+const narrowed = () => { const w = getSelection().toString().trim(), was = selAtDown.trim(); selAtDown = ''; return w && was.length > w.length && was.includes(w) ? was : '' }
 const Assistant = { view: ({ attrs: { msg } }) => { const t = chat.session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
   if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
   let left = msg.shown ?? Infinity; const typing = left !== Infinity    // the typewriter (chat.js): how many more characters of prose may show; a tool block comes out once the prose before it has
   const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
     const shown = s.text.slice(0, Math.max(0, left)); left -= s.text.length
-    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: typing ? 'writing' : '', 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget; copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
+    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: typing ? 'writing' : '', 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed(); if (sel) { e.preventDefault(); getSelection().removeAllRanges(); return chat.askSelection(sel) } copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
   return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
 
 // The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
 const topics = ui.menu(0), when = at => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
 const hover = (e, open) => { if (e.pointerType !== 'mouse') return; e.redraw = false; clearTimeout(hover.t)
-  hover.t = setTimeout(() => { if (open && !chat.list) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : 250) }   // reset the highlight only when the list opens: the list itself hears this too, and must not undo a row the pointer already reached
+  hover.t = setTimeout(() => { if (open && !chat.list) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : inf.timing.TOPICS_CLOSE_MS) }   // reset the highlight only when the list opens: the list itself hears this too, and must not undo a row the pointer already reached
 const Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? '话题 · 未保存'.T : '话题'.T
   const shut = () => { chat.list = false; m.redraw() }
   // A mouse opens the list by resting on the title (inf.timing.HOVER_MS, like the pills) and closes it a moment after leaving the title and the list (the "+" is neither); touch / keyboard click toggles
@@ -116,13 +124,13 @@ const Changes = () => { const fs = Object.entries(changes.files), { add, del } =
       m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => chat.say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
 
 const Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
-  oncreate: v => { if (narrow.matches) v.dom.querySelector('.say')?.focus(); chat.stick()   // phones: the chat was opened on purpose. Desktop: it remounts whenever a hover preview closes, and taking the focus then would stop the reader's j k [ ] keys
+  oncreate: v => { chat.stick()   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
     const doc = v.dom.querySelector('.log > .doc'); if (doc) (v.state.ro = new ResizeObserver(() => { if (chat.follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight })).observe(doc) },
   onremove: v => v.state.ro?.disconnect(),
   onupdate: () => chat.auto(chatDoc()),
   view: () => {
     const doc = chatDoc(); if (!doc) return null                                   // (the reader is about to remove the Host)
-    const t = chat.session, d = chat.draft, st = chat.staged
+    const t = chat.session, d = chat.draft
     const [chip, panel] = Changes(), arch = Archive(doc)
     let at = ''                                                                   // the session spans documents: a divider where the open one changes
     const rows = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
@@ -141,11 +149,9 @@ const Chat = {                                                                  
       panel,
       m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea() }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
         arch,
-        t.injected.length > 0 && m('.inj', { key: 'inj' }, T`上文 · ${t.injected.map(titleOf).join('、'.T)}`),
+        Context(doc),
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
         rows,
-        st && m('.msg.t', { key: 'inject', onclick: () => chat.staged = null },       // >>N: a centred preview in the log; click withdraws it
-          m('.k', '注入 · 下次发送时带上'.T), st.keys.map(k => m('.i', titleOf(k), m('span', ((text(k) || '').length / 1000).toFixed(1) + 'k')))),
         m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
       m('.foot', [
         chat.note && m('.note', chat.note),
@@ -153,7 +159,7 @@ const Chat = {                                                                  
         (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
           onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); chat.submit() } } }),
-        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: chat.pending() ? '等待审批: >>y 批准 · >>n 拒绝'.T : '>> 命令 · Enter 发送 · Shift+Enter 换行'.T, name: 'say', autocomplete: 'off', spellcheck: false,
+        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: chat.pending() ? '等待审批: >>y 批准 · >>n 拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
           oninput: e => { chat.input = e.target.value
             if ((!e.inputType || e.inputType === 'insertReplacementText') && chat.picks().includes(chat.input)) chat.submit() },        // picked from the datalist
           onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''; if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them

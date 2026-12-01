@@ -40,7 +40,7 @@ Enter 提交修改 · Esc / 离开 撤销 · 双击复制	Enter: resubmit · Esc
 注入 · 下次发送时带上	Queued context · Sent with next message
 待发送	Draft
 Ctrl+Enter 发送 · Esc 返回输入框	Ctrl+Enter: send · Esc: return to input
->> 命令 · Enter 发送 · Shift+Enter 换行	>> commands · Enter: send · Shift+Enter: new line
+>> 命令 · Enter 发送 · [ ] j k 换着读	>> commands · Enter: send · [ ] j k: Navigate
 mock 模式已就绪	Mock mode ready
 已保存 token	Token saved
 Chat 初始设置	Chat setup
@@ -65,6 +65,7 @@ mdRoot(文档目录)	Docs folder (mdRoot)
 撤回失败: {}	Revert failed: {}
 {} 个文件	{} file(s)
 上文 · {}	Context · {}
+上文	Context
 推理深度 · {}	Reasoning effort · {}
 文件夹: {}	Folder: {}
 最近与固定	Pins and recent

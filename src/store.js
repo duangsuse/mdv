@@ -87,16 +87,18 @@ export const app = {
   preview(k) { if (k !== this.left && k !== this.right) this.show(this.left, k, false) },     // no view transition: hover must stay light
   follow(k) { narrow.matches ? this.promote(k) : this.preview(k) },                           // a link inside a doc
   promote(k) { if (k !== this.left || this.right) this.show(k) },
-  hover(k, after, ms) { clearTimeout(this.hovering); this.hovering = setTimeout(() => { this.preview(k); after?.() }, ms) },   // pills, drawer items, search hits
+  hover(k, after, ms) { clearTimeout(this.hovering); clearTimeout(this.leaving); this.hovering = setTimeout(() => { const r = this.right; this.preview(k); if (this.right !== r) this.byHover = true; after?.() }, ms) },   // pills, drawer items, search hits (byHover: this preview is a hover's, so leaving it closes it; a link's preview stays)
   unhover() { clearTimeout(this.hovering) },
+  keepPreview() { clearTimeout(this.leaving) },
+  leave(ms) { clearTimeout(this.leaving); if (this.right && this.byHover) this.leaving = setTimeout(() => { if (this.byHover) { this.closePreview(); m.redraw() } }, ms) },     // the pointer left an item / the preview pane
   closePreview() { if (this.right) this.show(this.left) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
-    emit('pin', { k, on }) },                        // the chat stages pinned docs as context (kit.js: the chat seam)
+    emit('pin', { k, on }) },                        // a pinned doc is chat context: the chat appends / drops it (kit.js: the chat seam)
   markRead(k) { if ((this.read[k] || 0) < 100) this.read = lastN({ ...this.read, [k]: 100 }, 200) },     // read without scrolling: it fits one screen and stayed open for its expected reading time
-  keepScroll(k, top, frac = null) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
+  keepScroll(k, top, frac = null, ms = 0) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
     const { [k]: _, ...rest } = this.scroll; this.scroll = lastN({ ...rest, [k]: top }, 60)
     if (frac != null) this.read = lastN({ ...this.read, [k]: Math.round(Math.max(0, Math.min(1, frac)) * 100) }, 200)   // read: where each scrollable doc was left, in % (the tint on pills / rows; null while the layout settles = unchanged)
-    m.redraw() }, 250) },
+    m.redraw() }, ms) },
 
   load(idx) { // the whole index replaced (start-up, rescan, docs removed): forget stale keys — unless the folder is still pending (its documents only look stale)
     this.idx = idx; const ok = k => this.docs.includes(k), lost = !ok(this.left)
@@ -108,7 +110,7 @@ export const app = {
   show(left, right = null, transition = true) { // the only place that changes what is open
     const slide = left === this.right && left !== this.left       // promoted pane slides (CSS) instead of cross-fading
     const apply = () => {
-      this.left = left; this.right = right
+      this.left = left; this.right = right; this.byHover = false
       this.visit(left)                                  // only a pinned/replaced doc enters history, hover previews don't
       this.syncUrl(); m.redraw.sync() }
     this.vt = transition && !slide && !!document.startViewTransition

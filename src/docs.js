@@ -5,7 +5,7 @@ import { app, root, WORK, catOf, titleOf, hashDoc, overlay, merge } from './stor
 
 // Markdown sources: fetched once, cached; `#id:N` index so `#q:N` tags can open that doc.
 const pathOf = k => root + k + '.md'
-const cache = new Map(), pull = k => sh.cat(pathOf(k)).then(t => t ?? '', () => '')
+const cache = new Map(), pull = k => sh.cat(pathOf(k)).catch(() => null)             // null: not there (yet) — never cached, see load
 const ids = {}
 const idOf = (k, t) => { for (const [n, v] of Object.entries(ids)) if (v === k) delete ids[n]       // each doc's leading "#id:N" → ids[N] = key
   const id = /^#id:(\d+)/.exec(t ?? '')?.[1]; if (id) ids[id] = k }
@@ -27,11 +27,13 @@ const rescan = async () => { const extra = await overlay(); if (!extra) return  
   app.load(merge(app.idx, extra))
   if (want && want !== app.left && app.docs.includes(want)) app.show(want)   // the doc the URL asked for was in the folder: open it now
   const keys = Object.entries(extra).flatMap(([c, fs]) => fs.map(f => c + '/' + f)); let i = 0
-  for (let w = 0; w < 6; w++) (async () => { for (let k; (k = keys[i++]);) put(k, await pull(k)) })() }      // 6 at a time, as scan does
+  for (let w = 0; w < 6; w++) (async () => { for (let k, t; (k = keys[i++]);) if ((t = await pull(k)) != null) put(k, t) })() }      // 6 at a time, as scan does
 const peek = k => cache.get(k)         // what is loaded, without asking for more
 const loading = new Map()                     // one fetch per document, however many ask; a text put meanwhile (the chat wrote it) wins over the fetched one
+// a failed fetch is forgotten after docs.retryMs (kit.js: inf.timing.RETRY_MS; docs.js sits below it), and the next draw asks again
 const load = k => loading.get(k) ?? (loading.set(k, pull(k).then(t => { loading.delete(k)
-  if (cache.get(k) == null) { cache.set(k, t); idOf(k, t); refs = null } return cache.get(k) })), loading.get(k))
+  if (t == null && cache.get(k) == null) setTimeout(() => { if (cache.get(k) == null) cache.delete(k); m.redraw() }, docs.retryMs)
+  else if (cache.get(k) == null) { cache.set(k, t); idOf(k, t); refs = null } return cache.get(k) })), loading.get(k))
 const text = k => {                    // string once loaded, null while loading
   if (!cache.has(k)) { cache.set(k, null); load(k).then(() => m.redraw()) }
   return cache.get(k) }
@@ -72,4 +74,4 @@ const search = q => {                  // all terms must appear (title or body);
       snip: xref && i < 0 ? who(k) : i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
   return xref ? hits : hits.sort((a, b) => b.title - a.title) }
 
-export const docs = { ids, text, peek, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy }
+export const docs = { retryMs: 0, ids, text, peek, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy }

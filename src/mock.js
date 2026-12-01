@@ -59,13 +59,13 @@ const call = (name, args) => ({ id: 'call_' + Math.random().toString(36).slice(2
 const strOf = x => typeof x.content === 'string' ? x.content : x.content?.map?.(c => c.text ?? '').join('') ?? ''
 
 // The mock model: async-iterates text deltas (strings), thinking deltas ({think}) and tool calls ({id, name, args}) for pi's context.
-// The system prompt carries the documents as sections: "# DOC 分类/文" (hashline-numbered), "# CONTEXT 分类/文"…, "# ANCHOR".
+// The system prompt carries the documents as sections: "# DOC 分类/文" (hashline-numbered), "# OPEN 分类/文" (which of them is open on screen), "# ANCHOR".
 async function* mockReply({ systemPrompt: sys = '', messages, tools = [] }, { effort, signal }) {
   const lastUser = messages.findLastIndex(x => x.role === 'user'), q = strOf(messages[lastUser] ?? { content: '' })
   const results = messages.slice(lastUser + 1).filter(x => x.role === 'toolResult').map(x => strOf(x))
-  const parts = sys.split(/\n\n(?=# (?:DOC|CONTEXT|ANCHOR)\b)/), doc = parts.find(x => x.startsWith('# DOC ')) ?? ''
+  const parts = sys.split(/\n\n(?=# (?:DOC|OPEN|ANCHOR)\b)/), open = parts.find(x => x.startsWith('# OPEN '))?.slice(7), docs = parts.filter(x => x.startsWith('# DOC ')), doc = docs.find(x => x.startsWith('# DOC ' + open + '\n')) ?? ''
   const L = [...doc.matchAll(/^(\d+)\| (.*)$/gm)].filter(x => x[2].trim()).map(x => ({ n: +x[1], t: x[2] }))
-  const ctx = parts.filter(x => x.startsWith('# CONTEXT ')).map(x => x.slice(10, x.indexOf('\n')))
+  const ctx = docs.filter(x => x !== doc).map(x => x.slice(6, x.indexOf('\n')))
   const anchors = [...q.matchAll(/\[\[L\d+(?:-L?\d+)?\]\]/g)].map(x => x[0])
   const only = parts.some(x => x.startsWith('# ANCHOR')), allowed = new Set(tools.map(t => t.name))
   const script = !anchors.length && SCRIPTS.find(([re]) => re.test(q))?.[1]

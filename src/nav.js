@@ -1,6 +1,6 @@
 // Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
-import { app, cx, titleOf } from './store.js'
-import { docItem, readLabel } from './kit.js'
+import { app, cx, titleOf, narrow } from './store.js'
+import { docItem, readLabel, inf } from './kit.js'
 
 // Attrs to spread on an element. Use with CSS `touch-action:none; user-select:none` on that element.
 // Drag a handle vertically; reports whole `step`s moved since pointerdown.
@@ -26,7 +26,7 @@ let peeking
 const pillsEnd = bar => Math.max(0, ...[...bar.children].slice(0, app.barCount).map(p => p.getBoundingClientRect().right))   // only the space after the last pill counts, not the gaps
 const peek = {
   onpointermove: e => { e.redraw = false; clearTimeout(peeking)
-    if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, 100) },
+    if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, inf.timing.PEEK_MS) },
   onpointerleave: () => clearTimeout(peeking) }
 export const unpeek = { onpointerleave: () => { clearTimeout(peeking); if (app.drawer && !app.sticky) app.drawer = false } }
 
@@ -35,7 +35,7 @@ export const Bar = {
   onupdate({ dom }) { this.fit(dom) },
   fit(bar) { // pills still on the first row (the bar clips the wrapped ones) are the visible ones
     const box = bar.getBoundingClientRect()
-    const n = [...bar.children].filter(p => { const r = p.getBoundingClientRect(); return r.top < box.top + 4 && r.right <= box.right + 1 }).length
+    const n = narrow.matches ? bar.children.length : [...bar.children].filter(p => { const r = p.getBoundingClientRect(); return r.top < box.top + 4 && r.right <= box.right + 1 }).length
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
   view: () => m('nav.bar', { 'aria-label': '最近与固定'.T, ...peek }, app.barDocs.map((k, i) =>
     m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }

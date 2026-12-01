@@ -57,14 +57,14 @@ export const sh = {
     return { text: w, from: w == null ? null : 'web' } },
   cat: path => sh.read(path).then(r => r.text),
   async set(path, text) { const p = split(path), name = p.pop(), d = await walk(p, true)
-    if (!d) throw new Error('no folder opened (right-click TLDR → open folder)')
+    if (!d) throw new Error('no folder opened (try >>set / TLDR menu)')
     const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close() },
   async ls(path, webToo = true) { const p = split(path)
     const names = await safe(async () => { const d = await walk(p, false); if (!d) return null; const out = []
       for await (const [name, h] of d.entries()) out.push(name + (h.kind === 'directory' ? '/' : '')); return out.sort() })
     return names ?? (webToo ? web.ls(path) : []) },
   async rm(path, recursive = false) { const p = split(path), name = p.pop(); await safe(async () => (await walk(p, false))?.removeEntry(name, { recursive })) },   // a folder that still has files only goes with recursive
-  async mkdir(path) { if (!await walk(split(path), true)) throw new Error('no folder opened (right-click TLDR → open folder)') },
+  async mkdir(path) { if (!await walk(split(path), true)) throw new Error('no folder opened (try >>set / TLDR menu)') },
   async mv(from, to) { const p = split(from), name = p.pop(), src = await walk(p, false), dir = src && await src.getDirectoryHandle(name)   // a folder's whole tree into `to` (merging), then the original goes
     if (!dir) throw new Error('not found: ' + from)
     const copy = async (a, b) => { for await (const [n, h] of a.entries()) {

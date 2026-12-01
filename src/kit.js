@@ -21,8 +21,8 @@ export const inf = {
   MOON: { low: '🌑', medium: '🌓', high: '🌔', xhigh: '🌝', max: '🔥' },   // reasoning effort, as shown
   // chat · what it says to the model
   SYS: `Reading and document-processing assistant. Reply in the reader's language.
-Documents are 分类/文.md; the open document (# DOC) is line-numbered ("12| text").
-Anchors (for # DOC only): cite as [[L12-L18]] (or [[L12]]), written bare: never inside backticks, bold or a link. Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`,
+Documents are 分类/文.md. The ones the reader gave you are "# DOC 分类/文" sections, line-numbered ("12| text"); "# OPEN 分类/文" names the one open on screen; the others are pinned or added as context.
+Anchors (for the open # DOC only): cite as [[L12-L18]] (or [[L12]]), written bare: never inside backticks, bold or a link. Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.`,
   SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.
 Cross-references (a small job, keep it short): a document may start with "#id:N". To make doc A link to doc B, append " #q:N" (B's id) to A's first line with edit. Find the candidates A by grep on B's title / category, and read with limit 1 to get first lines; skip a B that has no #id.`,
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable.`,
@@ -48,10 +48,19 @@ Cross-references (a small job, keep it short): a document may start with "#id:N"
   BLOCKS: 'p,li,h1,h2,h3,h4,h5,h6,pre,td,th,.q-body',   // the blocks a click is snapped to
   // reader
   PALETTE: ['var(--accent)', 'var(--yellow)', 'var(--magenta)', 'var(--green)', 'var(--red)', 'var(--cyan)'],   // the veil's link colours: the themes' own, so it reads on dark and light alike
-  // time
+  // time CSS 过渡时长绑定的数值(unveil 260、sizing 200、对话框退出 80),以及 flash 的 500 和 900
   timing: {
     FADE_MS: 280,                        // a pane's exit animation
     HOVER_MS: 170,                       // a pointer rests this long on a pill / row / hit before it previews
+    LEAVE_MS: 450,                       // …and a preview it opened closes this long after the pointer left the item without entering the preview
+    PEEK_MS: 100,                        // the pointer rests on the bar's empty end this long: the drawer pulls down
+    LONG_PRESS_MS: 450,                  // touch / pen: a press this long on TLDR is the toggle
+    SAVE_SCROLL_MS: 250,                 // a document's scroll position is stored this long after it stopped moving
+    RETRY_MS: 3000,                      // a document that failed to load is asked for again on the draw after this (a really gone one: every RETRY_MS while it is open)
+    TOPICS_CLOSE_MS: 250,                // chat: the recent-topics list closes this long after the pointer left it
+    CLOCK_MS: 250,                       // chat: the reply clock ticks this often
+    JUMP_MS: 450,                        // chat: an anchor in another document waits this long for it to open, then points
+    ANCHOR_MS: 3500,                     // chat: the pointed-at passage stays highlighted this long
     READ_CJK_PER_MIN: 400, READ_WORDS_PER_MIN: 220, READ_MIN_SECS: 5 } }   // expected reading time: never under 5 s (a hover must not count as reading)
 
 // Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
@@ -112,6 +121,10 @@ const BAND = 20, SOFT = 2.5, AMPLITUDE = .31, PERIOD = 1.6, RETURN_MS = 1000, ZE
 const clamp = (x, m) => Math.max(-m, Math.min(m, x))
 const accOf = (o, d) => o <= d ? o * SOFT : d * SOFT + (o - d) * BAND                // overscroll → accumulated push
 const overOf = (a, d) => a <= d * SOFT ? a / SOFT : d + (a - d * SOFT) / BAND        // accumulated push → overscroll
+// A scroller inside the pane (a code block, a tall tool result) that can still move in that direction keeps the gesture: the pane's edge push must not swallow it
+const inner = (el, pane, dy) => { for (; el && el !== pane; el = el.parentElement) { const o = getComputedStyle(el).overflowY
+  if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1 && (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return true }
+  return false }
 export const bounce = pane => {
   const doc = pane.firstChild, rem = () => 4 * parseFloat(getComputedStyle(document.documentElement).fontSize)   // 4rem
   let acc = 0, y = 0, v = 0, at = 0, side = 0, spring = 0, idle   // y: offset px (+ past the top, − past the bottom)
@@ -138,12 +151,12 @@ export const bounce = pane => {
     v = clamp((y - prev) / Math.max(.001, (now - at) / 1000), MAX_V); at = now
     draw(); return true }
   if (reduced.matches) return
-  pane.addEventListener('wheel', e => { if (!push(e.deltaY * (e.deltaMode === 1 ? 16 : 1))) return
+  pane.addEventListener('wheel', e => { const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1); if (inner(e.target, pane, dy) || !push(dy)) return
     e.preventDefault(); clearTimeout(idle); idle = setTimeout(() => y && release(), 90) }, { passive: false })
   // A non-passive touchmove handler makes the browser wait for the main thread on every scroll: it is only attached while the pane sits at an edge (or is springing back),
   // the one place where a push may be ours. In the middle of a document the scroll stays on the compositor.
   let last = 0, armed = false
-  const move = e => { const now = e.touches[0].clientY, d = last - now; last = now; if (push(d)) e.preventDefault() }
+  const move = e => { const now = e.touches[0].clientY, d = last - now; last = now; if (!inner(e.target, pane, d) && push(d)) e.preventDefault() }
   const arm = () => { const edge = !!y || pane.scrollTop <= 0 || pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
     if (edge !== armed) { armed = edge; pane[edge ? 'addEventListener' : 'removeEventListener']('touchmove', move, { passive: false }) } }
   pane.addEventListener('scroll', arm, { passive: true }); arm()
@@ -204,7 +217,7 @@ export const docItem = (k, { cls, enter, pick, found } = {}) => ({
   style: app.read[k] > 1 ? { '--p': app.read[k] + '%' } : null,       // reading progress: ui.css paints it behind the label
   class: cx(cls, k === app.left && 'on', k === app.right && 'pv', app.pins.includes(k) && 'pin'),
   onpointerenter: e => { enter?.(); if (e.pointerType === 'mouse' && !pinHover(e, k)) app.hover(k, found, inf.timing.HOVER_MS) },
-  onpointerleave: () => app.unhover(),
+  onpointerleave: () => { app.unhover(); app.leave(inf.timing.LEAVE_MS) },
   onwheel: e => { const box = e.currentTarget.closest('[data-scrolls]')
     if (box && box.scrollHeight > box.clientHeight) e.redraw = false; else scrollPreview(e) },
   onclick: () => { app.unhover(); pick ? pick() : app.promote(k) } })
@@ -249,11 +262,12 @@ export const slot = { present: false, ready: false, full: false }
 // Where the chat sits, derived (never stored): beside the left doc while no preview is open; on phones, fullscreen over the open one. '' = not shown.
 export const chatDoc = () => !slot.ready || !app.left ? '' : narrow.matches ? (slot.full ? app.right || app.left : '') : app.right ? '' : app.left
 // reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
+docs.retryMs = inf.timing.RETRY_MS
 export const reader = {
   get left() { return app.left },                                             // the document open in the left pane
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
   get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
-  get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins },
+  get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins }, togglePin: k => app.togglePin(k),
   titleOf, catOf,
   progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
   open: k => app.promote(k), openMany: ks => app.openMany(ks),

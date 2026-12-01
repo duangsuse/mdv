@@ -1,7 +1,7 @@
 <!doctype html><meta charset=utf-8><title>mdv</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>" type="image/svg+xml">
+<link rel=icon href=vendor/logo.svg type=image/svg+xml><link rel=manifest href=manifest.webmanifest><meta name=theme-color content="#1B4B58">
 <meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net; font-src 'self' https://cdn.bootcdn.net data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name=viewport content="width=device-width,initial-scale=1">
+<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/md.css><link rel=stylesheet href=src/ui.css>
 <body><script src=vendor/mithril.min.js></script>
 <script type=module>
@@ -32,7 +32,8 @@ const Pane = {
   view: ({ attrs: { doc, slot } }) => {
     const src = docs.text(doc), ready = typeof src == 'string'
     return m('.pane', { class: slot ? 'r' : 'l', 'data-doc': doc, style: { '--slot': slot },
-      ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof docs.text(doc) == "string" && app.keepScroll(doc, top, frac) }) },   // back where this doc was left, once its text is there
+      onpointerenter: slot ? e => { e.redraw = false; app.keepPreview() } : null, onpointerleave: slot ? e => { e.redraw = false; app.leave(inf.timing.LEAVE_MS) } : null,   // resting in the preview keeps it; leaving it closes it
+      ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof docs.text(doc) == "string" && app.keepScroll(doc, top, frac, inf.timing.SAVE_SCROLL_MS) }) },   // back where this doc was left, once its text is there
       m('.doc', [m('h1.title', titleOf(doc)), ready ? m(MdView, { src, tldr: app.tldr }) : m('p.empty', '…')])) } }
 const Panes = {
   view() {

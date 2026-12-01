@@ -1,0 +1,10 @@
+{
+  "name": "🥃文集",
+  "short_name": "mdv",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "background_color": "#FCFCFA",
+  "theme_color": "#1B4B58",
+  "icons": [{ "src": "vendor/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

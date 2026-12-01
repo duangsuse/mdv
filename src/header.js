@@ -1,7 +1,7 @@
 // Small header widgets.
 import { app, T, THEMES, LIGHT, titleOf, catOf, coarse, transition } from './store.js'
 import { docs } from './docs.js'
-import { docItem, menu, locate, scrollPreview, flash, emit, slot } from './kit.js'
+import { docItem, menu, locate, scrollPreview, flash, emit, slot, inf } from './kit.js'
 import { foldedCount } from './md.js'
 
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
@@ -14,7 +14,7 @@ export const Tldr = { view: () =>
   m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: slot.present ? '隐去长段:折叠的长块变透明 · 右键:Chat 设置'.T : '隐去长段:折叠的长块变透明'.T,
     onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : toggle() },
     oncontextmenu: e => { if (!slot.present) return; e.preventDefault(); if (!coarse.matches) emit('chat', 'setup') },
-    onpointerdown: e => { held = false; clearTimeout(hold); if (e.pointerType !== 'mouse' && slot.present) hold = setTimeout(() => { held = true; toggle(); m.redraw() }, 450) },   // touch / pen: long press
+    onpointerdown: e => { held = false; clearTimeout(hold); if (e.pointerType !== 'mouse' && slot.present) hold = setTimeout(() => { held = true; toggle(); m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
 
@@ -31,7 +31,7 @@ export const focusSearch = q => { const s = document.querySelector('.search'); i
 export const Search = () => {
   let focused = false
   const list = menu(0)
-  const anim = fn => focused && app.q.trim() ? transition(fn) : fn()            // the results pop in / out (a view transition) when they appear or vanish
+  const anim = fn => focused ? transition(fn) : fn()            // the results pop in / out (a view transition) when they appear or vanish
   const close = (animate = true) => { animate ? anim(() => focused = false) : focused = false; app.unhover(); if (app.q.trim() && !/^##\S*$/.test(app.q)) app.lastQ = app.q.trim() }   // the query left behind: chat >>N injects its results
   const go = h => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
@@ -44,7 +44,7 @@ export const Search = () => {
       [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))),
         xref(h) ? m('.rs.by', docs.quotedBy(h.k).map(k => m('span', { key: k, title: k, onclick: e => { e.stopPropagation(); go({ k }) } }, '← ' + titleOf(k)))) : h.snip && m('.rs', h.w ? mark(h) : h.snip)])   // ##xref: who quotes it, one per line (each opens that document)
   return { view() {
-    const q = app.q, found = focused ? docs.lookup(q) : {}              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
+    const q = app.q, shownQ = q.trim() ? q : '##', found = focused ? docs.lookup(shownQ) : {}      // an empty focused box shows the categories (##) to pick from              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
     const hits = found.cats ?? found.hits ?? []
     return m('.searchbox', [
       m('input.search', { type: 'search', value: q, placeholder: focused ? '搜索时移到这下滚'.T : 'Ctrl K #本站'.T, autocomplete: 'off', name: 'q',
@@ -54,7 +54,7 @@ export const Search = () => {
         onfocus: () => { focused = true; app.docs.forEach(docs.text) },
         onblur: close,
         onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
-      focused && q.trim() && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
+      focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
 
 // NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
 export const Logos = { view: () => app.site.logos && m('nav.logos', [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)].map(([, label, href]) => {

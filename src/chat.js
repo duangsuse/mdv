@@ -18,7 +18,7 @@ const chat = {
   provider: '', folder: '', mdRoot: '', setup: false,
   model: params.get('chat') || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
   fold: false, hold: null, follow: { on: true },                           // fold: Ctrl held, assistant messages collapse · hold: {el, off} the Ctrl-clicked message · follow: the log sticks to its bottom
-  input: '', draft: '', staged: null, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · staged: {keys} · effort: one-shot · prefix: >>md
+  input: '', draft: '', effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
   note: '', clock: null,                                                    // clock: ms since the running reply started (or how long the last one took)
   recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most inf.RECENT) · list: their popup under the title is open
@@ -42,8 +42,14 @@ const keepSoon = () => { clearTimeout(keptT); const wait = keptAt + 2000 - Date.
 const here = () => chatDoc() || reader.left                                            // the document beside the chat
 
 const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')        // hashline: every line numbered, so replies can cite [[L12-L18]]
-const system = (doc, t, writable, anchor) => [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO), `# DOC ${doc}\n` + hash(text(doc) || ''),
-  ...t.injected.filter(k => k !== doc).map(k => `# CONTEXT ${k}\n` + hash(text(k) || '')), ...anchor ? [inf.ANCHOR] : []].join('\n\n')
+// The context is session.injected, an append-only list (pins and >>N both only append what is missing, so the prompt's prefix stays put and the provider's cache keeps hitting).
+// The open document is not part of it: it goes after them, as a "# DOC" like the rest, and "# OPEN" names it (a pinned open document keeps its place in the list).
+const add = keys => { for (const k of keys) if (!session.injected.includes(k)) session.injected.push(k) }
+const system = (doc, writable, anchor) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
+  return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO), ...[...session.injected, ...session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
+    `# OPEN ${doc}`, ...anchor ? [inf.ANCHOR] : []].join('\n\n') }
+const drop = k => reader.pins.includes(k) ? reader.togglePin(k) : session.injected = session.injected.filter(x => x !== k)   // a pinned one is unpinned (its event does the rest)
+const shown = doc => [doc, ...session.injected.filter(k => k !== doc)]              // what the reader is told, the open one first
 
 // The log follows the bottom only while the reader is at the bottom: scrolling up lets go, coming back to the end (or sending) takes hold again.
 // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
@@ -107,10 +113,10 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   const add = s => { if (mine()) { reply.text += s; m.redraw() } }
   const gap = () => reply.text && !reply.text.endsWith('\n\n') ? '\n\n' : ''
   const note = s => add(gap() + '⚠ ' + s)                                     // an error, the round limit: plain text in the reply, as always
-  const t0 = performance.now(), tick = setInterval(() => { chat.clock = performance.now() - t0; m.redraw() }, 250); chat.clock = 0
+  const t0 = performance.now(), tick = setInterval(() => { chat.clock = performance.now() - t0; m.redraw() }, inf.timing.CLOCK_MS); chat.clock = 0
   let turns = 0
   try { const writable = await sh.state() === 'granted'
-    await api.run({ system: system(doc, t, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,
+    await api.run({ system: system(doc, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,
       stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
       on: e => { if (!mine()) return
         if (e.type === 'turn_end') keepSoon()
@@ -128,12 +134,12 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   if (!mine()) return                                                             // superseded
   t.busy = null; keep(); m.redraw(); emit('done', { text: reply.text }); if (performance.now() - t0 >= 5000) ui.flash(document.querySelector('.chat'), 'bulb'); pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
 
-const send = (content, { anchor = false, extra = [], effort = null } = {}) => {
-  const t = session; t.injected.push(...extra.filter(k => !t.injected.includes(k)))
+const send = (content, { anchor = false, effort = null } = {}) => {
+  const t = session
   t.msgs.push({ role: 'user', text: content, id: ++uid, doc: here() }); keep(); stick(); return run({ anchor, effort }) }
-const sendNext = content => {                                                   // consumes the one-shot effort and the staged injection
-  const effort = chat.effort ?? chat.effortDefault, extra = chat.staged?.keys ?? []
-  chat.effort = null; chat.staged = null; return send(content, { extra, effort }) }
+const sendNext = content => {                                                   // consumes the one-shot effort
+  const effort = chat.effort ?? chat.effortDefault
+  chat.effort = null; return send(content, { effort }) }
 const pump = () => { if (session.busy || !session.queued) return                // the textarea is the send queue: items split by "\n---\n", sent one after another
   const [first, ...rest] = chat.draft.split('\n---\n').map(x => x.trim()).filter(Boolean)
   chat.draft = rest.join('\n---\n'); session.queued = rest.length > 0; if (first) sendNext(first); m.redraw() }
@@ -145,15 +151,11 @@ const auto = doc => {
   session.autoed.add(doc); send(chat.prefix + '\n\n' + text(doc)) }
 
 // ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
-// with no query, the documents opened from search, then history. Never the open one, never one already injected.
-const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && k !== here() && !session.injected.includes(k))
+// with no query, the documents opened from search, then history. Never one that is already context (the open one, a pinned one, an earlier >>N).
+const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && !shown(here()).includes(k))
 const pick = n => fresh(reader.candidates()).slice(0, n)
-// Ctrl+hover (pills, drawer, search results) pins a document, and a pinned document is context: pinning adds it to the staged
-// injection (made if there is none), unpinning takes it out. Sending consumes the staging; pins already injected stay out of it.
-on('pin', ({ k, on }) => { if (!slot.ready || (!on && !chat.staged?.keys.includes(k))) return
-  const keys = on ? fresh([...(chat.staged?.keys ?? []), ...reader.pins]) : (chat.staged?.keys ?? []).filter(x => x !== k)
-  chat.staged = keys.length ? { keys } : null
-  if (keys.length) say(T`上文 · ${keys.length} 篇,下次发送时带上 · 点预览(↩️)`) })
+// Ctrl+hover (pills, drawer, search results) pins a document, and a pinned document is context like a >>N one: pinning appends it (if missing), unpinning takes it out, at once.
+on('pin', ({ k, on }) => on ? add([k]) : void (session.injected = session.injected.filter(x => x !== k)))
 // Recent topics: leaving a session (Ctrl+J, picking another, continuing an old md one) files it at the front of `chat.recent` (8 at most, the oldest drops off).
 const snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = [...t.msgs].reverse().find(x => x.role === 'assistant' && parts(x.text).some(p => p.text?.trim()))
   return { md: toMd(t), good: t.good || '', at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
@@ -161,8 +163,8 @@ const snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = 
 const stash = () => { if (!session.msgs.length) return false
   const s = snapOf(session); chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT); api.setRecents(chat.recent); return true }
 const reset = (extra = {}) => { session.busy?.abort(); const n = accept(); made.clear()                                  // the changes so far are accepted
-  Object.assign(session, { msgs: [], injected: [], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
-  chat.draft = ''; chat.staged = null; chat.clock = null; chat.list = false; return n }
+  Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
+  chat.draft = ''; chat.clock = null; chat.list = false; return n }
 const clearTopic = () => { const saved = stash(), n = reset(); keep()
   say(n ? T`话题已清空 · ${n} 个文件的变更已保留` : saved ? '话题已存档 · 点左上角切回'.T : '话题已清空'.T); m.redraw() }
 const swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s); stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
@@ -207,8 +209,8 @@ const CMDS = {
   good: { is: /^good$/, taps: () => [['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T]], run: name => good(name) },
   set: { is: /^set(up)?$/, taps: () => [['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T]], run: () => openSetup() },
   N: { is: /^(10|\d)$/, taps: () => [['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]], also: ['>>0', '>>1', '>>2'],
-    run: (arg, w, d) => { const keys = pick(+w); chat.staged = keys.length ? { keys } : null      // takes effect at once (shown above the input)
-      if (keys.length) say(T`将注入 ${keys.length} 篇,点预览可撤回`); if (arg || d) return { rest: arg } } },
+    run: (arg, w, d) => { const keys = pick(+w); add(keys)                                       // like a pin: context at once (the 上文 line above the log; a click on it takes one out)
+      if (keys.length) say(T`已加入上文 ${keys.length} 篇`); if (arg || d) return { rest: arg } } },
   M: { is: /^[LMHXY]$/, typed: ['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T],
     run: (arg, w, d) => { const e = inf.EFFORTS[w]
       if (arg || d) { chat.effort = e; return { rest: arg } }
@@ -264,6 +266,10 @@ document.addEventListener('copy', () => {
   if (!chat.input.trim() && !d.trim() && !session.busy) { send(quote, { anchor: true }) }   // nothing typed: send it, ask for one anchor
   else { chat.draft = [d, chat.input.trim(), quote].filter(Boolean).join('\n'); chat.input = '' }
   m.redraw() })
+// A passage selected in a reply (chat-view.js): "{selection} ?" — sent at once when nothing is typed or running, else it joins the draft like a quote.
+const askSelection = s => { const d = chat.draft, q = s + ' ?'
+  if (!chat.input.trim() && !d.trim() && !session.busy) sendNext(q); else { chat.draft = [d, chat.input.trim(), q].filter(Boolean).join('\n'); chat.input = '' }
+  m.redraw() }
 // Right click in the open document, with nothing selected (a selection keeps the browser's own menu): the chat scrolls to (and flashes) the anchor nearest to
 // where you clicked, up to inf.NEAR lines away; again = the next nearest. Blank space counts: the nearest paragraph stands in.
 // An anchor that covers the spot is just shown; one a few lines off also selects its exact range in the document. Nothing near: the whole chat flashes.
@@ -313,4 +319,4 @@ on('send', text => { chat.input = text; submit() })                             
 on('chat', what => { what === 'setup' ? openSetup() : tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)
 // what chat-view.js reads and calls
 export { chat }
-Object.assign(chat, { session, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })
+Object.assign(chat, { session, shown, drop, askSelection, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })
