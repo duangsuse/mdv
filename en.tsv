@@ -19,13 +19,13 @@ L/M/H/X/Y = 推理 low/medium/high/xhigh/max	L/M/H/X/Y = reasoning effort (low /
 删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度	Delete a saved prompt or model (>>rm sw name) · alone: forget reading progress
 已清除阅读进度	Reading progress cleared
 预期阅读耗时	Expected reading time
-打开新文档时自动发送的 前缀+全文	Auto-send prefix + full text on each new doc
+打开新文档时自动发送的提示词(基于当前上文)	Auto-send prompt on each new doc (uses open doc context)
 把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类	Save topic to chat/category/doc.md · >>good name: into the all category of the docs
 您定义的任务	Saved prompt
 >>md 已关闭	>>md off
 已记住,点输入框即可复用	Saved · Pick from input suggestions
 Enter 提交修改 · Esc / 离开 撤销 · 双击复制	Enter: resubmit · Esc / click away: cancel · Double-click: copy
-点击批准 · 右键拒绝	Click to approve · Right-click to deny
+点击批准 · 右键拒绝 · >>y/n 全部	Click to approve · Right-click to deny · >>y/n all
 旧话题只读	Saved topic (read-only)
 (继续对话?)	Continue?
 会话变更 · 点击查看	Session changes · Click to view
@@ -36,7 +36,7 @@ Enter 提交修改 · Esc / 离开 撤销 · 双击复制	Enter: resubmit · Esc
 话题 · 未保存	Topic · unsaved
 话题	Topic
 、	, 
-问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文	Ask anything. Double-press Ctrl+C on selected text to quote · Ctrl+hover pills, drawer, or search results to add context
+问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文	Ask anything. Type >>L for faster low reasoning · Double-press Ctrl+C on selection to quote · Ctrl+hover to add context
 注入 · 下次发送时带上	Queued context · Sent with next message
 待发送	Draft
 Ctrl+Enter 发送 · Esc 返回输入框	Ctrl+Enter: send · Esc: return to input
@@ -59,7 +59,7 @@ mdRoot(文档目录)	Docs folder (mdRoot)
 问问 {}	Switch to {}
 模型: {}	Model: {}
 当前: {} · 可选: {}	Current: {} · Available: {}
->>md: 之后每打开一篇没发过的文档,自动发送「{}」+ 全文(刷新页面前有效)	>>md: auto-send "{}" + full text whenever you open a new doc (until reload)
+>>md: 之后每打开一篇没发过的文档,自动发送「{}」(刷新页面前有效)	>>md: auto-send "{}" whenever you open a new doc (until reload)
 将注入 {} 篇,点预览可撤回	Queued {} doc(s) · Click preview to remove
 默认推理深度: {}	Default reasoning effort: {}
 撤回失败: {}	Revert failed: {}
@@ -86,10 +86,10 @@ OpenRouter / ZenMux token · Magpie本机	OpenRouter / ZenMux token · local Mag
 已配置 ({}) · 留空保持不变	Configured ({}) · leave blank to keep
 清除 token	Clear token
 已清除 token	Token cleared
-等待审批: >>y 批准 · >>n 拒绝	Approval needed: >>y approve · >>n deny
-点输入框选 >>y 批准 · >>n 拒绝	Use the input: >>y approve · >>n deny
-批准 {}	Approve {}
-拒绝 {}	Deny {}
+等待审批: >>y 全部批准 · >>n 全部拒绝	Approval needed: >>y approve all · >>n deny all
+点输入框选 >>y 全部批准 · >>n 全部拒绝	Use the input: >>y approve all · >>n deny all
+全部批准 · {}	Approve all · {}
+全部拒绝 · {}	Deny all · {}
 Chat 设置 (token / 文件夹 / mdRoot)	Chat setup (token / folder / mdRoot)
 停止当前生成	Stop generating
 已停止生成	Stopped
@@ -110,3 +110,5 @@ Chat 设置 (token / 文件夹 / mdRoot)	Chat setup (token / folder / mdRoot)
 token信息高亮	Token info highlight
 多语言读者	Multilingual reader
 中文读者	Chinese reader
+低推理提速(默认) · 再输取消	Low reasoning for speed (default) · repeat to clear
+悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)\n右键TLDR配置AI, ?chat=no 禁用此组件	Hover to preview · Click to open on left · Ctrl+hover to pin (Chat context)\nRight-click TLDR to configure AI, ?chat=no to disable

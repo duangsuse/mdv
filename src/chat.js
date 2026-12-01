@@ -84,10 +84,10 @@ const wire = (msgs, cur) => msgs.flatMap(x => {
     else if (s.kind === 'result') res.push(piMsg('toolResult', [{ type: 'text', text: s.json.text ?? '' }], { toolCallId: s.json.id, toolName: s.json.name, isError: !!s.json.isError })) }
   flush(); return out })
 
-const ask = (c, signal) => new Promise(ok => {                                  // write / edit wait for the reader: click the block = approve, right click = refuse
+const askOne = (c, signal, onAll) => new Promise(ok => {                         // write / edit wait for the reader: click = approve one, >>y / >>n = approve / refuse all remaining in this reply
   if (signal.aborted) return ok(false)
   let done = false; const onAbort = () => entry.ok(false)
-  const entry = { c, ok: v => { if (done) return; done = true; signal.removeEventListener('abort', onAbort); if (session.ask === entry) session.ask = null; ok(v); m.redraw() } }
+  const entry = { c, ok: (v, all) => { if (done) return; done = true; if (all) onAll?.(v); signal.removeEventListener('abort', onAbort); if (session.ask === entry) session.ask = null; ok(v); m.redraw() } }
   session.ask = entry; signal.addEventListener('abort', onAbort, { once: true }); m.redraw() })
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
 // The tools are chat-tools.js's, one at a time; write / edit / finish-dirs wait for the reader's approval (`ask` above) inside them.
@@ -121,7 +121,8 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   const gap = () => reply.text && !reply.text.endsWith('\n\n') ? '\n\n' : ''
   const note = s => add(gap() + '⚠ ' + s)                                     // an error, the round limit: plain text in the reply, as always
   const t0 = performance.now(), tick = setInterval(() => { chat.clock = performance.now() - t0; m.redraw() }, inf.timing.CLOCK_MS); chat.clock = 0
-  let turns = 0
+  let turns = 0, batch = null                                                     // batch (true | false): >>y / >>n applies to the rest of this reply (finish-dirs still asks unless it was the pending call)
+  const ask = (c, sig) => batch != null && !(batch && c.name === 'finish-dirs') ? Promise.resolve(batch) : askOne(c, sig, v => batch = v)
   try { const writable = await sh.state() === 'granted'
     await api.run({ system: system(doc, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,
       stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
@@ -152,10 +153,10 @@ const pump = () => { if (session.busy || !session.queued) return                
   chat.draft = rest.join('\n---\n'); session.queued = rest.length > 0; if (first) sendNext(first); m.redraw() }
 const edit = (i, v) => { Object.assign(session.msgs[i], { text: v, id: ++uid }); run({ at: i }) }      // rewriting a question regenerates only the next reply
 
-// ">>md": whenever a document the prefix has not been sent for is open, send "{prefix}\n\n{full text}" (until the page is reloaded)
+// ">>md": whenever a document the prefix has not been sent for is open, send the prefix (the open doc is already in # DOC context)
 const auto = doc => {
   if (chat.prefix == null || !slot.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
-  session.autoed.add(doc); send(chat.prefix + '\n\n' + text(doc)) }
+  session.autoed.add(doc); send(chat.prefix, { effort: chat.effortDefault }) }
 
 // ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
 // with no query, the documents opened from search, then history. Never one that is already context (the open one, a pinned one, an earlier >>N).
@@ -204,7 +205,7 @@ const resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid 
 //   also   — values the datalist submits without listing them
 const pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
 const CMDS = {
-  urgent: { taps: () => [...pending() ? [['>>y', T`批准 ${pending()}`], ['>>n', T`拒绝 ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []],   // always first
+  urgent: { taps: () => [...pending() ? [['>>y', T`全部批准 · ${pending()}`], ['>>n', T`全部拒绝 · ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []],   // always first
     is: /^stop$/, run: () => { if (!session.busy) return say('没有在生成'.T); session.busy.abort(); session.queued = false; say('已停止生成'.T) } },
   prompt: { taps: () => prefs.prompts.map(s => ['>>' + s, '您定义的任务'.T]) },
   sw: { is: /^sw$/, taps: () => models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`]), sub: () => models().map(x => ['>>sw ' + x.short, x.id]),   // each command is one help line; its arguments only show once you type it
@@ -218,15 +219,15 @@ const CMDS = {
   N: { is: /^(10|\d)$/, taps: () => [['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]], also: ['>>0', '>>1', '>>2'],
     run: (arg, w, d) => { const keys = pick(+w); add(keys)                                       // like a pin: context at once (the 上文 line above the log; a click on it takes one out)
       if (keys.length) say(T`已加入上文 ${keys.length} 篇`); if (arg || d) return { rest: arg } } },
-  M: { is: /^[LMHXY]$/, typed: ['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T],
+  M: { is: /^[LMHXY]$/, taps: () => [['>>L', '低推理提速(默认) · 再输取消'.T]], typed: ['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T],
     run: (arg, w, d) => { const e = inf.EFFORTS[w]
       if (arg || d) { chat.effort = e; return { rest: arg } }
       chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
       if (chat.effortDefault) say(T`默认推理深度: ${e}`) } },
-  md: { is: /^md$/, typed: ['>>md ', '打开新文档时自动发送的 前缀+全文'.T],
+  md: { is: /^md$/, typed: ['>>md ', '打开新文档时自动发送的提示词(基于当前上文)'.T],
     run: prefix => { chat.prefix = prefix || null
       if (chat.prefix != null && session.msgs.length) session.autoed.add(here())          // a conversation is going on: it starts with the next document
-      say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」+ 全文(刷新页面前有效)`) } },
+      say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」(刷新页面前有效)`) } },
   rm: { is: /^rm$/, typed: ['>>rm ', '删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度'.T],
     sub: () => [...prefs.prompts.map(s => ['>>rm ' + s, '删除'.T]), ...models().map(x => ['>>rm sw ' + x.short, '删除'.T + ' · ' + x.id])],
     run: k => { if (!k) { reader.clearProgress(); return say('已清除阅读进度'.T) }          // a bare >>rm forgets how far each document was read (the pill / row tint)
@@ -247,7 +248,7 @@ const submit = async () => {
   const cmd = value.startsWith('>>') && value.slice(2).trim()
   if (value.startsWith('>>') && !cmd) return
   const word = cmd || value, yes = /^(y|yes|批准|同意)$/i.test(word) && word !== 'Y', no = /^(n|no|拒绝)$/i.test(word)     // (>>Y is the effort "max", so a bare Y is not a yes)
-  if (t.ask && (yes || no)) return t.ask.ok(yes)                                         // an approval waits: a plain y / n answers it too
+  if (t.ask && (yes || no)) return t.ask.ok(yes, true)                                   // >>y / >>n (or plain y / n): approve / refuse all remaining prompts in this reply
   let rest = value
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
     if (yes || no) return say('没有待审批的操作'.T)

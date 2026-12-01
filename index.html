@@ -49,7 +49,7 @@ const Panes = {
     if (!app.left) return m('main.panes', m('p.empty', T`${root} 里没有文档`))
     const panes = narrow.matches ? [[app.right || app.left, 0]] : [[app.left, 0], app.right && [app.right, 1]].filter(Boolean)
     const chatting = chatDoc()
-    return m('main.panes', { style: { '--split': app.split * 100 + 'cqw' }, class: cx(!narrow.matches && !app.right && "solo", chatting && 'chatting'), 'data-hint': (slot.present ? '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)' : '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定').T },
+    return m('main.panes', { style: { '--split': app.split * 100 + 'cqw' }, class: cx(!narrow.matches && !app.right && "solo", chatting && 'chatting'), 'data-hint': (slot.present ? (!slot.ready ? '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)\n右键TLDR配置AI, ?chat=no 禁用此组件' : '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)') : '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定').T },
       panes.map(([doc, slot]) => m(Pane, { key: doc, doc, slot })), chatting && m(Host, { name: 'chat' })) } }
 
 cfg.docOf = id => docs.ids[id] && titleOf(docs.ids[id])             // for `#q:N` tags in md.js

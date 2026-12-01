@@ -48,11 +48,11 @@ const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblc
 
 const open = new Set()                                                            // tool blocks / reasoning the reader toggled away from their default
 const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, tool = toolOf(call.name), shown = ask || open.has(call.id) !== !!tool?.open
-  const detail = tool?.detail?.(a) ?? ''
+  const detail = tool?.detail?.(a, ask) ?? ''
   return m('.msg.c', { key: call.id, class: cx(ask && 'ask', res?.isError && 'err', shown && 'open'),
     onclick: () => { if (ask) coarse.matches ? document.querySelector('.chat .say')?.focus() : t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
     oncontextmenu: e => { if (ask && !coarse.matches) { e.preventDefault(); t.ask.ok(false) } } }, [
-    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 批准 · >>n 拒绝' : '点击批准 · 右键拒绝').T)),
+    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 全部批准 · >>n 全部拒绝' : '点击批准 · 右键拒绝 · >>y/n 全部').T)),
     shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 // The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
@@ -154,7 +154,7 @@ const Chat = {                                                                  
       m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(chat.memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
         arch,
         Context(doc),
-        !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。选中原文后双击 Ctrl+C 可引用 · Ctrl+悬停 标签/目录/搜索结果 = 选为上文'.T),
+        !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文'.T),
         rows,
         m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
       m('.foot', [
@@ -163,7 +163,7 @@ const Chat = {                                                                  
         (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
           onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); chat.submit() } } }),
-        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: chat.pending() ? '等待审批: >>y 批准 · >>n 拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
+        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: chat.pending() ? '等待审批: >>y 全部批准 · >>n 全部拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
           oninput: e => { chat.input = e.target.value
             if ((!e.inputType || e.inputType === 'insertReplacementText') && chat.picks().includes(chat.input)) chat.submit() },        // picked from the datalist
           onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''; if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them

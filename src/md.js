@@ -53,11 +53,11 @@ const LIB = 'https://cdn.jsdelivr.net/npm/', KIND = { mermaid: 'mermaid', katex:
 const esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
 const figs = new Map(); let live = false, queue = Promise.resolve()
 const katex = () => (make.k ??= Promise.all([import(LIB + 'katex@0.16/dist/katex.mjs'), document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: LIB + 'katex@0.16/dist/katex.min.css' }))]).then(([k]) => k.default))
-const make = { // each: (source) → html; import() runs once per library
+const make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
   async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
   async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
   async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default; d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' }); return d }))
-    return (await mm.render('mmd' + figs.size, src)).svg },
+    return (await mm.render('mmd' + ++make.n, src)).svg },   // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
 }
 const fig = (kind, code, tag = 'div') => {
   const key = kind + '\0' + code

@@ -10,14 +10,14 @@ import { inf, reader, WORK } from './kit.js'
 import { sh } from './sh.js'
 import { record, forget } from './changes.js'
 
-const schema = spec => { const properties = {}, required = []
+const schema = (spec, desc = {}) => { const properties = {}, required = []
   for (const w of spec.split(' ')) { const [, k, arr, opt, type = 'string'] = /^(\w+)(\[\])?(\?)?(?::(\w+))?$/.exec(w)
-    properties[k] = arr ? { type: 'array', items: { type } } : { type }; if (!opt) required.push(k) }
+    properties[k] = { ...arr ? { type: 'array', items: { type } } : { type }, ...desc[k] && { description: desc[k] } }; if (!opt) required.push(k) }
   return { type: 'object', properties, ...required.length && { required } } }
 const seg = (path, at) => { const p = String(path ?? '').trim().replace(/^\/+/, '').split('/').filter(Boolean)
   if (p.some(x => x === '..' || x === '.')) throw new Error('bad path')
-  if (at === 'dir') { if (p.length !== 1 || !WORK.test(p[0])) throw new Error('mkdir /name: one level, and name must be prefix.分类 (en.PNP, zh.PNP, short.PNP), my.目录 or tmp'); return p }
-  if (at === 'cat') { if (p.length > 1) throw new Error('ls: only "" (categories) or "分类/" (documents)'); return p }
+  if (at === 'dir') { if (p.length !== 1 || !WORK.test(p[0]) || /^prefix\./i.test(p[0])) throw new Error('mkdir /name: one level; use a real prefix like en.PNP / short.PNP, my.目录, or tmp'); return p }
+  if (at === 'cat') { if (p.length > 1) throw new Error('ls: omit path to list categories, or pass "分类/"'); return p }
   if (p.length !== 2) throw new Error('path must be 分类/文.md (the app has no deeper documents)')
   if (!/\.md$/.test(p[1])) p[1] += '.md'; return p }
 const keyOf = p => p.join('/').replace(/\.md$/, '')
@@ -57,7 +57,7 @@ const finishDirs = async (a, c) => { const dirs = dirsOf(a); if (!dirs.length) t
     catch (e) { failed = `${d}: ${e.message}`; if (!(await sh.ls(root + d + '/', false)).length && !to.del) gone(d); break }   // (a folder already moved away but not yet indexed is gone from disk: the drawer drops it too)
     gone(d)
     if (to.here) { reader.addCat(to.cat); for (const [f, t] of landed) reader.addDoc(to.cat + '/' + f, t ?? '') } }
-  const text = said.join('\n') + (plan.some(x => x.to.root) && !failed ? '\nnew docs roots can be chosen in the setup dialog (click TLDR)' : '')
+  const text = said.join('\n') + (plan.some(x => x.to.root) && !failed ? '\nnew docs roots can be chosen in the setup dialog (right-click TLDR, or >>set)' : '')
   if (failed) throw new Error((text ? text + '\n' : '') + 'stopped at ' + failed + (said.length ? ' (the folders above were finished, the rest untouched)' : ''))
   return text }
 
@@ -71,50 +71,68 @@ const slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines
   return end >= total ? text : text + `\n[truncated: lines ${start}-${end} of ${total} (${text.length}/${x.length} chars); call read with offset=${end + 1} to continue]` }
 
 export const TOOLS = [
-  { name: 'ls', args: 'path?', at: 'cat', description: 'List categories ("") or documents in a category ("分类/").',
-    run: (a, c) => (c.p[0] ? (reader.cats[c.p[0]] || []).map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' },   // the drawer's own index: what the reader sees
-  { name: 'grep', args: 'pattern', open: true, description: 'Search documents. Syntax: words (all match title/body), "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##dt words" or "##dt:2026XXXX words" (docs with an update time, newest first; X in the mask = any digit; the first line may carry #dt:YYYYMMDD), "##" (list categories).',
+  { name: 'ls', args: 'path?', desc: { path: 'Omit to list categories, or pass "分类/"' }, at: 'cat',
+    description: 'List all categories (omit path) or documents in one category (e.g. "分类/").',
+    run: (a, c) => { if (c.p[0] && !(c.p[0] in reader.cats)) throw new Error('no such category: ' + c.p[0])
+      return (c.p[0] ? reader.cats[c.p[0]].map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' } },   // the drawer's own index: what the reader sees
+  { name: 'grep', args: 'pattern', desc: { pattern: 'Space-separated keywords (not regex), or prefix #, ##分类, ##pin, ##xref, ##dt[:mask], ##' }, open: true,
+    description: 'Keyword search (not regex; space-separated words all match title/body). Prefixes: "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##dt" or "##dt:2026XXXX" (docs with #dt:YYYYMMDD, newest first; X = any digit), "##" (list categories).',
     run: a => {                                                                    // the Ctrl K box, same lookup and same facts per hit
       let q = a.pattern.trimStart(); const { lookup, quotedBy } = reader
       if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).split(':')[0].toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
       const r = lookup(q)
       if (r.cats) return r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.what === 'updated' ? 'documents with an update time (#dt:YYYYMMDD)' : x.n + ' docs')).join('\n') || 'no matches'
+      const xref = /^##xref\b/i.test(q)
       const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length, reader.dtOf(k) && 'updated ' + reader.dtOf(k)].filter(Boolean)
-      return r.hits.map(h => h.k + '.md' + (flags(h.k).length ? ' [' + flags(h.k).join(', ') + ']' : '') + (h.snip ? ': ' + h.snip : '')).concat(r.more ? `… ${r.more} more` : []).join('\n') || 'no matches' } },
-  { name: 'read', args: 'path offset?:integer limit?:integer', at: 'doc', description: `Read a document (分类/文.md). At most ${inf.MAX_READ} chars per call: a longer one is cut at a line and says where to continue; offset (first line, from 1) and limit (max lines) read a part.`,
+      const snipOf = h => xref && !h.w ? '← ' + quotedBy(h.k).length + ' · ' + quotedBy(h.k).join(' · ') : h.snip
+      return r.hits.map(h => h.k + '.md' + (flags(h.k).length ? ' [' + flags(h.k).join(', ') + ']' : '') + (snipOf(h) ? ': ' + snipOf(h) : '')).concat(r.more ? `… ${r.more} more` : []).join('\n') || 'no matches' } },
+  { name: 'read', args: 'path offset?:integer limit?:integer', desc: { path: '分类/文.md', offset: '1-based start line', limit: 'Max lines (e.g. 1 for header tags)' }, at: 'doc',
+    description: `Read a document (分类/文.md) not already in # DOC. Returns up to ${inf.MAX_READ} chars; use offset (1-based line) and limit (max lines) for partial reads.`,
     run: async (a, c) => { const x = await sh.cat(c.file); if (x == null) throw new Error('not found: ' + c.p.join('/')); return slice(x, a.offset, a.limit) } },
-  { name: 'viewer', args: 'paths[]', description: 'Open up to 5 documents (["分类/文.md", …]) in the reader (first in left pane, rest in recent bar).',
+  { name: 'viewer', args: 'paths[]', desc: { paths: '1–5 document paths ["分类/文.md", …]' },
+    description: 'Open up to 5 documents (["分类/文.md", …]) in the reader (first in left pane, rest in recent bar).',
     run: a => { const keys = [...new Set(a.paths.map(x => keyOf(seg(x, 'doc'))))].slice(0, 5)
       if (!keys.length) throw new Error('viewer: paths is empty')
       const miss = keys.filter(k => !reader.docs.includes(k)); if (miss.length) throw new Error('no such document: ' + miss.join(', '))
       reader.openMany(keys); return 'opened ' + keys.join(', ') } },
-  { name: 'write', args: 'path content', at: 'doc', write: true, detail: a => a.content,
-    description: 'Write one document (分类/文.md). Category must exist (use mkdir for work folders). Pinned docs are read-only; overwriting an existing doc, or writing outside the work folders (prefix.分类, my.目录, tmp), requires reader approval.',
+  { name: 'write', args: 'path content', desc: { path: '分类/文.md', content: 'Markdown body (omit H1 title; filename is the title)' }, at: 'doc', write: true,
+    detail: (a, ask) => { const p = a.path ? String(a.path).trim().replace(/^\/+/, '').split('/').filter(Boolean) : [], old = ask && p.length === 2 ? reader.peek(keyOf(p)) : null
+      return (typeof old === 'string' ? `[overwrite ${old.length} → ${String(a.content ?? '').length} chars]\n` : '') + (a.content ?? '') },
+    description: 'Write one document (分类/文.md); omit H1 title (filename is the title). Category must exist (use mkdir for work folders). Pinned docs are read-only; overwriting an existing doc, or writing outside work folders (<tag>.<分类>, my.<目录>, tmp), requires reader approval.',
     run: async (a, c) => { const cat = c.p[0]
-      if (!(cat in reader.cats)) throw new Error(`no such category: ${cat} — mkdir /name first (prefix.分类 such as en.PNP, or tmp)`)
+      if (!(cat in reader.cats)) throw new Error(`no such category: ${cat} — mkdir /name first (e.g. en.PNP, short.PNP, or tmp)`)
       const before = await sh.read(c.file)                                         // a new file (or one made this session) is written freely; overwriting an older one asks
       if (!made.has(c.file) && (before.text != null || !WORK.test(cat)) && !await c.ask()) refuse()   // asks to overwrite, and to add to a real category (the work folders are free)
       await sh.set(c.file, a.content); record(c.file, c.key, before, a.content); made.add(c.file); register(c.p, a.content); return `wrote ${a.content.length} chars to ${c.p.join('/')}` } },
-  { name: 'edit', args: 'path oldText newText', at: 'doc', write: true, detail: a => `- ${a.oldText}\n+ ${a.newText}`,
-    description: 'Replace one unique exact occurrence of oldText with newText in a document (分类/文.md). Pinned docs are read-only; requires reader approval.',
+  { name: 'edit', args: 'path oldText newText line?:integer', desc: { path: '分类/文.md', oldText: 'Exact text to replace (no "N| " prefix)', newText: 'Replacement text (no "N| " prefix)', line: 'Optional 1-based line number to disambiguate repeated oldText (e.g. 1)' }, at: 'doc', write: true,
+    detail: a => (a.line ? `L${a.line}\n` : '') + `- ${a.oldText}\n+ ${a.newText}`,
+    description: 'Replace one exact occurrence of oldText with newText in a document (分类/文.md). Never include "N| " line-number prefixes. Optional line (1-based) disambiguates repeated oldText (e.g. line=1). Pinned docs are read-only; requires reader approval.',
     run: async (a, c) => { const before = await sh.read(c.file); if (before.text == null) throw new Error('not found: ' + c.p.join('/'))
       const count = x => x ? before.text.split(x).length - 1 : 0, crlf = x => x.replace(/\r?\n/g, '\r\n')
-      let [from, to] = [a.oldText, a.newText], n = count(from)
-      if (!n && before.text.includes('\r\n') && count(crlf(from)) === 1) { from = crlf(from); to = crlf(to); n = 1 }     // a CRLF file: the model wrote plain \n
-      if (n !== 1) throw new Error(`oldText must match exactly once, it matches ${n} times`)
+      let [from, to] = [a.oldText, a.newText], n = count(from), at = -1
+      if (!n && before.text.includes('\r\n')) { const cf = crlf(from); if (count(cf)) { from = cf; to = crlf(to); n = count(from) } }     // a CRLF file: the model wrote plain \n
+      if (n > 1 && Math.floor(+a.line) >= 1) {
+        const lines = before.text.split('\n'), ln = Math.floor(+a.line)
+        if (ln > lines.length) throw new Error(`line ${ln} is past the end: ${lines.length} lines`)
+        const off = lines.slice(0, ln - 1).reduce((s, l) => s + l.length + 1, 0), end = off + lines[ln - 1].length
+        const i = before.text.indexOf(from, off), j = i >= 0 ? before.text.indexOf(from, i + 1) : -1
+        if (i >= off && i <= end && (j < 0 || j > end)) { at = i; n = 1 } }
+      if (n !== 1) throw new Error(`oldText must match exactly once, it matches ${n} times` + (n > 1 ? (a.line ? ` (none of them starts on line ${a.line}: check the line, or add context)` : ' (pass line or more context)') : ''))
       if (!made.has(c.file) && !await c.ask()) refuse()
-      const next = before.text.replace(from, () => to); await sh.set(c.file, next); record(c.file, c.key, before, next); made.add(c.file); register(c.p, next); return 'edited ' + c.p.join('/') } },
-  { name: 'mkdir', args: 'path', at: 'dir', write: true,
-    description: 'Create a top-level work folder ("/name"): prefix.分类 (e.g. en.PNP, short.PNP → new doc root on finish), my.目录 (→ 目录 in this root), or tmp (scratch).',
+      const next = at >= 0 ? before.text.slice(0, at) + to + before.text.slice(at + from.length) : before.text.replace(from, () => to)
+      await sh.set(c.file, next); record(c.file, c.key, before, next); made.add(c.file); register(c.p, next); return 'edited ' + c.p.join('/') } },
+  { name: 'mkdir', args: 'path', desc: { path: '"/<tag>.<分类>" (e.g. /en.PNP, /short.PNP), "/my.<目录>", or "/tmp"' }, at: 'dir', write: true,
+    description: 'Create a top-level work folder ("/name"): <tag>.<分类> (e.g. /en.PNP, /short.PNP → new doc root on finish), /my.<目录> (→ 目录 in this root), or /tmp (scratch).',
     run: async (a, c) => { if (c.p[0] in reader.cats) return 'exists: ' + c.p[0]
       await sh.mkdir(reader.root + c.p[0]); reader.addCat(c.p[0]); return 'created ' + c.p[0] + '/' } },
-  { name: 'finish-dirs', args: 'dirs[]', write: true, run: finishDirs,
+  { name: 'finish-dirs', args: 'dirs[]', desc: { dirs: 'Work folder names to finalize, e.g. ["short.PNP"]' }, write: true, run: finishDirs,
     detail: a => dirsOf(a).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root ?? ''}${aim(d).cat}/`).concat('(cannot be undone)').join('\n'),
-    description: 'Finalize work folders (irreversible, requires reader approval): moves prefix.分类 to <root>-prefix/分类/, renames my.目录 to 目录/, deletes tmp.' }]
+    description: 'Finalize work folders (irreversible, requires reader approval; call ONLY after reader confirms): moves <tag>.<分类> to <root>-<tag>/<分类>/, renames my.<目录> to <目录>/, deletes tmp.' }]
 export const toolOf = name => TOOLS.find(t => t.name === name)
 
 // pi's AgentTool[] for a session: the read-only ones, or all of them with the folder open. `ask(call, signal)` → the reader's yes / no (chat.js shows the block and waits).
-export const agentTools = (writable, ask) => TOOLS.filter(t => writable || !t.write).map(t => ({ name: t.name, description: t.description, label: t.name, parameters: schema(t.args),
+export const agentTools = (writable, ask) => TOOLS.filter(t => writable || !t.write).map(t => ({ name: t.name, description: t.description, label: t.name, parameters: schema(t.args, t.desc),
+  executionMode: t.write ? 'sequential' : 'parallel',
   execute: async (id, a, signal) => {
     if (signal?.aborted) throw new Error('aborted')                                // stopped: the calls after it do nothing
     const p = t.at && seg(a.path, t.at), key = p && keyOf(p)

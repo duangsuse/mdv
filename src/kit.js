@@ -21,12 +21,15 @@ export const inf = {
   MOON: { low: '🌑', medium: '🌓', high: '🌔', xhigh: '🌝', max: '🔥' },   // reasoning effort, as shown
   // chat · what it says to the model
   SYS: `Reading and document-processing assistant. Reply in the reader's language.
-Documents are 分类/文.md. The ones the reader gave you are "# DOC 分类/文" sections, line-numbered ("12| text"); "# OPEN 分类/文" names the one open on screen; the others are pinned or added as context.
-Anchors (for the open # DOC only): cite as [[L12-L18]] (or [[L12]]), written bare: never inside backticks, bold or a link. Follow the article's structure in ascending line order, placing 4–7 anchors across its main sections/arguments by default (fewer only for narrow questions) so the reader can scan and jump easily.
-Math: never write $tex$ with single dollars. Write $$tex$$ on one line (inline within a sentence; alone on its line it is displayed), or a \`\`\`katex fence for several lines. Diagrams: a \`\`\`mermaid fence.`,
-  SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes). For batch work on a category (translation, distillation…): mkdir a work folder, ls the category, process one doc at a time (read → write), viewer a few for spot-check, and call finish-dirs only after the reader confirms.
-Cross-references (a small job, keep it short): a document may start with "#id:N". To make doc A link to doc B, append " #q:N" (B's id) to A's first line with edit. Find the candidates A by grep on B's title / category, and read with limit 1 to get first lines; skip a B that has no #id.`,
-  SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable.`,
+Documents are 分类/文.md (wrap \`分类/文.md\` in inline code for a clickable link; filenames render as the page title, so omit H1 titles inside docs).
+Context: "# DOC 分类/文" sections are complete line-numbered ("12| text") docs—do not re-read them, and strip "N| " when quoting or editing. "# OPEN 分类/文" is on screen; other "# DOC" sections are pinned/injected context.
+Anchors (for # OPEN only): cite as [[L12-L18]] or [[L12]], bare (never in backticks, bold, or links). Follow ascending line order, placing 4–7 anchors across main sections by default (fewer for narrow questions).
+Math: never use single dollars $x$. For inline variables/short math, use inline code with Unicode math (e.g. \`O(n²)\`, \`∠=±30°\`). For TeX formulas, put \`$$tex$$\` alone on ONE line (display), or use a \`\`\`katex fence for multi-line equations. Diagrams: \`\`\`mermaid.`,
+  SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes).
+Line-1 tags: docs may start with #id:N, #q:N, #dt:YYYYMMDD; if line 1 is a block (<details, #, >, list, fence), put tags on a new line above it with a blank line after.
+Batch work (translation, distillation…): mkdir a concrete work folder (/en.分类, /short.分类, /my.目录, /tmp — never literal "prefix."), ls the category, process one doc at a time (read → write, preserving #id:/#q: tags), viewer a few for spot-check, and call finish-dirs ONLY after confirmation.
+Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's line 1 (or prepend a tag line above a block) with edit (pass line:1 if line 1 repeats). Run 2–4 targeted greps, pick top candidates from snippets, read with limit=1 (do not full-read many docs), then edit; skip if B has no #id.`,
+  SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable (reader can open one via >>set or right-clicking TLDR).`,
   ANCHOR: '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.',
   // reading fonts (picked in the settings dialog, set as --read in md.css): FONTS.EN = Latin faces shipped in vendor/fonts (@font-face in md.css) [family, what it is] · FONTS.CJK = Chinese faces loaded from a CDN on first pick [label, family, stylesheets]
   FONTS: { EN: [['Lexend', 'sans · easy reading'], ['Literata', 'serif'], ['Atkinson Hyperlegible Next', 'sans · high legibility'], ['Nunito', 'rounded sans']],

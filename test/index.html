@@ -13,13 +13,13 @@ const OPFS = await navigator.storage.getDirectory()
 // ---- one fresh app per case: empty folder + autosave, the mock token, the document open ----
 let fr
 const until = async (f, what, ms = 10000) => { for (const t = Date.now(); Date.now() - t < ms; await new Promise(r => setTimeout(r, 50))) { const v = f(); if (v) return v } throw new Error('timeout: ' + what) }
-const boot = async ({ rw = true, hash = DOC } = {}) => {
+const boot = async ({ rw = true, hash = DOC, token = 'mock' } = {}) => {
   localStorage.clear(); fr?.remove()
   for (const k of ['mdv.session', 'changes']) await kv.set(k, null)
-  await kv.set('token', 'mock')
+  await kv.set('token', token)
   if (rw) { await kv.set('dir', OPFS); for (const n of await sh.ls('')) await sh.rm(n.replace(/\/$/, ''), true) } else await kv.set('dir', null)
   fr = Object.assign(document.createElement('iframe'), { src: 'index.html#' + encodeURIComponent(hash).replace(/%2F/g, '/'), style: 'width:900px;height:500px' }); document.body.append(fr)
-  await until(() => fr.contentDocument?.querySelector('input.say') && fr.contentDocument.querySelector('.pane .doc')?.textContent.length > 100, 'the chat and the document') }
+  await until(() => (!token || fr.contentDocument?.querySelector('input.say')) && fr.contentDocument?.querySelector('.pane .doc')?.textContent.length > 100, 'the chat and the document') }
 // send a line, wait for the reply. `answer` ('>>y' / '>>n'): sent every 200 ms meanwhile, for a write that waits for the reader (no approval pending: it does nothing)
 const send = (text, answer) => new Promise((ok, no) => { const w = fr.contentWindow, ev = d => new w.CustomEvent('mdv:send', { detail: d })
   const stop = () => (clearTimeout(to), clearInterval(poll)), to = setTimeout(() => (stop(), no(new Error('timeout: ' + text))), 20000)
@@ -75,6 +75,39 @@ t('写入: two new documents in my.草稿', async () => { const r = await send('
   has(await sh.cat('doc/my.草稿/笔记一.md'), '第一份文档'); has(await sh.cat('doc/my.草稿/笔记二.md'), '第二份文档') })
 t('编辑, approved: a document from an earlier session', async () => { await sh.set('doc/my.草稿/笔记一.md', '# 笔记一\n\n这是 mock 写入的第一份文档。\n')
   const r = await send('编辑', '>>y'); same(names(r), ['read', 'edit']); same(failed(r), []); has(await sh.cat('doc/my.草稿/笔记一.md'), '已编辑的') })
+t('批量审批: one >>y approves all remaining edits in the reply', async () => {
+  await sh.set('doc/my.草稿/笔记一.md', '第一\n'); await sh.set('doc/my.草稿/笔记二.md', '第二\n')
+  const w = fr.contentWindow, done = new Promise(ok => w.addEventListener('mdv:done', e => ok(e.detail.text), { once: true }))
+  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '批量编辑' }))
+  await until(() => fr.contentDocument.querySelector('.msg.c.ask'), 'first approval')
+  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '>>y' }))
+  const r = await done; same(failed(r), []); has(await sh.cat('doc/my.草稿/笔记一.md'), '第1'); has(await sh.cat('doc/my.草稿/笔记二.md'), '第2') })
+t('批量拒绝: one >>n refuses all remaining edits in the reply', async () => {
+  await sh.set('doc/my.草稿/笔记一.md', '第一\n'); await sh.set('doc/my.草稿/笔记二.md', '第二\n')
+  const w = fr.contentWindow, done = new Promise(ok => w.addEventListener('mdv:done', e => ok(e.detail.text), { once: true }))
+  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '批量编辑' }))
+  await until(() => fr.contentDocument.querySelector('.msg.c.ask'), 'first approval')
+  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '>>n' }))
+  const r = await done; same(failed(r), ['refused by the reader', 'refused by the reader'])
+  has(await sh.cat('doc/my.草稿/笔记一.md'), '第一'); has(await sh.cat('doc/my.草稿/笔记二.md'), '第二') })
+t('edit line=1: disambiguates repeated oldText', async () => {
+  await sh.set('doc/my.草稿/重复.md', '<details>\na\n</details>\n<details>\nb\n</details>\n')
+  const r = await send('行号编辑', '>>y'); same(failed(r), [])
+  const txt = await sh.cat('doc/my.草稿/重复.md'); assert(txt.startsWith('#q:23884\n\n<details>\na'), 'line 1 edited only: ' + txt) })
+t('guards: mkdir rejects literal prefix.* and ls rejects missing category', async () => {
+  const r = await send('非法操作'); const errs = failed(r); assert(errs.length === 2, 'two errors: ' + errs)
+  has(errs[0], 'real prefix'); has(errs[1], 'no such category') })
+t('>>md: sends only the prefix without duplicating full text', async () => {
+  const w = fr.contentWindow
+  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '>>md 请一句话总结' }))
+  const done = new Promise(ok => w.addEventListener('mdv:done', e => ok(e.detail.text), { once: true }))
+  w.location.hash = '#' + DOC2
+  await done
+  const u = [...fr.contentDocument.querySelectorAll('.chat .msg.u')].at(-1)?.textContent
+  same(u, '请一句话总结') })
+t('cold-start hint: shows setup & ?chat=no when unconfigured', { token: null }, async () => {
+  const hint = fr.contentDocument.querySelector('main.panes')?.getAttribute('data-hint') || ''
+  has(hint, '右键TLDR配置AI, ?chat=no 禁用此组件') })
 t('read-only (no folder): reads work, writes explain themselves', { rw: false }, async () => {
   has(await send('蒸馏'), '只读模式'); same(failed(await send('读取')), []); same(failed(await send('列出')), []) })
 

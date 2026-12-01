@@ -15,7 +15,7 @@ const HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
 
 - \`>>L\` \`>>M\` \`>>H\` \`>>X\` \`>>Y\` + 问题:只这一条用该推理深度;单独输入则设为默认(再输入一次取消)
 - \`>>0\` … \`>>10\`:注入搜索结果前 N 篇(没有搜索词就用搜过、看过的)
-- \`>>sw 名\`:换模型(没见过的 id 会被记住,像 \`>>文字\` 一样) · \`>>md 前缀\`:之后每打开一篇新文档,自动发送前缀 + 全文
+- \`>>sw 名\`:换模型(没见过的 id 会被记住,像 \`>>文字\` 一样) · \`>>md 前缀\`:之后每打开一篇新文档,自动发送该提示词(基于当前上文)
 - \`>>good [名]\`:把会话存成文件(带名字的进文集的 all 分类) · \`>>文字\`:记住一个 prompt · \`>>rm 文字\` / \`>>rm sw 名\`:删掉它(预置的模型也行)
 
 **手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 按住 Ctrl 折叠回复
@@ -54,6 +54,9 @@ const SCRIPTS = [
   [/列出|\bls\b|\blist\b/i, [() => [['ls', { path: '' }]], r => [['ls', { path: first(r[0]) }]], r => `目录(mock):\n\n${r.map(x => '```\n' + x + '\n```').join('\n\n')}`]],
   [/读取|\bread\b/i, [(r, d) => [['read', { path: d + '.md' }]], r => `读到了 ${r[0].length} 个字符(mock)。开头:\n\n> ${r[0].replace(/\s+/g, ' ').slice(0, 80)}`]],
   [/写入|\bwrite\b|新建|创建/i, [() => [['mkdir', { path: '/my.草稿' }]], () => [['write', { path: 'my.草稿/笔记一.md', content: '# 笔记一\n\n这是 mock 写入的第一份文档。\n' }], ['write', { path: 'my.草稿/笔记二.md', content: '# 笔记二\n\n这是 mock 写入的第二份文档。\n' }]], r => `处理了 ${r.length - 1} 个文件(mock),在工作文件夹 my.草稿 里(说「完成」它就成为分类「草稿」):\n\n${r.slice(1).map(x => '- ' + x).join('\n')}`]],
+  [/批量编辑/, [() => [['edit', { path: 'my.草稿/笔记一.md', oldText: '一', newText: '1' }], ['edit', { path: 'my.草稿/笔记二.md', oldText: '二', newText: '2' }]], r => `批量编辑(mock): ${r.join(', ')}`]],
+  [/行号编辑/, [() => [['edit', { path: 'my.草稿/重复.md', oldText: '<details>', newText: '#q:23884\n\n<details>', line: 1 }]], r => `行号编辑(mock): ${r.at(-1)}`]],
+  [/非法操作/, [() => [['mkdir', { path: '/prefix.PNP' }], ['ls', { path: '不存在/' }]], r => `非法操作(mock): ${r.join(' | ')}`]],
   [/编辑|\bedit\b/i, [() => [['read', { path: 'my.草稿/笔记一.md' }]], () => [['edit', { path: 'my.草稿/笔记一.md', oldText: 'mock', newText: '已编辑的' }]], r => `编辑结果(mock): ${r.at(-1)}`]]]
 const call = (name, args) => ({ id: 'call_' + Math.random().toString(36).slice(2, 8), name, args })
 const strOf = x => typeof x.content === 'string' ? x.content : x.content?.map?.(c => c.text ?? '').join('') ?? ''

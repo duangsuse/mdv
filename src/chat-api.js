@@ -96,7 +96,7 @@ export const api = {
     const { runAgentLoopContinue, streamSimpleOpenAICompletions, createAssistantMessageEventStream } = await pi()
     await runAgentLoopContinue({ systemPrompt: system, messages, tools },
       { model: modelOf(p, model, effort), apiKey: token, reasoning: levelOf(effort), effort, maxRetries: inf.RETRIES,     // retries: 429 / 5xx / network, before anything streamed
-        convertToLlm: x => x, toolExecution: 'sequential', shouldStopAfterTurn: stop, transformContext: async msgs => compact(msgs) },                         // one tool at a time: approvals come one by one
+        convertToLlm: x => x, toolExecution: 'parallel', shouldStopAfterTurn: stop, transformContext: async msgs => compact(msgs) },                         // read-only tools run in parallel; write tools set executionMode:'sequential'
       on, signal, p[1] === 'mock' ? (await import('./mock.js')).mockStream(createAssistantMessageEventStream) : streamSimpleOpenAICompletions) },
 
   // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB, each {md, good, at, title, n, snip}. Not files; >>good makes a file.
