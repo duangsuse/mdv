@@ -22,6 +22,7 @@ const chat = {
   fold: false, hold: null, follow: { on: true },                           // fold: Ctrl held, assistant messages collapse · hold: {el, off} the Ctrl-clicked message · follow: the log sticks to its bottom
   input: '', draft: '', effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
+  nutAsk: null,                                                             // {note, ok}: a Nutshell link was right-clicked, the next Enter in the input is its hint (ok(text); null = cancelled)
   note: '', clock: null,                                                    // clock: ms since the running reply started (or how long the last one took)
   recent: [], list: false }                                                  // recent: the topics left behind (newest first, at most inf.RECENT) · list: their popup under the title is open
 // ready (configured) and full (phones: the chat covers the document) are the reader's to know: kit.js's slot
@@ -47,9 +48,9 @@ const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')      
 // The context is session.injected, an append-only list (pins and >>N both only append what is missing, so the prompt's prefix stays put and the provider's cache keeps hitting).
 // The open document is not part of it: it goes after them, as a "# DOC" like the rest, and "# OPEN" names it (a pinned open document keeps its place in the list).
 const add = keys => { for (const k of keys) if (!session.injected.includes(k)) session.injected.push(k) }
-const system = (doc, writable, anchor) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
+const system = (doc, writable, anchor, nut) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
   return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO), ...[...session.injected, ...session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
-    `# OPEN ${doc}`, ...anchor ? [inf.ANCHOR] : []].join('\n\n') }
+    `# OPEN ${doc}`, ...anchor ? [inf.ANCHOR] : [], ...nut ? [inf.NUT] : []].join('\n\n') }
 const drop = k => reader.pins.includes(k) ? reader.togglePin(k) : session.injected = session.injected.filter(x => x !== k)   // a pinned one is unpinned (its event does the rest)
 const shown = doc => [doc, ...session.injected.filter(k => k !== doc)]              // what the reader is told, the open one first
 
@@ -85,18 +86,30 @@ const wire = (msgs, cur) => msgs.flatMap(x => {
     else if (s.kind === 'result') res.push(piMsg('toolResult', [{ type: 'text', text: s.json.text ?? '' }], { toolCallId: s.json.id, toolName: s.json.name, isError: !!s.json.isError })) }
   flush(); return out })
 
-// md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词 about the article, streamed to the box and kept in IndexedDB (per docs root, note and article) so the next click is free
-const GLOSS = `You annotate an article. The reader's note follows "# NOTE" below the article: answer it about this article, in the note's language, as a short self-contained markdown explanation (up to 120 words, no headings, no preamble). A term: define it as this article uses it. A question: answer it.`
-cfg.gen = async (note, doc, onText, signal) => {
+// md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词. It is asked in this chat, where the reader can watch it: a message ":词❓" with the lines around the link (pyexpander.js) goes into the talk,
+// the box streams the reply as it comes, and when it is back both messages leave the talk (nothing of it stays in the conversation) and the answer is kept in IndexedDB (per docs root, note and article) so the next click is free.
+// A reply of the reader's own is never cut off: the question waits until it is done. Right-click → regenerate asks cfg.hint first: the next Enter in the input is the hint (empty is fine).
+const nutKey = (note, doc) => `nut:${reader.root}\0${note}\0${doc.length}:${doc.slice(0, 60)}`
+cfg.cached = async (note, doc) => !!await kv.get(nutKey(note, doc))                      // the ❗ on a link whose answer is kept
+cfg.send = text => { const d = chat.draft                                                // a quick-reply link in the last message: the reader's next message (or queued behind what is typed / running)
+  if (!chat.input.trim() && !d.trim() && !session.busy) sendNext(text); else { chat.draft = [d, chat.input.trim(), text].filter(Boolean).join('\n'); chat.input = '' }
+  m.redraw() }
+const cancelNut = () => { chat.nutAsk?.ok(null); chat.nutAsk = null; m.redraw() }
+cfg.hint = (note, prev = '') => { cancelNut(); return new Promise(ok => { chat.nutAsk = { note, ok }; chat.input = prev; if (narrow.matches) slot.full = true; m.redraw(); setTimeout(() => document.querySelector('.chat .say')?.focus(), 50) }) }
+cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '', around = '' } = {}) => {      // fresh: skip the kept answer and replace it · extra: the reader's hint · around: the quoted lines
   if (!slot.ready) throw new Error('AI 未配置 · 右键 TLDR'.T)
-  const key = `nut:${reader.root}\0${note}\0${doc.length}:${doc.slice(0, 60)}`, hit = await kv.get(key); if (hit) return hit
-  let out = '', err = ''
-  await api.run({ system: GLOSS, messages: [piMsg('user', `${doc.slice(0, inf.MAX_READ)}\n\n# NOTE\n${note}`)], tools: [], model: chat.model, effort: chat.effortDefault, signal, stop: () => signal.aborted,
-    on: e => { if (e.type === 'message_update' && e.assistantMessageEvent.type === 'text_delta') { out += e.assistantMessageEvent.delta; onText(out) }
-      else if (e.type === 'message_end' && e.message.role === 'assistant' && e.message.stopReason === 'error') err = e.message.errorMessage || 'error' } })
-  if (!out.trim()) throw new Error(err || 'no answer')
-  if (!signal.aborted && !err) kv.set(key, out)
-  return out }
+  const kept = nutKey(note, doc), hit = !fresh && await kv.get(kept); if (hit) return hit
+  const stop = () => new DOMException('aborted', 'AbortError')
+  while (session.busy) { if (signal.aborted) throw stop(); await new Promise(r => setTimeout(r, 300)) }
+  const t = session, q = { role: 'user', text: [`:${note}❓`, around, extra].filter(Boolean).join('\n'), id: ++uid, doc: key || here(), nut: true }
+  t.msgs.push(q); stick(); const p = run({ nut: true, effort: chat.effortDefault }), reply = t.msgs.at(-1), ctl = t.busy; reply.nut = true
+  const prose = () => parts(reply.text).map(x => x.text ?? '').join('').trim(), tick = setInterval(() => { const x = prose(); if (x) onText(x) }, 100), abort = () => ctl.abort()
+  signal.addEventListener('abort', abort, { once: true })
+  try { await p } finally { clearInterval(tick); signal.removeEventListener('abort', abort); for (const x of [reply, q]) { const i = t.msgs.indexOf(x); if (i >= 0) t.msgs.splice(i, 1) }; keep(); m.redraw() }
+  if (ctl.signal.aborted) throw stop()                                                  // closed, or a newer reply took over
+  if (reply.err) throw new Error(reply.err)
+  const out = prose(); if (!out) throw new Error('no answer')
+  kv.set(kept, out); return out }
 
 const askOne = (c, signal, onAll) => new Promise(ok => {                         // write / edit wait for the reader: click = approve one, >>y / >>n = approve / refuse all remaining in this reply
   if (signal.aborted) return ok(false)
@@ -125,7 +138,7 @@ const typewrite = reply => { clearInterval(reply.typer); if (calm.matches) retur
     if (gap > 0) reply.shown = upTo(prose, reply.shown, Math.max(1, Math.ceil(gap / 12)))
     if (typingSub) reply.subShown = upTo(sub, reply.subShown, 1)
     m.redraw() }, 30) }
-const run = async ({ anchor = false, effort = null, at } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
+const run = async ({ anchor = false, effort = null, at, nut = false } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
   const t = session; t.busy?.abort()                                              // stop the running reply before its message may be reused
   const ctl = new AbortController(), i = at ?? t.msgs.length - 1, doc = t.msgs[i].doc || here(); let reply = t.msgs[i + 1]
   if (at != null && reply?.role === 'assistant') Object.assign(reply, { text: '', doc }); else t.msgs.splice(i + 1, 0, reply = { role: 'assistant', text: '', id: ++uid, doc })
@@ -133,12 +146,13 @@ const run = async ({ anchor = false, effort = null, at } = {}) => {             
   const mine = () => t.busy === ctl                                               // a newer run (re-asked, new topic) owns the reply now: write nothing more
   const add = s => { if (mine()) { reply.text += s; m.redraw() } }
   const gap = () => reply.text && !reply.text.endsWith('\n\n') ? '\n\n' : ''
-  const note = s => add(gap() + '⚠ ' + s)                                     // an error, the round limit: plain text in the reply, as always
+  const note = s => { reply.err = s; add(gap() + '⚠ ' + s) }                                     // an error, the round limit: plain text in the reply, as always
   const t0 = performance.now(), tick = setInterval(() => { chat.clock = performance.now() - t0; m.redraw() }, inf.timing.CLOCK_MS); chat.clock = 0
   let turns = 0, batch = null                                                     // batch (true | false): >>y / >>n applies to the rest of this reply (finish-dirs still asks unless it was the pending call)
   const ask = (c, sig) => batch != null && !(batch && c.name === 'finish-dirs') ? Promise.resolve(batch) : askOne(c, sig, v => batch = v)
   try { const writable = await sh.state() === 'granted'
-    await api.run({ system: system(doc, writable, anchor), messages: wire(t.msgs.slice(0, i + 1), doc), tools: agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,
+    await api.run({ system: system(doc, writable, anchor, nut), messages: wire(t.msgs.slice(0, i + 1).filter((x, k) => !x.nut || k === i), doc),   // (a Nutshell question is no part of the conversation: only its own run sees it)
+      tools: nut ? agentTools(false, ask).filter(x => ['ls', 'grep', 'read'].includes(x.name)) : agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,   // (a Nutshell question may only look things up: ls, grep, read)
       stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
       on: e => { if (!mine()) return
         if (e.type === 'turn_end') keepSoon()
@@ -256,6 +270,7 @@ const commands = v => { const own = Object.entries(CMDS).find(([k, c]) => c.sub 
   return own ? own[1].sub() : ORDER[coarse.matches ? 'touch' : 'keys'].flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
 const picks = () => Object.values(CMDS).flatMap(c => [...c.taps?.().map(r => r[0]) ?? [], ...c.sub?.().map(r => r[0]) ?? [], ...c.also ?? []])   // what a datalist pick submits at once
 const submit = async () => {
+  if (chat.nutAsk) { const a = chat.nutAsk, v = chat.input.trim(); chat.nutAsk = null; chat.input = ''; return a.ok(v) }      // the hint for the right-clicked Nutshell link
   await api.ensure(); reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
   const value = chat.input.trim(), t = session, d = chat.draft
   chat.input = ''
@@ -341,4 +356,4 @@ on('send', text => { chat.input = text; submit() })                             
 on('chat', () => { tldrMain(); m.redraw() })   // the reader's TLDR (an event: no Mithril handler of ours redraws)
 // what chat-view.js reads and calls
 export { chat }
-Object.assign(chat, { memo, session, shown, drop, askSelection, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })
+Object.assign(chat, { cancelNut, memo, session, shown, drop, askSelection, subtitleOf, models, pending, commands, picks, say, configure, submit, edit, swap, clearTopic, resume, archiveOf, stick, auto })

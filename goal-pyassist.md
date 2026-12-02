@@ -93,6 +93,17 @@ def btn_reseed():                顶层的 btn_* 函数 → 按钮，标签 "res
 
 > A ```python block in your reply is runnable by the reader (numpy, matplotlib, pandas available; `plt.show()` displays a figure; `display_html(s)` shows html). Mark tunables with a trailing `#| 1..10` / `#| a b c` / `#| color`; a top-level `def btn_name():` becomes a button. Use it for visualizations and demos, keep each block self-contained.
 
+## 与果壳（Nutshell）展开结合（设想）
+
+`src/pyexpander.js` 已经是「链接 → 块下方展开」的宿主（`[:词](分类/文.md#标题)`、`[:词]` 脚注 / AI 答案，带递归、防循环、折叠动画）。python 卡片作为第二种展开内容放进同一个宿主，不另起一套：
+
+- **`[:: 词](分类/文.md#章节)`**：展开成该章节里的 python 块（卡片，可编辑可运行），而不是静态文字。没有括号的 `[:: 可视化/可交互]` 让 AI 现写一个带 `#|` 控件的块，规则同 `[:词]`：流式、按 词 + 文章存缓存，右键重新生成（`prompt()` 给额外提示）。渲染成 `\(ツ)> 词`（md.js 已先占位，点击暂无反应）。
+- **作用域**：展开块里的卡片算所在文档的作用域，按它在文中的位置（锚点段落）排序，共享该文档的命名空间；AI 栏回复里的仍是 `chat`。（待定：每个展开块是否各自独立作用域。）
+- **永不自动运行**：展开只显示代码，运行仍要点 ▶ / 快捷键。
+- **给阅读 Agent 的索引**：`grep "##sec 词"` 已能按章节名找到 `分类/文.md#标题`（所以 Agent 能链到已有章节，不必读文）。再加 `##py 词`：列出含 python 块的章节（`分类/文.md#标题` + 首行注释 / 变量名摘要），让 Agent 优先链接已有的可运行章节，而不是重写一份。
+- **提示词**：`inf.SYS` 的 Nutshell 一行之后再加一句 `[:: 词](…)` 的用法；没有可链的章节时才写新的 python 块。
+- **模块**：`pycell.js` 导出 `mount(el, src, scope)`；`pyexpander.js` 在 `::` 展开时调用它，与 `fill` 里直接挂载的块共用同一个组件。
+
 ## 分阶段
 
 | 阶段 | 内容 | 通过标准 |

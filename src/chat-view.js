@@ -84,10 +84,11 @@ document.addEventListener('mousedown', e => { if (e.detail !== 1) return; const 
 const narrowed = () => { const w = getSelection().toString().trim(), was = selAtDown.trim(); selAtDown = ''; return w && was.length > w.length && was.includes(w) ? was : '' }
 const Assistant = { view: ({ attrs: { msg } }) => { const t = chat.session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
   if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
+  const end = ps.findLastIndex(s => s.text != null && s.text.trim())            // the reply's last piece of prose: its last paragraph holds the quick replies (pyexpander.js)
   let left = msg.shown ?? Infinity; const typing = left !== Infinity    // the typewriter (chat.js): how many more characters of prose may show; a tool block comes out once the prose before it has
   const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
     const shown = s.text.slice(0, Math.max(0, left)); left -= s.text.length
-    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: typing ? 'writing' : '', 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed(); if (sel) { e.preventDefault(); getSelection().removeAllRanges(); return chat.askSelection(sel) } copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
+    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed(); if (sel) { e.preventDefault(); getSelection().removeAllRanges(); return chat.askSelection(sel) } copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
   return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
 
@@ -159,6 +160,7 @@ const Chat = {                                                                  
         m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
       m('.foot', [
         chat.note && m('.note', chat.note),
+        chat.nutAsk && m('.note', T`:${chat.nutAsk.note}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消`),
         chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
         (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
@@ -174,7 +176,7 @@ const Chat = {                                                                  
             if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n'); chat.input = '' } }
             else if (e.key === 'Enter') { e.preventDefault(); chat.submit() }
             else if (e.key === 'Backspace' && !chat.input && d) { e.preventDefault(); const l = d.split('\n'); chat.input = l.pop(); chat.draft = l.join('\n') }
-            else if (e.key === 'Escape') { e.stopPropagation(); chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : slot.full ? slot.full = false : t.busy?.abort() } } }),
+            else if (e.key === 'Escape') { e.stopPropagation(); chat.nutAsk ? chat.cancelNut() : chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : slot.full ? slot.full = false : t.busy?.abort() } } }),
         m('datalist#chat-opts', chat.commands(chat.input).map(([value, label]) => m('option', { value, label })))])]) } }
 
 // ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----

@@ -114,3 +114,9 @@ token信息高亮	Token info highlight
 悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)\n右键TLDR配置AI, ?chat=no 禁用此组件	Hover to preview · Click to open on left · Ctrl+hover to pin (Chat context)\nRight-click TLDR to configure AI, ?chat=no to disable
 折叠全部展开 ({})	Collapse all expanded notes ({})
 AI 未配置 · 右键 TLDR	AI not set up · right-click TLDR
+章节标题	Heading names
+写入脚注	Save as footnote
+已写入	saved
+没有打开文件夹 · >>set	No folder opened · >>set
+(右键重生成)	(right-click: regenerate)
+:{}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消	:{}❓ · extra hint (optional) · Enter to regenerate · Esc to cancel

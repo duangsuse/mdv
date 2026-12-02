@@ -9,6 +9,7 @@
 import { inf, reader, WORK } from './kit.js'
 import { sh } from './sh.js'
 import { record, forget } from './changes.js'
+import { setNutWords } from './pyexpander.js'
 
 const schema = (spec, desc = {}) => { const properties = {}, required = []
   for (const w of spec.split(' ')) { const [, k, arr, opt, type = 'string'] = /^(\w+)(\[\])?(\?)?(?::(\w+))?$/.exec(w)
@@ -76,12 +77,13 @@ export const TOOLS = [
     run: (a, c) => { if (c.p[0] && !(c.p[0] in reader.cats)) throw new Error('no such category: ' + c.p[0])
       return (c.p[0] ? reader.cats[c.p[0]].map(t => t + '.md') : Object.keys(reader.cats).map(k => k + '/')).join('\n') || '(empty)' } },   // the drawer's own index: what the reader sees
   { name: 'grep', args: 'pattern', desc: { pattern: 'Space-separated keywords (not regex), or prefix #, ##分类, ##pin, ##xref, ##dt[:mask], ##' }, open: true,
-    description: 'Keyword search (not regex; space-separated words all match title/body). Prefixes: "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##xref words" (quoted docs), "##dt" or "##dt:2026XXXX" (docs with #dt:YYYYMMDD, newest first; X = any digit), "##" (list categories).',
+    description: 'Keyword search (not regex; space-separated words all match title/body). Prefixes: "# words" (titles only), "##分类 words" (in category), "##pin words" (pinned), "##sec words" (heading names: lists 分类/文.md#标题), "##xref words" (quoted docs), "##dt" or "##dt:2026XXXX" (docs with #dt:YYYYMMDD, newest first; X = any digit), "##" (list categories).',
     run: a => {                                                                    // the Ctrl K box, same lookup and same facts per hit
       let q = a.pattern.trimStart(); const { lookup, quotedBy } = reader
       if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).split(':')[0].toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
       const r = lookup(q)
-      if (r.cats) return r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.what === 'updated' ? 'documents with an update time (#dt:YYYYMMDD)' : x.n + ' docs')).join('\n') || 'no matches'
+      if (r.cats) return r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.what === 'updated' ? 'documents with an update time (#dt:YYYYMMDD)' : x.what === 'sections' ? 'heading names (##sec words → 分类/文.md#标题, for [:词](…) links)' : x.n + ' docs')).join('\n') || 'no matches'
+      if (/^##sec\b/i.test(q)) return r.hits.flatMap(h => h.heads.map(x => h.k + '.md#' + x)).slice(0, 60).join('\n') || 'no matches'    // the sections a [:词](分类/文.md#标题) can open
       const xref = /^##xref\b/i.test(q)
       const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length, reader.dtOf(k) && 'updated ' + reader.dtOf(k)].filter(Boolean)
       const snipOf = h => xref && !h.w ? '← ' + quotedBy(h.k).length + ' · ' + quotedBy(h.k).join(' · ') : h.snip
@@ -121,6 +123,22 @@ export const TOOLS = [
       if (!made.has(c.file) && !await c.ask()) refuse()
       const next = at >= 0 ? before.text.slice(0, at) + to + before.text.slice(at + from.length) : before.text.replace(from, () => to)
       await sh.set(c.file, next); record(c.file, c.key, before, next); made.add(c.file); register(c.p, next); return 'edited ' + c.p.join('/') } },
+  { name: 'set-nutwords-grep', args: 'pattern?', desc: { pattern: 'JavaScript regex source (flag u). Group 1, else the whole match, is the term the reader can click to ask about. Omit to clear.' }, open: true,
+    detail: a => a.pattern || '(clear)',
+    description: 'Make a collection\'s mechanical term markers clickable: every match of the regex, in every document, is shown as a Nutshell link [:term] (click → footnote [^term] if defined, else an AI answer). Use when reading shows a habit like 【自造词】 or ⟦term⟧; one regex for the whole docs root, replaces the previous one. Returns how many matches (and the top terms) it finds in the loaded documents; refused when none. Requires reader approval.',
+    run: async (a, c) => { const src = String(a.pattern ?? '').trim(); let re                // shortcut: a pathological regex can stall the page, nothing times it out
+      if (src) { try { re = new RegExp(src, 'gu') } catch (e) { throw new Error('bad regex: ' + e.message) }
+        if (new RegExp(src, 'u').test('')) throw new Error('the pattern matches the empty string')
+        const seen = new Map(); let docs = 0, n = 0
+        for (const k of reader.docs) { const t = reader.text(k); if (typeof t != 'string') continue
+          const all = [...t.matchAll(re)]; if (all.length) docs++; n += all.length
+          for (const [m0, g] of all) { const w = typeof g == 'string' ? g : m0; seen.set(w, (seen.get(w) ?? 0) + 1) } }
+        if (!n) throw new Error('no match in the loaded documents: not set')
+        if (!await c.ask()) refuse()
+        setNutWords(src)
+        return `set: ${n} matches in ${docs} documents; top terms: ` + [...seen].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([w, k]) => w + '×' + k).join(' ') }
+      if (!await c.ask()) refuse()
+      setNutWords(''); return 'cleared' } },
   { name: 'mkdir', args: 'path', desc: { path: '"/<tag>.<分类>" (e.g. /en.PNP, /short.PNP), "/my.<目录>", or "/tmp"' }, at: 'dir', write: true,
     description: 'Create a top-level work folder ("/name"): <tag>.<分类> (e.g. /en.PNP, /short.PNP → new doc root on finish), /my.<目录> (→ 目录 in this root), or /tmp (scratch).',
     run: async (a, c) => { if (c.p[0] in reader.cats) return 'exists: ' + c.p[0]

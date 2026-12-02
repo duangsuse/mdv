@@ -16,22 +16,25 @@ import quikdown from '../vendor/quikdown.esm.min.js'
 // `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
 // cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
-// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src) opens a Nutshell link (pyexpander.js)
-export const cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
+// cfg.mark(dom, src) decorates the bare `[:词]` links after a render (pyexpander.js) · cfg.send(text): a quick-reply link sends it as the reader's chat message · cfg.cached(note, src) → Promise<kept AI answer?>
+// cfg.words: a RegExp (pyexpander.js setNutWords) whose matches in the text become `[:词]` links on their own — group 1 (else the whole match) is the term to ask about
+// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src, event) opens a Nutshell link (pyexpander.js; Ctrl+click: without closing its neighbours)
+export const cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, mark: null, send: null, cached: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
 export const setTme = t => { cfg.tme = (t || 'https://t.me/wtf/1').replace(/^(?!\w+:)/, 'https://').replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
+const words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => `<a class="nut" data-ref="${esc(typeof g == 'string' ? g : all)}" role="button" tabindex="0">${all}</a>`)).join('')   // never inside a link already made
 const tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
   let skip = 0
   return html.split(/(<[^>]+>)/).map((s, i) => {
     if (i % 2) { const t = /^<(\/?)(code|pre|a)\b/.exec(s); if (t) skip += t[1] ? -1 : 1; return s }
-    return skip > 0 ? s : s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-ref="${t}" role="button" tabindex="0">${t}</a>`)
+    return skip > 0 ? s : words(s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-ref="${t}" role="button" tabindex="0">${t}</a>`)
       .replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
       const id = /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`
         : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : '未收录'.T}"`
         : t.includes(':') ? '' : ` data-find="${t}"`                  // plain #tag: click = full-text search for it
       return `${a}<a class="tag${q ? ' q' + (to ? '' : ' miss') : ''}"${attr}>#${t}</a>`
-    })
+    }))
   }).join('')
 }
 
@@ -119,8 +122,8 @@ function segmentsOf(src) {
 }
 const segments = memo(segmentsOf)
 
-const dropBox = b => { b._abort?.abort(); b.remove() }                                   // a Nutshell box (pyexpander.js) is a foreign node: gone before the html around it is replaced
-const Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll(':scope > .nut-box').forEach(dropBox) },   // the boxes are foreign nodes: gone before the html is replaced
+const dropBox = b => { b._abort?.abort(); b._unsplit?.(); b.remove() }                                   // a Nutshell box (pyexpander.js) is a foreign node: gone before the html around it is replaced
+const Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced
    view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
 
 const IcoQuote = () => m('svg.q-ico', { viewBox: '0 0 24 24' },
@@ -186,9 +189,10 @@ const Quote = {
 
 export const MdView = {
   view: v => m('article.md', {
+    oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
     onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
-      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !v.attrs.live) cfg.expand?.(nut, v.attrs.src); return }
+      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !v.attrs.live) cfg.expand?.(nut, v.attrs.src, e); return }
       const go = e.target.closest('a[data-go]')
       if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`); if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' }); to.classList.add('hit'); to.addEventListener('animationend', () => to.classList.remove('hit'), { once: true }) } return }
       const img = e.target.closest('img')

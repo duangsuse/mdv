@@ -11,7 +11,7 @@
 .md :is(h1,h2,h3),.title{text-wrap:balance;word-break:auto-phrase}
 .md :is(pre,code){text-autospace:no-autospace;font-variant-ligatures:normal}   /* JetBrains Mono's code ligatures (-> => != …) on */
 .md-chunk{margin-bottom:1em}
-.md-chunk>:first-child{margin-top:0} .md-chunk>:last-child{margin-bottom:0}
+.md-chunk>:nth-child(1 of :not(.nut-box)){margin-top:0} .md-chunk>:nth-last-child(1 of :not(.nut-box)){margin-bottom:0}   /* a Nutshell box (pyexpander.js) between blocks must not change who is first / last */
 .md p{margin:0 0 1em}
 .md strong,.md b{color:var(--strong);font-weight:650}
 .md em{color:var(--yellow)}
@@ -42,8 +42,8 @@
 .tgq{--lines:4;--lh:1.85em;position:relative;margin:0 0 1em;padding:.35em 2.2em .35em .9em;background:color-mix(in srgb,var(--quote) 11%,transparent);border-radius:4px 10px 10px 4px;color:var(--fg);transition:background .15s,opacity .24s}
 .tgq::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;border-radius:3px 0 0 3px;background:var(--quote)}
 .tgq .q-title{color:var(--quote);font-weight:650;line-height:1.6;margin-bottom:.1em}
-.tgq .q-body>p:last-child{margin-bottom:0}
-.tgq .q-body>:first-child{margin-top:0}
+.tgq .q-body>p:nth-last-child(1 of :not(.nut-box)){margin-bottom:0}
+.tgq .q-body>:nth-child(1 of :not(.nut-box)){margin-top:0}
 .tgq .q-ico{position:absolute;top:.55em;right:.6em;width:1.2em;height:1.2em;fill:var(--quote);opacity:.75;transition:transform .24s cubic-bezier(.2,.8,.2,1)}
 .tgq .q-chev{fill:none;stroke:var(--quote)}
 .tgq.expandable{cursor:pointer}
@@ -79,10 +79,6 @@ code.doc:hover{color:var(--accent)}
 .md .hit{animation:fnhit 1.4s ease-out}
 @keyframes fnhit{from{background:color-mix(in srgb,var(--accent) 28%,transparent)}}
 .md img{cursor:zoom-in}.md a img{cursor:pointer}   /* an image opens the lightbox (a linked one follows its link) */
-
-/* a GitHub-style quote (> …, md.js hoist): a bar on the left, dim text; the .tgq blocks (<details>) are their own thing */
-.md blockquote:not(.tgq){margin:0 0 1em;padding:.1em 1em;border-left:4px solid color-mix(in srgb,var(--fg) 22%,transparent);color:var(--dim)}
-.md blockquote:not(.tgq)>:first-child{margin-top:0}.md blockquote:not(.tgq)>:last-child{margin-bottom:0}
 
 /* a GitHub-style quote (> …, md.js hoist): a bar on the left, dim text; the .tgq blocks (<details>) are their own thing */
 .md blockquote:not(.tgq){margin:0 0 1em;padding:.1em 1em;border-left:4px solid color-mix(in srgb,var(--fg) 22%,transparent);color:var(--dim)}
