@@ -5,23 +5,32 @@ import { reader, reEsc } from '../kit.js'
 import { sh, kv } from '../io/sh.js'
 import { save } from '../io/changes.js'
 
-const
-  va‍rs = 'init'
-, NUT_DEPTH = 4
-, boxes = new Set()
-
 export const
-  va‍‍rs = 'fn'
+  va‍rs = 'fn'
 , nutCount = () => { for (const b of boxes) if (!b.isConnected) boxes.delete(b); return boxes.size }
+, nutClose = () => { for (const b of [...boxes]) fly(b);
+  document.querySelectorAll('a.nut.open').forEach(a => a.classList.remove('open'))
+  m.redraw() }
+, secOf = (src, title) => { const L = src.split('\n'), r = /^L(\d+)(?:-L?(\d+))?$/.exec(title.trim())
+  let lv = 0, a = -1, fenced = false     // the lines under the heading `title`, up to the next heading of its level or above — or, for `L12-L20` / `L12` (the line numbers of "# DOC"), exactly those lines
+  if (r) { const x = +r[1], y = +(r[2] ?? r[1]); return x >= 1 && x <= y && x <= L.length ? L.slice(x - 1, y).join('\n') : null }
+  for (let i = 0; i < L.length; i++) { if (/^\s*(```|~~~)/.test(L[i])) fenced = !fenced; if (fenced) continue
+    const h = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(L[i]); if (!h) continue
+    if (a < 0) { if (norm(h[2]) === norm(title)) { a = i + 1; lv = h[1].length } } else if (h[1].length <= lv) return L.slice(a, i).join('\n') }
+  return a < 0 ? null : L.slice(a).join('\n') }
+, nutWords = () => cfg.words?.source ?? ''
+, setNutWords = src => { cfg.words = src ? new RegExp(src, 'gu') : null; cfg.rev++; kv.set(WORDS, src || null); m.redraw() }
 
 const
-  va‍‍‍rs = 'fn'
+  va‍‍rs = 'fn'
+// Closing: a box shrinks with the quote's own glide (height and its padding / margin to nothing) while it flies off to the right, and is removed at the end. Opening: a short fade-in, then the content grows out of the placeholder.
 , squish = b => { if (reduced.matches) return null
   const c = getComputedStyle(b), ks = ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom']   // (no border widths: the box has none, see pyexpander.css)
   const gap = (e, k) => e ? parseFloat(getComputedStyle(e)[k]) || 0 : 0, pull = Math.min(gap(b.previousElementSibling, 'marginBottom'), gap(b.nextElementSibling, 'marginTop'))   // without the box the two neighbours' margins collapse (one, the larger); with it gone to 0 they would add up: so the box's bottom margin ends at minus the smaller, and the last frame equals the layout after removal
   b.style.overflow = 'hidden'
   const a = glide(b, [{ ...Object.fromEntries(ks.map(k => [k, c[k]])), opacity: 1, transform: 'none' }, { ...Object.fromEntries(ks.map(k => [k, '0px'])), marginBottom: -pull + 'px', opacity: 0, transform: 'translateX(45%)' }], { fill: 'forwards' })   // forwards: until it is removed it stays gone, not back at full size
   a.addEventListener('finish', () => { b.style.overflow = '' }); return a }
+// A paragraph a link is in is cut right after the link while its box is open: head | box | rest, the rest starting with a dim recap of the sentence so far (Nutshell's "recap"), so the reader never loses the thread. Folding back joins them again.
 , unsplit = (b, fade) => { const h = b._head, r = b._rest
   if (!r) return;
   b._rest = null       // fade: the joined text shows up with a fade (the rest is gone at once, and fades back in where it belongs)
@@ -41,46 +50,12 @@ const
   if (a && b._rest) glide(b._rest, { opacity: [1, 0] }, { fill: 'forwards' })   // the rest fades out as the box folds
   const end = () => { unsplit(b, true); b.remove() }; a ? a.addEventListener('finish', end) : end() }
 , shut = (b, now) => { const l = b._link; if (l) { l._box = null; l.classList.remove('open') } if (now) unsplit(b, true); fly(b) }
-
-export const
-  va‍‍‍‍rs = 'fn'
-, nutClose = () => { for (const b of [...boxes]) fly(b);
-  document.querySelectorAll('a.nut.open').forEach(a => a.classList.remove('open'))
-  m.redraw() }
-
-const
-  va‍‍‍‍‍rs = 'fn'
 , norm = t => t.replace(/[*_`#\s]+/g, ' ').trim().toLowerCase()
-
-export const
-  va‍‍‍‍‍‍rs = 'fn'
-, secOf = (src, title) => { const L = src.split('\n'), r = /^L(\d+)(?:-L?(\d+))?$/.exec(title.trim())
-  let lv = 0, a = -1, fenced = false     // the lines under the heading `title`, up to the next heading of its level or above — or, for `L12-L20` / `L12` (the line numbers of "# DOC"), exactly those lines
-  if (r) { const x = +r[1], y = +(r[2] ?? r[1]); return x >= 1 && x <= y && x <= L.length ? L.slice(x - 1, y).join('\n') : null }
-  for (let i = 0; i < L.length; i++) { if (/^\s*(```|~~~)/.test(L[i])) fenced = !fenced; if (fenced) continue
-    const h = /^(#{1,6})[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(L[i]); if (!h) continue
-    if (a < 0) { if (norm(h[2]) === norm(title)) { a = i + 1; lv = h[1].length } } else if (h[1].length <= lv) return L.slice(a, i).join('\n') }
-  return a < 0 ? null : L.slice(a).join('\n') }
-
-const
-  va‍‍‍‍‍‍‍rs = 'fn'
-, whole = t => t.replace(/^\s*#(?!#)[^\n]*\n/, '')
-, defOf = label => new RegExp('^\\[\\^' + reEsc(label) + '\\]:[ \\t]*([^\\n]*(?:\\n(?: {2,}|\\t)[^\\n]*)*)', 'm')
+, whole = t => t.replace(/^\s*#(?!#)[^\n]*\n/, '')   // a whole document: without its H1 (the filename is the title)
+, defOf = label => new RegExp('^\\[\\^' + reEsc(label) + '\\]:[ \\t]*([^\\n]*(?:\\n(?: {2,}|\\t)[^\\n]*)*)', 'm')   // the footnote definition `[^label]: …` and its indented lines
 , noteOf = (src, label) => { const x = defOf(label).exec(src)
   return x && x[1].replace(/\n(?: {1,4}|\t)/g, '\n') }
-
-const
-  va‍‍‍‍‍‍‍‍rs = 'init'
-, WORDS = 'nutwords:' + reader.root
-
-export const
-  va‍‍‍‍‍‍‍‍‍rs = 'fn'
-, nutWords = () => cfg.words?.source ?? ''
-, setNutWords = src => { cfg.words = src ? new RegExp(src, 'gu') : null; cfg.rev++; kv.set(WORDS, src || null); m.redraw() }
-kv.get(WORDS).then(w => { if (w) try { cfg.words = new RegExp(w, 'gu'); cfg.rev++; m.redraw() } catch {} })
-
-const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'fn'
+// "写入脚注": the AI's answer to a bare `[:词]` becomes the document's own `[^词]: …` (noteOf finds it next time). Several paragraphs are joined with <br><br> because a blank line would end the definition, and quikdown shows what follows it.
 , saveNote = async (key, ref, md) => {
   if (await sh.state() !== 'granted') throw new Error('没有打开文件夹 · >>set'.T)
   const file = reader.root + key + '.md', before = await sh.read(file); if (before.text == null) throw new Error('not found: ' + key)
@@ -93,13 +68,6 @@ const
   while ((node = w.nextNode())) { if (left <= node.length) break; left -= node.length }
   if (!node) return document.createDocumentFragment()
   const r = document.createRange(); r.setStart(node, left); r.setEnd(box, box.childNodes.length); return r.extractContents() }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]'
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , setMark = (a, c) => { a.dataset.ask = c
   let k = a.querySelector(':scope > .nut-mark')
   if (!k) { k = Object.assign(document.createElement('span'), { className: 'nut-mark' })
@@ -110,14 +78,6 @@ const
     if (noteOf(doc, a.dataset.ref) != null) { delete a.dataset.ask; a.querySelector(':scope > .nut-mark')?.remove(); continue }
     if (a.dataset.ask) continue
     setMark(a, '?'); cfg.cached?.(a.dataset.ref, doc).then(hit => { if (hit && a.isConnected && a.dataset.ask === '?') setMark(a, '!') }) } }
-cfg.mark = (dom, src) => markIn(dom, src)
-
-let
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-, auto = false   // the h key is opening links: those that would ask the AI stay shut
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , nutOpen = async (a, src, ev) => {
   if (a._box?.isConnected) { shut(a._box); return m.redraw() }
   const up = a.closest('.nut-box'), chain = []; for (let b = up; b; b = b.parentElement?.closest('.nut-box')) chain.push(b.dataset.id)
@@ -232,17 +192,36 @@ const
     show(render(md), true)
     if (gen) { box._md = md; save(); if (a.dataset.ask) setMark(a, '!') } }
   catch (e) { fail(e) } }
+, paneOf = el => el?.closest?.('.pane,.chat')
+
+const
+  va‍‍‍rs = 'init'
+// ---- Nutshell: a `.nut` link opens a `.nut-box` after the block it is in (a foreign node inside Mithril's trusted html: the chunk drops its boxes before its html changes, see Html / Quote).
+// A box remembers its document (_doc) so a `[:词](#标题)` inside it means that document, and its id: a link whose target is already above it does not open (a loop), nor deeper than NUT_DEPTH.
+, NUT_DEPTH = 4
+, boxes = new Set()
+// Nutshell words: one regex (per docs root) whose matches in every document become `[:词]` links without anyone writing them — a collection's mechanical marks (【自造词】): group 1, else the whole match, is what the AI is asked about. The agent sets it (chat-tools.js).
+, WORDS = 'nutwords:' + reader.root
+kv.get(WORDS).then(w => { if (w) try { cfg.words = new RegExp(w, 'gu'); cfg.rev++; m.redraw() } catch {} })
+
+const
+  va‍‍‍‍rs = 'init'
+// The mark on a bare `[:词]` (one with no `[^词]:` to open): ❓ = the AI will be asked, ❗ = its answer is already kept — never mistaken for an immediate one. md.js calls cfg.mark(dom, src) after every render
+// (links in boxes: `show`). In the last paragraph of each reply in the chat such a link is a quick reply instead (HOOK; the same selector styles it in pyexpander.css): a click sends its text as the reader's message.
+, HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]'
+cfg.mark = (dom, src) => markIn(dom, src)
+
+let
+  va‍‍‍‍‍rs = 'initial'
+, auto = false   // the h key is opening links: those that would ask the AI stay shut
 
 cfg.expand = nutOpen
 
 let
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍rs = 'initial'
+// h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
 , pointer = null
 addEventListener('pointermove', e => pointer = e.target, { capture: true, passive: true })
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, paneOf = el => el?.closest?.('.pane,.chat')
 addEventListener('keydown', e => { if (e.key !== 'h' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return
   const pane = paneOf(document.activeElement) ?? paneOf(pointer) ?? document.querySelector('.pane.l'); if (!pane) return
   const pr = pane.getBoundingClientRect(), seen = [...pane.querySelectorAll('.md a.nut:not(.emb)')].filter(a => { const r = a.getBoundingClientRect()

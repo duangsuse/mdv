@@ -12,8 +12,31 @@ import { sh } from '../io/sh.js'
 import { save, made, isTmp, finish, aim, dirsOf } from '../io/changes.js'
 import { setNutWords } from '../fmt/pyexpander.js'
 
-const
+export const
   va‍rs = 'fn'
+, labelOf = a => a.pattern ?? a.path ?? (a.paths ? [].concat(a.paths) : dirsOf(a)).join(' ')   // the one line a block shows beside the tool's name
+// read: whole lines from `offset` (1-based) while they fit `limit` lines and inf.MAX_READ chars; when it stops short, the note says where to go on
+, slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines.length, start = posInt(offset, 1), max = posInt(limit, Infinity)
+  if (start > total) throw new Error(`offset ${start} is past the end: ${total} lines`)
+  let end = start - 1, got = 0
+  while (end < total && end - start + 1 < max && (end < start || got + lines[end].length + 1 <= inf.MAX_READ)) got += lines[end++].length + 1
+  const text = lines.slice(start - 1, end).join('\n').slice(0, inf.MAX_READ)
+  if (end === start && lines[start - 1].length > inf.MAX_READ) return text + `\n[truncated: line ${start} has ${lines[start - 1].length} chars, only the first ${inf.MAX_READ} are shown]`
+  return end >= total ? text : text + `\n[truncated: lines ${start}-${end} of ${total} (${text.length}/${x.length} chars); call read with offset=${end + 1} to continue]` }
+// grep's line mode (pi's grep / ripgrep): matching lines with line numbers over the loaded documents (the same texts Ctrl+K searches), or with path tmp/… over the scratch files on disk
+, globRe = g => new RegExp('^' + g.replace(/[.+^$()|[\]\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (_, x) => '(' + x.split(',').join('|') + ')').replace(/\*\*\/?|\*|\?/g, t => t === '?' ? '[^/]' : t === '*' ? '[^/]*' : '.*') + '$')
+, toolOf = name => TOOLS.find(t => t.name === name)
+// pi's AgentTool[] for a session: the read-only ones, or all of them with the folder open. `ask(call, signal)` → the reader's yes / no (chat.js shows the block and waits).
+, agentTools = (writable, ask) => TOOLS.filter(t => writable || !t.write).map(t => ({ name: t.name, description: t.description, label: t.name, parameters: schema(t.args, t.desc),
+  executionMode: t.write ? 'sequential' : 'parallel',
+  execute: async (id, a, signal) => {
+    if (signal?.aborted) throw new Error('aborted')                                // stopped: the calls after it do nothing
+    const p = t.at && seg(a.path, t.at), key = p && !isTmp(p) ? keyOf(p) : null
+    const text = await t.run(a, { p, key, file: p && reader.root + p.join('/'), signal, ask: () => ask({ id, name: t.name, args: a }, signal) })
+    return { content: [{ type: 'text', text }], details: {} } } }))
+
+const
+  va‍‍rs = 'fn'
 , schema = (spec, desc = {}) => { const properties = {}, required = []
   for (const w of spec.split(' ')) { const [, k, arr, opt, type = 'string'] = /^(\w+)(\[\])?(\?)?(?::(\w+))?$/.exec(w)
     properties[k] = { ...arr ? { type: 'array', items: { type } } : { type }, ...desc[k] && { description: desc[k] } }; if (!opt) required.push(k) }
@@ -29,21 +52,6 @@ const
   if (!/\.md$/.test(p[1])) p[1] += '.md'; return p }
 , keyOf = p => p.join('/').replace(/\.md$/, '')
 , refuse = () => { throw new Error('refused by the reader') }
-
-export const
-  va‍‍rs = 'fn'
-, labelOf = a => a.pattern ?? a.path ?? (a.paths ? [].concat(a.paths) : dirsOf(a)).join(' ')
-, slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines.length, start = posInt(offset, 1), max = posInt(limit, Infinity)
-  if (start > total) throw new Error(`offset ${start} is past the end: ${total} lines`)
-  let end = start - 1, got = 0
-  while (end < total && end - start + 1 < max && (end < start || got + lines[end].length + 1 <= inf.MAX_READ)) got += lines[end++].length + 1
-  const text = lines.slice(start - 1, end).join('\n').slice(0, inf.MAX_READ)
-  if (end === start && lines[start - 1].length > inf.MAX_READ) return text + `\n[truncated: line ${start} has ${lines[start - 1].length} chars, only the first ${inf.MAX_READ} are shown]`
-  return end >= total ? text : text + `\n[truncated: lines ${start}-${end} of ${total} (${text.length}/${x.length} chars); call read with offset=${end + 1} to continue]` }
-, globRe = g => new RegExp('^' + g.replace(/[.+^$()|[\]\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (_, x) => '(' + x.split(',').join('|') + ')').replace(/\*\*\/?|\*|\?/g, t => t === '?' ? '[^/]' : t === '*' ? '[^/]*' : '.*') + '$')
-
-const
-  va‍‍‍rs = 'fn'
 , sources = async (path, g, glob) => { const p = String(path ?? '').trim().replace(/^\/+|\/+$/g, ''), ok = f => !g || g.test(glob.includes('/') ? f : f.split('/').pop())   // → [[name, text | null (still loading)]]
   if (isTmp(p.split('/'))) { const under = (await sh.find(reader.root + p + '/')).map(f => p + '/' + f), names = (under.length ? under : [p]).filter(ok)
     const all = (await Promise.all(names.map(async f => [f, await sh.read(reader.root + f, false).then(r => r.text)]))).filter(([, t]) => t != null)
@@ -70,7 +78,7 @@ const
   return text + (n >= max ? `\n[limit ${max} matches reached: narrow the pattern / path, or raise limit]` : '') + (waiting ? `\n[${waiting} documents still loading, not searched]` : '') }
 
 export const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍rs = 'init'
 , TOOLS = [
   { name: 'ls', args: 'path?', desc: { path: 'Omit to list categories, or pass "分类/"' }, at: 'cat',
     description: 'List all categories (omit path), documents in one category (e.g. "分类/"), or a scratch folder ("tmp/…").',
@@ -156,14 +164,3 @@ export const
   { name: 'finish-dirs', args: 'dirs[]', desc: { dirs: 'Work folder names to finalize, e.g. ["short.PNP"]' }, write: true, run: (a, c) => finish(dirsOf(a), c.ask),
     detail: a => dirsOf(a).map(d => aim(d).del ? d + '/ → deleted' : `${d}/ → ${aim(d).root ?? ''}${aim(d).cat}/`).concat('(cannot be undone)').join('\n'),
     description: 'Finalize work folders (irreversible, requires reader approval; call ONLY after reader confirms): moves <tag>.<分类> to <root>-<tag>/<分类>/, renames my.<目录> to <目录>/, deletes tmp.' }]
-
-export const
-  va‍‍‍‍‍rs = 'fn'
-, toolOf = name => TOOLS.find(t => t.name === name)
-, agentTools = (writable, ask) => TOOLS.filter(t => writable || !t.write).map(t => ({ name: t.name, description: t.description, label: t.name, parameters: schema(t.args, t.desc),
-  executionMode: t.write ? 'sequential' : 'parallel',
-  execute: async (id, a, signal) => {
-    if (signal?.aborted) throw new Error('aborted')                                // stopped: the calls after it do nothing
-    const p = t.at && seg(a.path, t.at), key = p && !isTmp(p) ? keyOf(p) : null
-    const text = await t.run(a, { p, key, file: p && reader.root + p.join('/'), signal, ask: () => ask({ id, name: t.name, args: a }, signal) })
-    return { content: [{ type: 'text', text }], details: {} } } }))

@@ -10,57 +10,8 @@ export const
   va‍rs = 'view'
 , T = (parts, ...vals) => { const key = parts.join('{}'); let i = 0; return (dict.get(key) ?? key).replace(/\{\}/g, () => vals[i++]) }
 
-const
-  va‍‍rs = 'init'
-, params = new URLSearchParams(location.search)
-, want = params.get('lang') || navigator.language
-, names = [...new Set([want, want.split('-')[0]])]
-, langs = want.split('-')[0] === 'zh' ? [] : names
-, dict = new Map()
-, kept = await kv.get('mdroot')
-, wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
-, base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''   // where <lang>.tsv lives
-
-const
-  va‍‍‍rs = 'fn'
-, loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv')
-    if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v))
-      document.documentElement.lang = l
-      break } } }
-Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
-
-const
-  va‍‍‍‍rs = 'init'
-, tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
-
-export let
-  va‍‍‍‍‍rs = 'initial'
-, root = tried.at(-1)
-, index = {}   // index: the parsed <root>index.json
-
-const
-  va‍‍‍‍‍‍rs = 'fn'
-, loadIndex = async () => { for (const r of tried) { let j
-    try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {}
-    if (j) { root = r; index = j; break } } }
-await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
-
 export const
-  va‍‍‍‍‍‍‍rs = 'init'
-, ns = root === 'doc/' ? '' : root
-, lsKey = 'mdv.'
-, WORK = /^(?:tmp|my\.[^/\\.][^/\\]*|[a-z][\w-]*\.[^./\s]+)$/i   // the only new folders the chat may make: prefix.分类 (en.PNP, zh.PNP, short.PNP: a copy of 分类 being worked on), my.目录 (any name: the reader's own folder, finished by dropping "my.") or tmp
-
-let
-  va‍‍‍‍‍‍‍‍rs = 'initial'
-, mounted = false
-
-export let
-  va‍‍‍‍‍‍‍‍‍rs = 'initial'
-, pending = false
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'fn'
+  va‍‍rs = 'fn'
 , overlay = async () => { if (mounted) return null
   const s = await sh.state(); pending = s === 'prompt' || s === 'denied'; if (s !== 'granted') return null
   mounted = true                                            // listing needs the folder's permission
@@ -72,60 +23,103 @@ export const
 , merge = (idx, extra) => { const out = { ...idx }
   for (const [c, fs] of Object.entries(extra)) out[c] = [...(out[c] || []), ...fs.filter(f => !(out[c] || []).includes(f))]
   return out }
-index = merge(index, await overlay() ?? {})
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, LIGHT = ['rose-pine', 'rustbook', 'github']
-, THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, lastN = (o, n) => Object.fromEntries(Object.entries(o).slice(-n))   // the newest n entries of a record (insertion order)
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-, posInt = (x, d) => Math.floor(+x) > 0 ? Math.floor(+x) : d
+, reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')   // a literal as regex source
+, posInt = (x, d) => Math.floor(+x) > 0 ? Math.floor(+x) : d   // a positive whole number, else the default
 , cx = (...a) => a.filter(Boolean).join(' ')
 , catOf = k => k.split('/')[0]
 , titleOf = k => k.split(/\/(.*)/s)[1]   // key = "分类/书名"
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, ls = localStorage
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, narrow = matchMedia('(max-width: 860px)')   // phones: one column, no preview pane
-narrow.onchange = () => m.redraw()
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, coarse = matchMedia('(pointer: coarse)')   // touch: no hover, long press instead of right click
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, scrolling = {}
-, calm = matchMedia('(prefers-reduced-motion: reduce)')
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
+// change state under a View Transition (CSS: view-transition-name on what should animate; see ui.css). Without the API it just runs.
 , transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
-, hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }
+, hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
 , stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
   let v; try { v = JSON.parse(ls[ns + k]) } catch {}
   v ??= d
   return [k, { enumerable: true, get: () => v, set: x => { v = x; ls[ns + k] = JSON.stringify(x) } }] }))
+// The reader ↔ chat events (kit.js: the chat seam): DOM CustomEvents "mdv:<type>" on window.
 , emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
 , on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
 
 const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍rs = 'fn'
+, loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv')
+    if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v))
+      document.documentElement.lang = l
+      break } } }
+, loadIndex = async () => { for (const r of tried) { let j
+    try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {}
+    if (j) { root = r; index = j; break } } }
+, lastN = (o, n) => Object.fromEntries(Object.entries(o).slice(-n))   // the newest n entries of a record (insertion order)
+
+const
+  va‍‍‍‍rs = 'init'
+, params = new URLSearchParams(location.search)
+, want = params.get('lang') || navigator.language
+, names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
+, langs = want.split('-')[0] === 'zh' ? [] : names
+, dict = new Map()
+// The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
+// "{}" in it stands for the language: doc-{} tries doc-en-US/, doc-en/, then falls back to doc/ (the "{}" dropped).
+// gh/user/repo[@ref]/dir takes them from GitHub (raw.githubusercontent.com, ref defaults to HEAD); {} and <lang>.tsv (from gh/user/repo[@ref]/) work there too.
+, kept = await kv.get('mdroot')   // chosen in the setup dialog: a doc* folder inside the opened folder
+, wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
+, base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''   // where <lang>.tsv lives
+Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
+
+const
+  va‍‍‍‍‍rs = 'init'
+, tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
+
+export let
+  va‍‍‍‍‍‍rs = 'initial'
+, root = tried.at(-1)
+, index = {}   // index: the parsed <root>index.json
+await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
+
+export const
+  va‍‍‍‍‍‍‍rs = 'init'
+, ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
+, lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
+// The opened folder is laid over wherever the documents come from (the web, or a folder): what the chat writes lands there, the source itself is never touched
+// and index.json is never edited. Documents that exist only in that folder (new categories included) simply join the drawer by being there.
+, WORK = /^(?:tmp|my\.[^/\\.][^/\\]*|[a-z][\w-]*\.[^./\s]+)$/i   // the only new folders the chat may make: prefix.分类 (en.PNP, zh.PNP, short.PNP: a copy of 分类 being worked on), my.目录 (any name: the reader's own folder, finished by dropping "my.") or tmp
+
+let
+  va‍‍‍‍‍‍‍‍rs = 'initial'
+, mounted = false
+
+export let
+  va‍‍‍‍‍‍‍‍‍rs = 'initial'
+// pending: a folder is remembered but not readable yet (after a reload Chrome asks again). Its documents are missing from the index for now,
+// so references to them (pins, history, the #hash) must be kept, not pruned as stale — see app.load and rescan.
+, pending = false
+index = merge(index, await overlay() ?? {})
+
+export const
+  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, LIGHT = ['rose-pine', 'rustbook', 'github']
+, THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
+
+const
+  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, ls = localStorage
+
+export const
+  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, narrow = matchMedia('(max-width: 860px)')   // phones: one column, no preview pane
+narrow.onchange = () => m.redraw()
+
+export const
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, coarse = matchMedia('(pointer: coarse)')   // touch: no hover, long press instead of right click
+
+const
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, scrolling = {}
+, calm = matchMedia('(prefers-reduced-motion: reduce)')
 , HOME = ['all/home', 'all/about']   // the documents a root may have for a new reader: opened first, and the recent bar's start
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
 , app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
   left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)

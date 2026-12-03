@@ -13,44 +13,10 @@
 //     there is none, the AI's answer to 词 (cfg.gen, cached) · `[:: 词]` is reserved for runnable embeds (shown as \(ツ)> 词, does nothing yet)
 import quikdown from '../../vendor/quikdown.esm.min.js'
 
-const
-  va‍rs = 'view'
-, IcoQuote = () => m('svg.q-ico', { viewBox: '0 0 24 24' },
-  m('path', { d: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z' }))
-
 export const
-  va‍‍rs = 'view'
+  va‍rs = 'view'
 , IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
   m('path', { d: 'M7 10l5 5 5-5', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
-
-const
-  va‍‍‍rs = 'view'
-, Quote = {
-  oninit(v) { v.state.expanded = !!v.attrs.open; v.state.overflow = v.state.long = false },
-  oncreate(v) {
-    measure(v)
-    let w = v.dom.clientWidth
-    v.state.ro = new ResizeObserver(() => { if (v.dom.clientWidth !== w) { w = v.dom.clientWidth; measure(v) } })
-    v.state.ro.observe(v.dom)
-  },
-  onbeforeupdate: (v, old) => { if (v.attrs.body !== old.attrs.body) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },
-  onremove(v) { v.state.ro?.disconnect(); if (v.state.folded) { folded.delete(v.state); m.redraw() } },
-  view(v) {
-    const { title, body, tldr, live } = v.attrs, s = v.state
-    const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
-    return m('blockquote.tgq', {
-      class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
-      onclick(e) { e.redraw = false; if (e.target.closest('a, .nut-box')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
-    }, [
-      title && m('.q-title', title),
-      m('.q-body', { oncreate: fill, onupdate: fill }, m.trust(live ? renderNow(body, true) : render(body))),
-      s.overflow ? IcoChev() : IcoQuote(),
-    ])
-  },
-}
-
-export const
-  va‍‍‍‍rs = 'view'
 , MdView = {
   view: v => m('article.md', {
     oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
@@ -76,18 +42,56 @@ export const
     s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr, live: v.attrs.live }) : m(Html, { html: v.attrs.live ? renderNow(s.md, true) : render(s.md) }))),
 }
 
-export const
-  va‍‍‍‍‍rs = 'init'
-, cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
+const
+  va‍‍rs = 'view'
+, IcoQuote = () => m('svg.q-ico', { viewBox: '0 0 24 24' },
+  m('path', { d: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z' }))
+, Quote = {
+  oninit(v) { v.state.expanded = !!v.attrs.open; v.state.overflow = v.state.long = false },
+  oncreate(v) {
+    measure(v)
+    let w = v.dom.clientWidth
+    v.state.ro = new ResizeObserver(() => { if (v.dom.clientWidth !== w) { w = v.dom.clientWidth; measure(v) } })
+    v.state.ro.observe(v.dom)
+  },
+  onbeforeupdate: (v, old) => { if (v.attrs.body !== old.attrs.body) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },
+  onremove(v) { v.state.ro?.disconnect(); if (v.state.folded) { folded.delete(v.state); m.redraw() } },
+  view(v) {
+    const { title, body, tldr, live } = v.attrs, s = v.state
+    const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
+    return m('blockquote.tgq', {
+      class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
+      onclick(e) { e.redraw = false; if (e.target.closest('a, .nut-box')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
+    }, [
+      title && m('.q-title', title),
+      m('.q-body', { oncreate: fill, onupdate: fill }, m.trust(live ? renderNow(body, true) : render(body))),
+      s.overflow ? IcoChev() : IcoQuote(),
+    ])
+  },
+}
 
 export const
-  va‍‍‍‍‍‍rs = 'fn'
+  va‍‍‍rs = 'fn'
 , setTme = t => { cfg.tme = (t || 'https://t.me/wtf/1').replace(/^(?!\w+:)/, 'https://').replace(/\d+\/?$/, '{id}'); cfg.rev++ }
+, sanitize = html => { const d = document.createElement('div')
+  if (!native) { d.textContent = html; return d.innerHTML }
+  d.setHTML(html, { sanitizer: native })
+  d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
+, fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent)
+    if (h) { el.innerHTML = h; el.classList.add('done') } })
+  if (navigator.gpu) v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
+, renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
+  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)))))) } finally { live = false } }
+// glide: the one easing every expand / collapse uses (the quote's, and pyexpander.js's boxes); `more`: other timing options
+, glide = (el, frames, more) => el.animate(frames, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)', ...more })
+, foldedCount = () => folded.size
+, unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) }
+  m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
 
 const
-  va‍‍‍‍‍‍‍rs = 'fn'
-, nut = (c, attr, v, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-${attr}="${v}" role="button" tabindex="0">${t}</a>`
-, words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => nut(':', 'ref', esc(typeof g == 'string' ? g : all), all))).join('')
+  va‍‍‍‍rs = 'fn'
+, nut = (c, attr, v, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-${attr}="${v}" role="button" tabindex="0">${t}</a>`   // `[:词]` · `[::词]` (c = the colons)
+, words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => nut(':', 'ref', esc(typeof g == 'string' ? g : all), all))).join('')   // never inside a link already made
 , tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
   let skip = 0
   return html.split(/(<[^>]+>)/).map((s, i) => {
@@ -102,66 +106,15 @@ const
     }))
   }).join('')
 }
-
-const
-  va‍‍‍‍‍‍‍‍rs = 'init'
-, KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
-, ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']
-, native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
-
-export const
-  va‍‍‍‍‍‍‍‍‍rs = 'fn'
-, sanitize = html => { const d = document.createElement('div')
-  if (!native) { d.textContent = html; return d.innerHTML }
-  d.setHTML(html, { sanitizer: native })
-  d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , docs = html => html.replace(/<code>([^<]+\.md)<\/code>/g, (all, t) => { const k = cfg.keyOf(t.replace(/&amp;/g, '&'))
-  return k ? `<code class="doc" data-doc="${k.replace(/"/g, '&quot;')}">${t}</code>` : all })
+  return k ? `<code class="doc" data-doc="${k.replace(/"/g, '&quot;')}">${t}</code>` : all })   // `分类/文.md` that is a document
 , post = h => h.replace(/<a class="quikdown-a" href="(?!https?:)([^"]*)">(:{1,2})[ \t]*([^<]*)<\/a>/g, (_, to, c, t) => nut(c, 'nut', to, t))   // [:词](目标) · [::词](…)
   .replace(/<a class="quikdown-a" href="(?=https?:)/g, '<a target="_blank" href="')
   .replace(/<a href="#(fn-[^"]*)" id="(fnref-[^"]*)">/g, '<a data-go="$1" data-fn="$2">').replace(/<a href="#(fnref-[^"]*)" class="quikdown-footnote-backref">/g, '<a data-go="$1" class="back">')   // footnotes: ids / #links would clash with the page (several articles, the #hash is the open document)
   .replace(/<li class="quikdown-li" id="(fn-[^"]*)">/g, '<li data-fn="$1">').replace('<section class="quikdown-footnotes">', '<div class="footnotes">').replace('</section>', '</div>')
   .replace(/ class="quikdown-[\w-]+"/g, '')   // external links open a tab; quikdown's own classes are not used (md.css styles the tags)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, LIB = 'https://cdn.jsdelivr.net/npm/'
-, KIND = { mermaid: 'mermaid', katex: 'katex', math: 'katex', tex: 'katex', latex: 'katex' }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, figs = new Map()
-
-let
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-, live = false
-, queue = Promise.resolve()
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , katex = () => (make.k ??= Promise.all([import(LIB + 'katex@0.16/dist/katex.mjs'), document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: LIB + 'katex@0.16/dist/katex.min.css' }))]).then(([k]) => k.default))
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
-  async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
-  async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
-  async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default
-      d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' })
-      return d }))
-    const id = 'mmd' + ++make.n                                      // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
-    try { return (await mm.render(id, src)).svg } finally { document.getElementById('d' + id)?.remove() } },   // a failed render leaves its error "bomb" in <body>: cleared
-}
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , fig = (kind, code, tag = 'div') => {
   const key = kind + '\0' + code
   if (!live && !figs.has(key)) {   // a reply still being typed would render every half-finished source
@@ -175,14 +128,6 @@ const
 , fence = (code, lang) => { const kind = KIND[(lang || '').toLowerCase()]
   if (kind) return fig(kind, code);
   if (live) return `<pre><code class="hl">${esc(code)}</code></pre>` }   // live: a block still being typed is left plain (`hl` = done)
-
-let
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-, lexer
-, lq = Promise.resolve()
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , lex = code => { code.classList.add('hl'); const src = code.textContent
   lq = lq.then(async () => { const { parse } = await (lexer ??= import('../../vendor/gpu-lexer.js')), spans = await parse(src)   // one at a time: the first call sets up the GPU device; apart from `queue` so a stuck GPU never holds a diagram back
     if (code.textContent === src) code.replaceChildren(...spans.map(x => { const t = src.slice(x.start, x.end)
@@ -191,21 +136,6 @@ const
       e.className = 'tk-' + x.type
       e.textContent = t
       return e })) }).catch(() => {}) }
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent)
-    if (h) { el.innerHTML = h; el.classList.add('done') } })
-  if (navigator.gpu) v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, TEX = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)|\$\$([^\n$]+?)\$\$/g
-, tex = []
-, quotes = []
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , qd = md => post(quikdown(park(md), { allow_unsafe_html: true, footnotes: true, fence_plugin: { render: fence } }))
 , hoist = md => { const out = []; let g = null, fenced = false
   const flush = () => { if (!g) return; quotes.push(qd(g.join('\n'))); out.push('', `\u0003${quotes.length - 1}\u0003`, ''); g = null }
@@ -219,27 +149,9 @@ const
 , unpark = h => { while (/\u0003\d+\u0003/.test(h)) h = h.replace(/(?:<p>)?\u0003(\d+)\u0003(?:<\/p>)?/g, (_, i) => `<blockquote>${quotes[i]}</blockquote>`);
   return h }
 , unparkTex = h => h.replace(/\u0002(\d+)\u0002/g, (_, i) => fig(...tex[i], 'span'))
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
-  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)))))) } finally { live = false } }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
+// Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
 , memo = fn => { const c = new Map(); let rev = -1
   return a => { if (rev !== cfg.rev) { c.clear(); rev = cfg.rev } if (!c.has(a)) c.set(a, fn(a)); return c.get(a) } }
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, render = memo(a => renderNow(a))
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , segmentsOf = (src) => {
   const out = []; let last = 0, x
   DET.lastIndex = 0
@@ -251,40 +163,7 @@ const
   if (last < src.length) out.push({ md: src.slice(last) })
   return out.filter(s => s.quote || s.md.trim())
 }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, segments = memo(segmentsOf)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , dropBox = b => { b._abort?.abort(); b._unsplit?.(); b.remove() }   // a Nutshell box (pyexpander.js) is a foreign node: gone before the html around it is replaced
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'view'
-, Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced
-   view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, glide = (el, frames, more) => el.animate(frames, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)', ...more })
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, reduced = matchMedia('(prefers-reduced-motion: reduce)')
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, folded = new Set()   // long blocks shown folded, page-wide: the TLDR toggle shows its size
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, foldedCount = () => folded.size
-, unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) }
-  m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , fold = s => { // s.folded mirrors membership in `folded`
   const f = !!(s.long && !s.expanded)
   if (f !== !!s.folded) { s.folded = f; f ? folded.add(s) : folded.delete(s) } }
@@ -307,3 +186,84 @@ const
   s.anim = glide(body, { height: hs, maxHeight: hs })
   s.anim.onfinish = s.anim.oncancel = () => { body.style.overflow = ''; s.anim = null }
 }
+
+export const
+  va‍‍‍‍‍rs = 'init'
+// `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
+// cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
+// cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
+// cfg.mark(dom, src) decorates the bare `[:词]` links after a render (pyexpander.js) · cfg.send(text): a quick-reply link sends it as the reader's chat message · cfg.cached(note, src) → Promise<kept AI answer?>
+// cfg.words: a RegExp (pyexpander.js setNutWords) whose matches in the text become `[:词]` links on their own — group 1 (else the whole match) is the term to ask about
+// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src, event) opens a Nutshell link (pyexpander.js; Ctrl+click: without closing its neighbours)
+, cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
+
+const
+  va‍‍‍‍‍‍rs = 'init'
+// Sanitize: the corpus may come from anywhere (?mdroot=gh/…, a pasted AI reply), and raw HTML passes through quikdown (`allow_unsafe_html`: corpus is local; <u> etc. must survive), so the result goes through
+// the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
+, KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
+, ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']   // + every data-* (the tag pills' data-find / data-q)
+, native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
+// ```mermaid / ```katex and `$$tex$$` on one line: a placeholder (the source as text) is parsed in; when the library has rendered it, `fill` swaps the result in after the sanitizer
+// (it would strip the svg / MathML; both libraries sanitize their own output). figs: kind + source → html, null while loading. Kinds: katex = display, katexi = inline.
+, LIB = 'https://cdn.jsdelivr.net/npm/'
+, KIND = { mermaid: 'mermaid', katex: 'katex', math: 'katex', tex: 'katex', latex: 'katex' }
+, figs = new Map()
+
+let
+  va‍‍‍‍‍‍‍rs = 'initial'
+, live = false
+, queue = Promise.resolve()
+
+const
+  va‍‍‍‍‍‍‍‍rs = 'init'
+, make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
+  async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
+  async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
+  async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default
+      d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' })
+      return d }))
+    const id = 'mmd' + ++make.n                                      // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
+    try { return (await mm.render(id, src)).svg } finally { document.getElementById('d' + id)?.remove() } },   // a failed render leaves its error "bomb" in <body>: cleared
+}
+
+let
+  va‍‍‍‍‍‍‍‍‍rs = 'initial'
+// Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU — without it blocks stay plain): language-agnostic spans, classes tk-<type> (md.css).
+, lexer
+, lq = Promise.resolve()
+
+const
+  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
+// `$$tex$$` (one line, outside code) → a token that survives quikdown (its `_` / `*` would be read as emphasis); alone on its line it is display math
+, TEX = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)|\$\$([^\n$]+?)\$\$/g
+, tex = []
+// `> quote` lines (GitHub style, nested): quikdown does not read them once raw html is allowed. Each run of them is rendered on its own (inner `>` stripped) and parked behind a token the outer
+// document carries as a paragraph; unpark puts the <blockquote> back.
+, quotes = []
+
+export const
+  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, render = memo(a => renderNow(a))
+
+const
+  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+// split into [{html}] / [{quote:{open,title,body}}]
+, DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
+, segments = memo(segmentsOf)
+
+const
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'view'
+, Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced
+   view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
+
+export const
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+// Expand/collapse animation, reflow-conscious: layout is read twice per toggle (before/after the state
+// flip, via redraw.sync), then a single compositor-friendly WAAPI height animation runs on .q-body only.
+// Overflow is measured once on create and when the width changes (ResizeObserver) — never per redraw.
+, reduced = matchMedia('(prefers-reduced-motion: reduce)')
+
+const
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+, folded = new Set()   // long blocks shown folded, page-wide: the TLDR toggle shows its size

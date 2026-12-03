@@ -5,25 +5,13 @@ import { app, root, WORK, catOf, titleOf, hashDoc, overlay, merge } from '../sto
 
 const
   va‍rs = 'fn'
+// Markdown sources: fetched once, cached; `#id:N` index so `#q:N` tags can open that doc.
 , pathOf = k => root + k + '.md'
-
-const
-  va‍‍rs = 'init'
-, cache = new Map()
-
-const
-  va‍‍‍rs = 'fn'
 , pull = k => sh.cat(pathOf(k)).catch(() => null)   // null: not there (yet) — never cached, see load
-
-const
-  va‍‍‍‍rs = 'init'
-, ids = {}
-
-const
-  va‍‍‍‍‍rs = 'fn'
 , idOf = (k, t) => { for (const [n, v] of Object.entries(ids)) if (v === k) delete ids[n]       // each doc's leading "#id:N" → ids[N] = key
   const id = /^#id:(\d+)/.exec(t ?? '')?.[1]; if (id) ids[id] = k }
-, put = (k, t) => { cache.set(k, t); idOf(k, t); refs = null; m.redraw() }
+, put = (k, t) => { cache.set(k, t); idOf(k, t); refs = null; m.redraw() }   // a document's text changed (written by the chat's tools, or reverted)
+// The document set changes only here (and in app.load for a whole new index): the drawer, the text cache and `ids` stay in step.
 , addCat = c => { if (!(c in app.idx)) { app.idx = { ...app.idx, [c]: [] }; m.redraw() } }
 , addDoc = (k, t) => { const c = catOf(k), list = app.idx[c] || []; put(k, t)
   if (!list.includes(titleOf(k))) app.idx = { ...app.idx, [c]: [...list, titleOf(k)] } }
@@ -39,15 +27,9 @@ const
   app.load(merge(app.idx, extra))
   if (want && want !== app.left && app.docs.includes(want)) app.show(want)   // the doc the URL asked for was in the folder: open it now
   const keys = Object.entries(extra).flatMap(([c, fs]) => fs.map(f => c + '/' + f)); let i = 0
-  for (let w = 0; w < 6; w++) (async () => { for (let k, t; (k = keys[i++]);) if ((t = await pull(k)) != null) put(k, t) })() }
+  for (let w = 0; w < 6; w++) (async () => { for (let k, t; (k = keys[i++]);) if ((t = await pull(k)) != null) put(k, t) })() }   // 6 at a time, as scan does
 , peek = k => cache.get(k)   // what is loaded, without asking for more
-
-const
-  va‍‍‍‍‍‍rs = 'init'
-, loading = new Map()   // one fetch per document, however many ask; a text put meanwhile (the chat wrote it) wins over the fetched one
-
-const
-  va‍‍‍‍‍‍‍rs = 'fn'
+// a failed fetch is forgotten after docs.retryMs (kit.js: inf.timing.RETRY_MS; docs.js sits below it), and the next draw asks again
 , load = k => loading.get(k) ?? (loading.set(k, pull(k).then(t => { loading.delete(k)
   if (t == null && cache.get(k) == null) setTimeout(() => { if (cache.get(k) == null) cache.delete(k); m.redraw() }, docs.retryMs)
   else if (cache.get(k) == null) { cache.set(k, t); idOf(k, t); refs = null } return cache.get(k) })), loading.get(k))
@@ -58,34 +40,10 @@ const
   let i = 0
   await Promise.all(Array.from({ length: 6 }, async () => { for (let k; (k = keys[i++]);) cache.get(k) ?? await load(k) }))
   refs = null; m.redraw() }
-
-const
-  va‍‍‍‍‍‍‍‍rs = 'init'
-, lower = new Map()
-
-const
-  va‍‍‍‍‍‍‍‍‍rs = 'fn'
 , lo = k => { const s = text(k); if (!s) return ''
   let e = lower.get(k); if (e?.src !== s) lower.set(k, e = { src: s, low: s.toLowerCase() }); return e.low }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, PIN = 'pin'
-, XREF = 'xref'
-, DT = 'dt'
-, SEC = 'sec'   // the query language's pseudo-categories (private: callers get them as lookup's `what`) — ##sec: the docs whose headings (the sections `[:词](分类/文.md#标题)` can open) match, with those headings · ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them · ##dt: the docs with an update time, newest first (##dt:2026XXXX: only those matching the mask)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
-, dtOf = k => /(?:^|\s)#dt:(\d{8})\b/.exec((text(k) || '').split('\n', 1)[0])?.[1]
+, dtOf = k => /(?:^|\s)#dt:(\d{8})\b/.exec((text(k) || '').split('\n', 1)[0])?.[1]   // the first line may carry #dt:20261201 (updated that day) next to #id / #q / #img
 , day = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6)
-
-let
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-, refs = null   // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , xrefs = () => { if (refs) return refs; refs = new Map()
   for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]
     if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
@@ -97,6 +55,7 @@ const
     if (h?.[1]) out.push(h[1]) }
   return out }
 , quotedBy = k => [...xrefs().get(k) ?? []]
+// What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories {cat, n (how many docs), what ('pinned' | 'quoted' | 'updated' for the pseudo ones)}, ##dt, ##pin, ##xref in that order; anything else is hits (capped; `more` = how many were cut)
 , lookup = q => { const typing = /^##([^\s:]*)(:\S*)?$/.exec(q)               // (a ##dt:mask is still typing the name)
   if (typing) return { cats: [DT, SEC, ...app.pins.length ? [PIN] : [], XREF, ...Object.keys(app.idx)].filter(c => c.toLowerCase().includes(typing[1].toLowerCase()))
     .map(cat => cat === PIN ? { cat, n: app.pins.length, what: 'pinned' } : cat === XREF ? { cat, what: 'quoted' } : cat === DT ? { cat, what: 'updated' } : cat === SEC ? { cat, what: 'sections' } : { cat, n: app.idx[cat].length }) }
@@ -120,6 +79,23 @@ const
       snip: xref && i < 0 ? who(k) : dt && i < 0 ? day(dtOf(k)) : i < 0 ? '' : text(k).slice(Math.max(0, i - 20), i + 70).replace(/\s+/g, ' ') }] })
   return xref || dt ? hits : hits.sort((a, b) => b.title - a.title) }
 
+const
+  va‍‍rs = 'init'
+, cache = new Map()
+, ids = {}
+, loading = new Map()   // one fetch per document, however many ask; a text put meanwhile (the chat wrote it) wins over the fetched one
+// Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.
+// Lower-cased copies are built lazily, on the first query (and rebuilt if a source changes).
+, lower = new Map()
+, PIN = 'pin'
+, XREF = 'xref'
+, DT = 'dt'
+, SEC = 'sec'   // the query language's pseudo-categories (private: callers get them as lookup's `what`) — ##sec: the docs whose headings (the sections `[:词](分类/文.md#标题)` can open) match, with those headings · ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them · ##dt: the docs with an update time, newest first (##dt:2026XXXX: only those matching the mask)
+
+let
+  va‍‍‍rs = 'initial'
+, refs = null   // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
+
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍rs = 'init'
 , docs = { retryMs: 0, ids, text, peek, load, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy, dtOf }

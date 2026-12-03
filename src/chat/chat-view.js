@@ -41,6 +41,7 @@ const
     m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (head ? ' · ' + head : '') + (live ? ' …' : '')),
     m('.q-body', { oncreate: v => slide(v.dom, !on), onupdate: v => slide(v.dom, !on) }, m('.q-in', msg.think.trim())),
     IcoChev()]) }
+// The context, one row per document (the open one first): its share of the context's text on the right, and its reading time. A click takes any but the open one out.
 , Context = doc => { const keys = chat.shown(doc), len = k => (reader.text(k) || '').length, all = keys.reduce((n, k) => n + len(k), 0)
   return m('.inj', { key: 'inj' }, m('.k', '上文'.T), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => chat.drop(k) : null },
     m('span.t', k), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
@@ -160,11 +161,7 @@ const
     form.err && m('.det', form.err) ]) }
 
 const
-  va‍‍rs = 'init'
-, { titleOf, text } = reader
-
-const
-  va‍‍‍rs = 'fn'
+  va‍‍rs = 'fn'
 , log = () => document.querySelector('.chat .log')
 , clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0')
   return s < 60 ? z(s) + 's' : Math.floor(s / 60) + 'm' + z(s % 60) + 's' }
@@ -172,7 +169,7 @@ const
   ui.unfoldAll()                                                                    // a passage inside a folded <details> is not where it seems: open them all first
   ui.showVeil([...el.querySelectorAll('a[href^="#anchor:"]')].slice(0, 12).flatMap(a => {
     const [x, y] = ui.spanOf(a), doc = ui.docOf(a), hit = doc && ui.rangeFor(doc, x, y), from = a.getBoundingClientRect()
-    return !hit || from.bottom < box.top || from.top > box.bottom ? [] : [{ from, box: hit.r.getBoundingClientRect(), pane: hit.pane.getBoundingClientRect() }] })) }
+    return !hit || from.bottom < box.top || from.top > box.bottom ? [] : [{ from, box: hit.r.getBoundingClientRect(), pane: hit.pane.getBoundingClientRect() }] })) }   // not shown: its passage is not on a pane, or the anchor itself is scrolled out of the log
 , jump = (doc, a, b, opened) => {
   const same = doc === chatDoc()
   if (narrow.matches && slot.full) { slot.full = false; m.redraw.sync() }          // phones: an anchor leads to the document, so the chat steps aside
@@ -185,26 +182,16 @@ const
     jump.t = setTimeout(() => CSS.highlights.delete('anchor'), inf.timing.ANCHOR_MS) }
   else ui.select(r) }
 , pointAt = (a, doc) => { const [x, y] = ui.spanOf(a); jump(ui.docOf(a) || doc, x, y) }
+// ---- views ----
 , copy = (el, s) => { navigator.clipboard?.writeText(s); ui.flash(el, 'copied', 500) }
 , copyAll = (e, s) => { e.preventDefault(); getSelection().removeAllRanges(); copy(e.currentTarget, s) }
-
-const
-  va‍‍‍‍rs = 'init'
-, ANCHOR = String.raw`\[\[L\d+(?:-L?\d+)?\]\]`
-
-const
-  va‍‍‍‍‍rs = 'fn'
 , withAnchors = s => s.replace(new RegExp('(`+)\\s*(' + ANCHOR + '(?:[\\s,，、]*' + ANCHOR + ')*)\\s*\\1', 'g'), '$2')     // models like to wrap them in backticks: `[[L3-L7]]` is an anchor all the same, not code
   .replace(/\[\[L(\d+)(?:-L?(\d+))?\]\]/g, (_, a, b) => `[L${a}${b ? '-L' + b : ''}](#anchor:${a}-${b || a})`)
-
-const
-  va‍‍‍‍‍‍rs = 'init'
-, open = new Set()   // tool blocks / reasoning the reader toggled away from their default
-
-const
-  va‍‍‍‍‍‍‍rs = 'fn'
+// The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
+// The reasoning shows its newest lines in a window of fixed height: the text sits in .q-in, which slides up (a CSS ease) as it grows, instead of the window jumping to the bottom.
 , slide = (dom, collapsed) => { const inn = dom.firstChild, d = collapsed ? Math.max(0, inn.offsetHeight - dom.clientHeight) : 0
   inn.style.transform = d ? `translateY(${-d}px)` : '' }
+// The caret: a real element placed after the last character that is out, wherever that is (inside bold, code, a list item), measured with a Range — it is always at the visual end of the text.
 , place = el => { const box = el.parentNode, at = [...box.querySelectorAll('.msg.a.writing')].at(-1), w = at && document.createTreeWalker(at, NodeFilter.SHOW_TEXT, { acceptNode: n => n.data.trim() ? 1 : 3 })
   let last = null; for (let n; w && (n = w.nextNode());) last = n
   const r = document.createRange(), end = last?.data.trimEnd().length
@@ -214,45 +201,23 @@ const
   if (was) el.style.transition = 'none'                                            // it appears where it is, it does not fly in from the corner
   el.hidden = false; el.style.height = q.height + 'px'; el.style.transform = `translate(${q.right - b.left}px, ${q.top - b.top}px)`
   if (was) { void el.offsetWidth; el.style.transition = '' } }
-
-let
-  va‍‍‍‍‍‍‍‍rs = 'initial'
-, selAtDown = ''
-document.addEventListener('mousedown', e => { if (e.detail !== 1) return;
-  const s = getSelection()
-  selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
-
-const
-  va‍‍‍‍‍‍‍‍‍rs = 'fn'
 , narrowed = () => { const w = getSelection().toString().trim(), was = selAtDown.trim()
   selAtDown = ''
   return w && was.length > w.length && was.includes(w) ? was : '' }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, topics = ui.menu(0)
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , when = at => { const d = new Date(at)
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
 , hover = (e, open) => { if (e.pointerType !== 'mouse') return; e.redraw = false; clearTimeout(hover.t)
   hover.t = setTimeout(() => { if (open && !chat.list) topics.reset();
     chat.list = open
-    m.redraw() }, open ? inf.timing.HOVER_MS : inf.timing.TOPICS_CLOSE_MS) }
-, chgOpen = () => changes.open && Object.keys(changes.files).length > 0
+    m.redraw() }, open ? inf.timing.HOVER_MS : inf.timing.TOPICS_CLOSE_MS) }   // reset the highlight only when the list opens: the list itself hears this too, and must not undo a row the pointer already reached
+// top right: "+a −b" over everything the tools changed this session; click for the list (file · lines · undo)
+, chgOpen = () => changes.open && Object.keys(changes.files).length > 0   // an emptied ledger shows no list, whatever `open` says
+// A double click counts across the full width of a row: a bubble of yours is only as wide as its text, so a click beside it (in the log's blank space, level with it) is handed to the row.
 , rowOf = e => { if (e.target.closest('.msg')) return; e.redraw = false
   ;
   [...e.currentTarget.querySelectorAll('.msg.u,.msg.a')].find(r => { const b = r.getBoundingClientRect()
     return e.clientY >= b.top && e.clientY <= b.bottom })?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY })) }
 , free = e => { e.redraw = false; chat.memo.settle = null }   // the reader took over the scrolling: stop holding the restored position
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, form = { token: '', err: '', docs: [], pick: '' }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
 , loadDocs = async () => { form.docs = await api.docDirs()
   form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''
   m.redraw() }
@@ -263,17 +228,35 @@ const
   if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
   m.redraw(); if (tok && slot.ready) chat.say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
 , clearToken = async () => { chat.configure(await api.setup('')); form.token = ''; chat.say('已清除 token'.T) }
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, TRY = [['fa-solid fa-moon', 'https://darkreader.org/', '全局暗色模式', 'Dark Reader: dark mode on every site'], ['fa-solid fa-highlighter', 'https://info-lens.app/', 'token信息高亮', 'Info Lens: highlights what a token or number means'],
-  ['fa-brands fa-telegram', 'https://instantview.telegram.org/', '多语言读者', 'Telegram Instant View: zero-friction reading of web media'], ['fa-solid fa-book-open', 'https://sspai.com/post/39491', '中文读者', 'sspai: reading Chinese web media without friction']]
-on('settings', what => what === 'done' && finish())
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'fn'
+// ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
 , mountAt = (name, root) => { let at = null
   const put = dom => { if (dom === at) return; if (at) m.mount(at, null); at = dom; if (dom) m.mount(dom, root) }
   put(hostOf(name)); on('host', h => h.name === name && put(h.dom)) }
+
+const
+  va‍‍‍rs = 'init'
+, { titleOf, text } = reader
+, ANCHOR = String.raw`\[\[L\d+(?:-L?\d+)?\]\]`
+, open = new Set()   // tool blocks / reasoning the reader toggled away from their default
+
+let
+  va‍‍‍‍rs = 'initial'
+// A double click inside a reply's selection (the browser narrows it to one word) asks about the whole selection: "{selection} ?". (The press that starts the double click collapses the selection before 'dblclick' fires, so it is kept from the first press.)
+, selAtDown = ''
+document.addEventListener('mousedown', e => { if (e.detail !== 1) return;
+  const s = getSelection()
+  selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
+
+const
+  va‍‍‍‍‍rs = 'init'
+// The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
+, topics = ui.menu(0)
+// ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
+, form = { token: '', err: '', docs: [], pick: '' }
+// The chat's part of the settings dialog (the reader's: settings.js renders the dialog and a Host for this); it is mounted while the dialog is open. 完成 arrives as the 'settings' 'done' event.
+// things to try, for reading (icon font classes · link · label · what it is)
+, TRY = [['fa-solid fa-moon', 'https://darkreader.org/', '全局暗色模式', 'Dark Reader: dark mode on every site'], ['fa-solid fa-highlighter', 'https://info-lens.app/', 'token信息高亮', 'Info Lens: highlights what a token or number means'],
+  ['fa-brands fa-telegram', 'https://instantview.telegram.org/', '多语言读者', 'Telegram Instant View: zero-friction reading of web media'], ['fa-solid fa-book-open', 'https://sspai.com/post/39491', '中文读者', 'sspai: reading Chinese web media without friction']]
+on('settings', what => what === 'done' && finish())
 mountAt('chat', Chat);
 mountAt('chat-setup', Setup)

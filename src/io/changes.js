@@ -5,20 +5,7 @@ import { sh, kv } from './sh.js'
 import { inf, reader, WORK } from '../kit.js'   // the chat's side of the seam: the reader only through `reader`
 
 export const
-  va‍rs = 'init'
-, changes = { files: {}, open: false }
-
-const
-  va‍‍rs = 'init'
-, ready = kv.get(inf.key).then(f => { if (f) { changes.files = { ...f, ...changes.files }; m.redraw() } })   // a change recorded before this arrived is kept
-
-const
-  va‍‍‍rs = 'fn'
-, keep = () => ready.then(() => kv.set(inf.key, Object.keys(changes.files).length ? changes.files : null))
-, linesOf = t => t ? t.replace(/\n$/, '').split('\n') : []
-
-export const
-  va‍‍‍‍rs = 'fn'
+  va‍rs = 'fn'
 , delta = (x, y) => {
   const a = linesOf(x), b = linesOf(y); let s = 0, e = 0
   while (s < a.length && s < b.length && a[s] === b[s]) s++
@@ -31,6 +18,7 @@ export const
     v[max + i] = px; if (px >= n && py >= k) break search }
   const common = (max - d) / 2; return { add: k - common, del: n - common } }
 , totals = () => Object.values(changes.files).reduce((t, c) => ({ add: t.add + c.add, del: t.del + c.del }), { add: 0, del: 0 })
+// `before` is what sh.read gave just before the write; only the first touch of a file fixes its base
 , record = (file, key, before, now) => {
   let c = changes.files[file]
   if (!c) { if (before.text === now) return; c = changes.files[file] = { key, base: before.text, from: before.from } }
@@ -48,19 +36,15 @@ export const
 , accept = () => { const n = Object.keys(changes.files).length; changes.files = {}; changes.open = false; keep(); return n }
 , forget = cats => { for (const [f, c] of Object.entries(changes.files)) if (cats.includes(reader.catOf(c.key))) delete changes.files[f];
   keep() }   // those folders were finished (moved away / deleted)
-
-export const
-  va‍‍‍‍‍rs = 'init'
-, made = new Set()   // files this session created or already got approval for: writing them again needs none
-
-export const
-  va‍‍‍‍‍‍rs = 'fn'
-, isTmp = p => p[0]?.toLowerCase() === 'tmp'
+, isTmp = p => p[0]?.toLowerCase() === 'tmp'   // tmp/…: the agent's scratch, any depth, never shown by the reader nor kept in the ledger
+// key: the document ("分类/文"), or null for a scratch file. On disk, then the ledger, then the drawer (index.json is never touched).
 , save = async (file, key, before, text) => { await sh.set(file, text); made.add(file)
   if (key) { record(file, key, before, text); reader.addDoc(key, text) } }
+// finish-dirs: en.PNP → <root minus />-en/PNP/ (a docs root of its own, so it is a doc* folder the setup dialog offers) · my.目录 → 目录/ in this same root (only the prefix goes) · tmp is deleted
 , aim = d => { if (d.toLowerCase() === 'tmp') return { del: true }; const [prefix, ...rest] = d.split('.'), cat = rest.join('.')
   return prefix.toLowerCase() === 'my' ? { here: true, cat } : { root: reader.root.replace(/\/$/, '') + '-' + prefix + '/', cat } }
 , dirsOf = a => [].concat(a.dirs ?? []).map(d => String(d).replace(/^\/+|\/+$/g, '')).filter((d, i, l) => d && l.indexOf(d) === i)
+// ask() → the reader's yes / no; refused: throws. Every check runs before anything moves.
 , finish = async (dirs, ask) => { if (!dirs.length) throw new Error('finish-dirs: dirs is empty')
   const plan = [], root = reader.root, indexes = new Map()                          // indexes: each target root's index.json, read (and parsed) once — a bad one fails now, before anything moves
   const indexOf = async r => { if (!indexes.has(r)) { const t = (await sh.read(r + 'index.json', false)).text
@@ -93,3 +77,22 @@ export const
   const text = said.join('\n') + (plan.some(x => x.to.root) && !failed ? '\nnew docs roots can be chosen in the setup dialog (right-click TLDR, or >>set)' : '')
   if (failed) throw new Error((text ? text + '\n' : '') + 'stopped at ' + failed + (said.length ? ' (the folders above were finished, the rest untouched)' : ''))
   return text }
+
+const
+  va‍‍rs = 'fn'
+, keep = () => ready.then(() => kv.set(inf.key, Object.keys(changes.files).length ? changes.files : null))
+// line counts (insertions, deletions) by Myers' O(ND) walk after trimming what both sides share
+, linesOf = t => t ? t.replace(/\n$/, '').split('\n') : []
+
+export const
+  va‍‍‍rs = 'init'
+, changes = { files: {}, open: false }
+
+const
+  va‍‍‍‍rs = 'init'
+, ready = kv.get(inf.key).then(f => { if (f) { changes.files = { ...f, ...changes.files }; m.redraw() } })   // a change recorded before this arrived is kept
+
+export const
+  va‍‍‍‍‍rs = 'init'
+// ---- the chat's writes: every file it changes goes through `save`, every work folder it finishes through `finish` ----
+, made = new Set()   // files this session created or already got approval for: writing them again needs none

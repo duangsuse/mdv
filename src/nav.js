@@ -34,6 +34,8 @@ export const
 
 const
   va‍‍rs = 'fn'
+// Attrs to spread on an element. Use with CSS `touch-action:none; user-select:none` on that element.
+// Drag a handle vertically; reports whole `step`s moved since pointerdown.
 , dragSteps = (step, onSteps) => ({
   onpointerdown(e) {
     const el = e.currentTarget, y0 = e.clientY
@@ -41,35 +43,33 @@ const
     let last = 0                                       // raw DOM handler → Mithril won't redraw; do it only when a step changes
     el.onpointermove = ev => { const n = Math.round((ev.clientY - y0) / step); if (n !== last) { last = n; onSteps(n); m.redraw() } }
     el.onpointerup = el.onpointercancel = () => { el.classList.remove('drag'); el.onpointermove = null } } })
+, measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offsetTop)).size
+// The drawer lies over the panes: its height (animated, so measured as it changes) is published as --dh, and the right pane starts below it (ui.css), so a preview is never hidden behind the table
+, trackHeight = ({ dom }) => new ResizeObserver(() => document.documentElement.style.setProperty('--dh', dom.getBoundingClientRect().height + 'px')).observe(dom)
+, pillsEnd = bar => Math.max(0, ...[...bar.children].slice(0, app.barCount).map(p => p.getBoundingClientRect().right))   // only the space after the last pill counts, not the gaps
 
 let
   va‍‍‍rs = 'initial'
 , gridRows = 1   // rows of columns the drawer wraps into (measured)
 
 const
-  va‍‍‍‍rs = 'fn'
-, measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offsetTop)).size
-, trackHeight = ({ dom }) => new ResizeObserver(() => document.documentElement.style.setProperty('--dh', dom.getBoundingClientRect().height + 'px')).observe(dom)
-
-const
-  va‍‍‍‍‍rs = 'init'
+  va‍‍‍‍rs = 'init'
 , ROW = 36   // drawer row height, px (also --row in ui.css)
 
 let
-  va‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍rs = 'initial'
+// pills and drawer rows are docItems (kit.js): hover previews, Ctrl+hover pins, wheel scrolls the preview, click opens
+// Hovering the empty part of the bar for 0.1 s pulls the drawer down (mouse only); it closes when the pointer leaves
+// the header, unless it was opened by a click (sticky). Pills themselves only preview.
 , peeking
 
 const
-  va‍‍‍‍‍‍‍rs = 'fn'
-, pillsEnd = bar => Math.max(0, ...[...bar.children].slice(0, app.barCount).map(p => p.getBoundingClientRect().right))   // only the space after the last pill counts, not the gaps
-
-const
-  va‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍rs = 'init'
 , peek = {
   onpointermove: e => { e.redraw = false; clearTimeout(peeking)
     if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, inf.timing.PEEK_MS) },
   onpointerleave: () => clearTimeout(peeking) }
 
 export const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
 , unpeek = { onpointerleave: () => { clearTimeout(peeking); if (app.drawer && !app.sticky) app.drawer = false } }

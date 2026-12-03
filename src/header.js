@@ -50,6 +50,8 @@ export const
         onblur: close,
         onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
       focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
+// NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
+// While a Nutshell (md.js) is open the first logo is "collapse all" instead (the only one when there are no logos)
 , Logos = { view: () => { const n = nutCount(), ls = app.site.logos ? [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)] : []
   if (!n && !ls.length) return null
   const links = ls.map(([, label, href]) => { const icon = /^:(!?)([\w-]+):$/.exec(label)
@@ -63,24 +65,27 @@ export const
   m('select', { name: 'theme', value: app.theme, onchange: e => { app.theme = e.target.value; if (!LIGHT.includes(app.theme)) flick('flick') } },
     THEMES.map(t => m('option', { value: t, selected: t === app.theme }, (LIGHT.includes(t) ? '☀ ' : '☾ ') + t))) ]) }
 
-const
-  va‍‍rs = 'fn'
-, flick = cls => flash(document.documentElement, cls)
-
-let
-  va‍‍‍rs = 'initial'
-, hold = 0
-, held = false
-
-const
-  va‍‍‍‍rs = 'fn'
-, toggle = () => { app.tldr = !app.tldr; flick('tflick') }
-, mark = ({ snip, w }) => snip.split(new RegExp('(' + reEsc(w) + ')', 'i'))
-  .map((s, i) => i % 2 ? m('mark', s) : s)
-
 export const
-  va‍‍‍‍‍rs = 'fn'
+  va‍‍rs = 'fn'
 , focusSearch = q => { const s = document.querySelector('.search')
   if (q != null) app.q = q;
   s.focus()
   if (q == null) s.select() }   // Ctrl K · a #tag in a document
+
+const
+  va‍‍‍rs = 'fn'
+// bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
+, flick = cls => flash(document.documentElement, cls)
+, toggle = () => { app.tldr = !app.tldr; flick('tflick') }
+// Ctrl K: title + full-text search ("#…" = titles only, "##分类 …" inside a category, "##pin …" inside the pinned docs). Results are a menu (kit.js) under the box; each hit is a docItem:
+// hovering previews it (scrolled to the hit), Ctrl+hover pins it (sweep to pick several), Enter / click replaces the left pane.
+// Focusing starts loading every source (lazy init), so there is nothing to build up front.
+, mark = ({ snip, w }) => snip.split(new RegExp('(' + reEsc(w) + ')', 'i'))
+  .map((s, i) => i % 2 ? m('mark', s) : s)
+
+let
+  va‍‍‍‍rs = 'initial'
+// TLDR. Desktop: click = the toggle, right click = the settings. Phones (touch) are the other way round: tap = the chat (settings / fullscreen), long press = the toggle.
+// The chat is told by an event (kit.js: the chat seam): 'chat' 'main'. Without a chat (?chat=no: slot.present is false) a tap is the toggle on every device and the context menu stays the browser's.
+, hold = 0
+, held = false
