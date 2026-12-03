@@ -1,7 +1,7 @@
 // The documents' text and what is searched in it: fetched once and cached (never touched again), a plain object `docs` for everything that reads or changes the document set.
 // The set changes only here (and in app.load for a whole new index): the drawer (app.idx), the text cache and `ids` stay in step. The chat reaches it as `reader` (kit.js).
 import { sh } from './sh.js'
-import { app, root, WORK, catOf, titleOf, hashDoc, overlay, merge } from './store.js'
+import { app, root, WORK, catOf, titleOf, hashDoc, overlay, merge } from '../store.js'
 
 // Markdown sources: fetched once, cached; `#id:N` index so `#q:N` tags can open that doc.
 const pathOf = k => root + k + '.md'
@@ -52,10 +52,15 @@ const dtOf = k => /(?:^|\s)#dt:(\d{8})\b/.exec((text(k) || '').split('\n', 1)[0]
 const day = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6)
 let refs = null                                // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
 const xrefs = () => { if (refs) return refs; refs = new Map()
-  for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]; if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
+  for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]
+    if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
   return refs }
 const headsOf = k => { const out = []; let f = false                       // a document's heading texts (outside code fences), in order
-  for (const l of (text(k) || '').split('\n')) { if (/^\s*(```|~~~)/.test(l)) f = !f; if (f) continue; const h = /^#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(l); if (h?.[1]) out.push(h[1]) } return out }
+  for (const l of (text(k) || '').split('\n')) { if (/^\s*(```|~~~)/.test(l)) f = !f;
+    if (f) continue;
+    const h = /^#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(l)
+    if (h?.[1]) out.push(h[1]) }
+  return out }
 const quotedBy = k => [...xrefs().get(k) ?? []]
 // What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories {cat, n (how many docs), what ('pinned' | 'quoted' | 'updated' for the pseudo ones)}, ##dt, ##pin, ##xref in that order; anything else is hits (capped; `more` = how many were cut)
 const lookup = q => { const typing = /^##([^\s:]*)(:\S*)?$/.exec(q)               // (a ##dt:mask is still typing the name)
@@ -70,7 +75,8 @@ const search = q => {                  // all terms must appear (title or body);
     : app.docs.filter(k => catOf(k).toLowerCase().includes(cat[1].toLowerCase()))
   const terms = q.slice(cat ? cat[0].length : titleOnly ? 1 : 0).toLowerCase().split(/\s+/).filter(Boolean)
   const who = k => { const by = quotedBy(k); return '← ' + by.length + ' · ' + by.map(titleOf).join(' · ') }      // ##xref: how many quote it, and who
-  if (sec) return terms.length ? pool.flatMap(k => { const hs = headsOf(k).filter(h => terms.every(w => h.toLowerCase().includes(w))); return hs.length ? [{ k, heads: hs, snip: hs.map(h => '#' + h).join(' · ') }] : [] }) : []   // ##sec 词: the headings with it
+  if (sec) return terms.length ? pool.flatMap(k => { const hs = headsOf(k).filter(h => terms.every(w => h.toLowerCase().includes(w)))
+    return hs.length ? [{ k, heads: hs, snip: hs.map(h => '#' + h).join(' · ') }] : [] }) : []   // ##sec 词: the headings with it
   if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: xref ? who(k) : dt ? day(dtOf(k)) : '' })) : []
   const hits = pool.flatMap(k => {
     const t = titleOf(k).toLowerCase(), b = titleOnly ? '' : lo(k), by = xref ? quotedBy(k).map(x => titleOf(x).toLowerCase()).join('\n') : ''   // reverse lookup: a term can also name a quoting doc

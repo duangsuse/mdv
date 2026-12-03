@@ -2,12 +2,12 @@
 // reader, kit.js: the chat seam: mounts its own Mithril roots in the reader's Host divs, hears the reader's events, does everything else to it through `reader`).
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \n---\n). `>>` commands: see CMDS.
-import { inf, reader, slot, chatDoc, on, emit, T, transition, narrow, coarse, lsKey, stored, ui } from './kit.js'
-import { sh, kv } from './sh.js'
-import { cfg } from './md.js'
-import { changes, accept } from './changes.js'
+import { inf, reader, slot, chatDoc, on, emit, T, transition, narrow, coarse, lsKey, stored, ui } from '../kit.js'
+import { sh, kv } from '../io/sh.js'
+import { cfg } from '../fmt/md.js'
+import { changes, accept, made } from '../io/changes.js'
 import { api, blank, parts, fence, toMd, fromMd } from './chat-api.js'
-import { agentTools, made, labelOf } from './chat-tools.js'
+import { agentTools, labelOf } from './chat-tools.js'
 const { titleOf, text } = reader
 
 const params = new URLSearchParams(location.search)
@@ -37,11 +37,16 @@ api.recents().then(r => { chat.recent = r; m.redraw() })
 // ---- the session: one for everything, loaded from the autosave ----
 let uid = 0
 const session = { msgs: [], injected: [], busy: null, queued: false, ask: null, good: '', autoed: new Set() }   // good: the file it was saved to by >>good · autoed: documents >>md already sent
-api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }); if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }; m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
+api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' });
+  if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }
+  ;
+  m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
 let warned = false
 const keep = () => api.keep(session.msgs.length ? session : null).then(ok => { if (!ok && !warned) { warned = true; say('会话未能持久化'.T) } })
 let keptAt = 0, keptT                                                              // while a reply runs it is stored after each model turn (at most every 2 s, the last one always), so a reload mid-task keeps what was done
-const keepSoon = () => { clearTimeout(keptT); const wait = keptAt + 2000 - Date.now(); if (wait <= 0) { keptAt = Date.now(); keep() } else keptT = setTimeout(() => { keptAt = Date.now(); keep() }, wait) }
+const keepSoon = () => { clearTimeout(keptT)
+  const wait = keptAt + 2000 - Date.now()
+  if (wait <= 0) { keptAt = Date.now(); keep() } else keptT = setTimeout(() => { keptAt = Date.now(); keep() }, wait) }
 const here = () => chatDoc() || reader.left                                            // the document beside the chat
 
 const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')        // hashline: every line numbered, so replies can cite [[L12-L18]]
@@ -92,10 +97,16 @@ const wire = (msgs, cur) => msgs.flatMap(x => {
 const nutKey = (note, doc) => `nut:${reader.root}\0${note}\0${doc.length}:${doc.slice(0, 60)}`
 cfg.cached = async (note, doc) => !!await kv.get(nutKey(note, doc))                      // the ❗ on a link whose answer is kept
 cfg.send = text => { const d = chat.draft                                                // a quick-reply link in the last message: the reader's next message (or queued behind what is typed / running)
-  if (!chat.input.trim() && !d.trim() && !session.busy) sendNext(text); else { chat.draft = [d, chat.input.trim(), text].filter(Boolean).join('\n'); chat.input = '' }
+  if (!chat.input.trim() && !d.trim() && !session.busy) sendNext(text); else { chat.draft = [d, chat.input.trim(), text].filter(Boolean).join('\n')
+    chat.input = '' }
   m.redraw() }
 const cancelNut = () => { chat.nutAsk?.ok(null); chat.nutAsk = null; m.redraw() }
-cfg.hint = (note, prev = '') => { cancelNut(); return new Promise(ok => { chat.nutAsk = { note, ok }; chat.input = prev; if (narrow.matches) slot.full = true; m.redraw(); setTimeout(() => document.querySelector('.chat .say')?.focus(), 50) }) }
+cfg.hint = (note, prev = '') => { cancelNut()
+  return new Promise(ok => { chat.nutAsk = { note, ok }
+    chat.input = prev
+    if (narrow.matches) slot.full = true;
+    m.redraw()
+    setTimeout(() => document.querySelector('.chat .say')?.focus(), 50) }) }
 cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '', around = '' } = {}) => {      // fresh: skip the kept answer and replace it · extra: the reader's hint · around: the quoted lines
   if (!slot.ready) throw new Error('AI 未配置 · 右键 TLDR'.T)
   const kept = nutKey(note, doc), hit = !fresh && await kv.get(kept); if (hit) return hit
@@ -105,7 +116,12 @@ cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '
   t.msgs.push(q); stick(); const p = run({ nut: true, effort: chat.effortDefault }), reply = t.msgs.at(-1), ctl = t.busy; reply.nut = true
   const prose = () => parts(reply.text).map(x => x.text ?? '').join('').trim(), tick = setInterval(() => { const x = prose(); if (x) onText(x) }, 100), abort = () => ctl.abort()
   signal.addEventListener('abort', abort, { once: true })
-  try { await p } finally { clearInterval(tick); signal.removeEventListener('abort', abort); for (const x of [reply, q]) { const i = t.msgs.indexOf(x); if (i >= 0) t.msgs.splice(i, 1) }; keep(); m.redraw() }
+  try { await p } finally { clearInterval(tick)
+    signal.removeEventListener('abort', abort)
+    for (const x of [reply, q]) { const i = t.msgs.indexOf(x); if (i >= 0) t.msgs.splice(i, 1) }
+    ;
+    keep()
+    m.redraw() }
   if (ctl.signal.aborted) throw stop()                                                  // closed, or a newer reply took over
   if (reply.err) throw new Error(reply.err)
   const out = prose(); if (!out) throw new Error('no answer')
@@ -114,7 +130,13 @@ cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '
 const askOne = (c, signal, onAll) => new Promise(ok => {                         // write / edit wait for the reader: click = approve one, >>y / >>n = approve / refuse all remaining in this reply
   if (signal.aborted) return ok(false)
   let done = false; const onAbort = () => entry.ok(false)
-  const entry = { c, ok: (v, all) => { if (done) return; done = true; if (all) onAll?.(v); signal.removeEventListener('abort', onAbort); if (session.ask === entry) session.ask = null; ok(v); m.redraw() } }
+  const entry = { c, ok: (v, all) => { if (done) return;
+    done = true
+    if (all) onAll?.(v);
+    signal.removeEventListener('abort', onAbort)
+    if (session.ask === entry) session.ask = null;
+    ok(v)
+    m.redraw() } }
   session.ask = entry; signal.addEventListener('abort', onAbort, { once: true }); m.redraw() })
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
 // The tools are chat-tools.js's, one at a time; write / edit / finish-dirs wait for the reader's approval (`ask` above) inside them.
@@ -129,7 +151,11 @@ const upTo = (prose, from, want) => { let to = from                             
   return to }
 // Gemini's reasoning summaries head each step **like this**: the newest heading shows beside "推理 · 12s" (chat-view.js) and is typed out by the same ticker.
 const subtitleOf = think => [...(think ?? '').matchAll(/^\*\*(.+?)\*\*[ \t]*$/gm)].at(-1)?.[1]
-const typewrite = reply => { clearInterval(reply.typer); if (calm.matches) return void (reply.shown = Infinity); reply.shown = 0; reply.sub = ''; reply.subShown = 0
+const typewrite = reply => { clearInterval(reply.typer)
+  if (calm.matches) return void (reply.shown = Infinity);
+  reply.shown = 0
+  reply.sub = ''
+  reply.subShown = 0
   reply.typer = setInterval(() => { if (!session.msgs.includes(reply)) return clearInterval(reply.typer)      // the topic was cleared meanwhile
     const prose = parts(reply.text).map(p => p.text ?? '').join(''), gap = prose.length - reply.shown, sub = subtitleOf(reply.think) ?? ''
     if (sub !== reply.sub) { reply.sub = sub; reply.subShown = 0 }                                            // a new heading starts over
@@ -158,7 +184,10 @@ const run = async ({ anchor = false, effort = null, at, nut = false } = {}) => {
         if (e.type === 'turn_end') keepSoon()
         if (e.type === 'message_update') { const d = e.assistantMessageEvent
           if (d.type === 'text_delta') add(d.delta)
-          else if (d.type === 'thinking_delta') { reply.think = (reply.think ?? '') + d.delta; reply.thinkAt ??= performance.now(); reply.thinkMs = performance.now() - reply.thinkAt; m.redraw() } }
+          else if (d.type === 'thinking_delta') { reply.think = (reply.think ?? '') + d.delta
+            reply.thinkAt ??= performance.now()
+            reply.thinkMs = performance.now() - reply.thinkAt
+            m.redraw() } }
         else if (e.type === 'message_end' && e.message.role === 'assistant') {             // the turn's calls, all before their results
           for (const c of e.message.content.filter(c => c.type === 'toolCall')) add(gap() + fence('tool', { id: c.id, name: c.name, args: c.arguments }))
           if (e.message.stopReason === 'error') note(e.message.errorMessage || 'error')
@@ -168,7 +197,12 @@ const run = async ({ anchor = false, effort = null, at, nut = false } = {}) => {
   catch (e) { if (e.name !== 'AbortError') note(e.message) }
   finally { clearInterval(tick); reply.live = false; if (mine()) chat.clock = performance.now() - t0 }
   if (!mine()) return                                                             // superseded
-  t.busy = null; keep(); m.redraw(); emit('done', { text: reply.text }); if (performance.now() - t0 >= 5000) ui.flash(document.querySelector('.chat'), 'bulb'); pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
+  t.busy = null
+  keep()
+  m.redraw()
+  emit('done', { text: reply.text })
+  if (performance.now() - t0 >= 5000) ui.flash(document.querySelector('.chat'), 'bulb');
+  pump() }      // the clock stopped after a long wait (5 s+): one soft flicker
 
 const send = (content, { anchor = false, effort = null } = {}) => {
   const t = session
@@ -197,13 +231,17 @@ const snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = 
   return { md: toMd(t), good: t.good || '', at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
     snip: last ? parts(last.text).filter(p => p.text != null).map(p => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 100) : '' } }
 const stash = () => { if (!session.msgs.length) return false
-  const s = snapOf(session); chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT); api.setRecents(chat.recent); return true }
+  const s = snapOf(session)
+  chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT)
+  api.setRecents(chat.recent)
+  return true }
 const reset = (extra = {}) => { session.busy?.abort(); const n = accept(); made.clear()                                  // the changes so far are accepted
   Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
   chat.draft = ''; chat.clock = null; chat.list = false; return n }
 const clearTopic = () => { const saved = stash(), n = reset(); keep()
   say(n ? T`话题已清空 · ${n} 个文件的变更已保留` : saved ? '话题已存档 · 点左上角切回'.T : '话题已清空'.T); m.redraw() }
-const swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s); stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
+const swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s)
+  stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
   const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good })
   api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
 // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
@@ -212,7 +250,13 @@ const good = async name => { const t = session; if (!t.msgs.length) return say('
     if (name || t.good.startsWith('/')) {                                       // with a name: a document in the docs root's "all" category (t.good "/all/名"), readable in the drawer
       const nm = (name ?? t.good.slice(5)).replace(/\//g, '-'), key = 'all/' + nm
       if (reader.docs.includes(key) && t.good !== '/' + key) return say(T`已有同名文档: ${key}`)
-      const md = toMd(t); await sh.set(reader.root + key + '.md', md); reader.addCat('all'); reader.addDoc(key, md); t.good = '/' + key; keep(); say(T`已存为 ${reader.root + key}.md`) }
+      const md = toMd(t)
+      await sh.set(reader.root + key + '.md', md)
+      reader.addCat('all')
+      reader.addDoc(key, md)
+      t.good = '/' + key
+      keep()
+      say(T`已存为 ${reader.root + key}.md`) }
     else { const base = t.msgs[0].doc || here(); let path = t.good || base
       if (!t.good) for (let n = 2; await api.exists(path); n++) path = base + '-' + n
       await api.save(path, t); t.good = path; archives.clear(); keep(); say(T`已存为 chat/${path}.md`) } }
@@ -240,12 +284,15 @@ const CMDS = {
     run: k => { if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
       const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
       let mod = models().find(y => y.short === k || y.id === k)
-      if (!mod) { if (pre) { prefs.models = { ...prefs.models, rm: prefs.models.rm.filter(id => id !== pre.id) }; mod = pre } else { mod = { id: k, short: k.split('/').pop() }; prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
+      if (!mod) { if (pre) { prefs.models = { ...prefs.models, rm: prefs.models.rm.filter(id => id !== pre.id) }
+          mod = pre } else { mod = { id: k, short: k.split('/').pop() }
+          prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
       chat.model = prefs.model = mod.id; say(T`模型: ${mod.id}`) } },
   good: { is: /^good$/, taps: () => [['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T]], run: name => good(name) },
   set: { is: /^set(up)?$/, taps: () => [['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T]], run: () => openSetup() },
   N: { is: /^(10|\d)$/, taps: () => [['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]], also: ['>>0', '>>1', '>>2'],
-    run: (arg, w, d) => { const keys = pick(+w); add(keys)                                       // like a pin: context at once (the 上文 line above the log; a click on it takes one out)
+    run: (arg, w, d) => { const keys = pick(+w)
+      add(keys)                                       // like a pin: context at once (the 上文 line above the log; a click on it takes one out)
       if (keys.length) say(T`已加入上文 ${keys.length} 篇`); if (arg || d) return { rest: arg } } },
   M: { is: /^[LMHXY]$/, taps: () => [['>>L', '低推理提速(默认) · 再输取消'.T]], typed: ['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T],
     run: (arg, w, d) => { const e = inf.EFFORTS[w]
@@ -270,8 +317,12 @@ const commands = v => { const own = Object.entries(CMDS).find(([k, c]) => c.sub 
   return own ? own[1].sub() : ORDER[coarse.matches ? 'touch' : 'keys'].flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
 const picks = () => Object.values(CMDS).flatMap(c => [...c.taps?.().map(r => r[0]) ?? [], ...c.sub?.().map(r => r[0]) ?? [], ...c.also ?? []])   // what a datalist pick submits at once
 const submit = async () => {
-  if (chat.nutAsk) { const a = chat.nutAsk, v = chat.input.trim(); chat.nutAsk = null; chat.input = ''; return a.ok(v) }      // the hint for the right-clicked Nutshell link
-  await api.ensure(); reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
+  if (chat.nutAsk) { const a = chat.nutAsk, v = chat.input.trim()
+    chat.nutAsk = null
+    chat.input = ''
+    return a.ok(v) }      // the hint for the right-clicked Nutshell link
+  await api.ensure()
+  reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
   const value = chat.input.trim(), t = session, d = chat.draft
   chat.input = ''
   const cmd = value.startsWith('>>') && value.slice(2).trim()
@@ -282,7 +333,9 @@ const submit = async () => {
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
     if (yes || no) return say('没有待审批的操作'.T)
     const [w] = cmd.split(/\s+/), c = Object.values(CMDS).find(x => x.is?.test(w))
-    if (c) { const out = c.run(cmd.slice(w.length).trim(), w, !!d.trim()); if (!(out && 'rest' in out)) return; rest = out.rest }   // only { rest } goes on (good() returns a promise)
+    if (c) { const out = c.run(cmd.slice(w.length).trim(), w, !!d.trim())
+      if (!(out && 'rest' in out)) return;
+      rest = out.rest }   // only { rest } goes on (good() returns a promise)
     else if (!prefs.prompts.includes(cmd)) { prefs.prompts = [...prefs.prompts, cmd]; return say('已记住,点输入框即可复用'.T) }
     else rest = cmd }
   if (t.busy) { const item = rest.trim()                                       // non-blocking: it joins the queue in the textarea
@@ -313,7 +366,8 @@ const askSelection = s => { const d = chat.draft, q = s + ' ?'
 let cycle = { key: '', n: 0 }
 const blockAt = (pane, e) => { const hit = e.target.closest(inf.BLOCKS); if (hit && pane.contains(hit)) return hit
   let best, near = Infinity
-  for (const b of pane.querySelectorAll(inf.BLOCKS)) { const r = b.getBoundingClientRect(), d = Math.max(0, r.top - e.clientY, e.clientY - r.bottom); if (d < near) { near = d; best = b } }
+  for (const b of pane.querySelectorAll(inf.BLOCKS)) { const r = b.getBoundingClientRect(), d = Math.max(0, r.top - e.clientY, e.clientY - r.bottom)
+    if (d < near) { near = d; best = b } }
   return best }
 const pointAtChat = (doc, ln) => { if (!ln) return false
   const hits = [...document.querySelectorAll('.chat a[href^="#anchor:"]')].flatMap(a => {
@@ -326,7 +380,8 @@ const pointAtChat = (doc, ln) => { if (!ln) return false
   if (d) { const r = ui.rangeFor(doc, span[0], span[1])?.r; if (r) ui.select(r) }   // not exactly there: show what the anchor means
   return true }
 addEventListener('contextmenu', e => {
-  const doc = chatDoc(), pane = e.target.closest?.('.pane'); if (!doc || !session.msgs.length || pane?.dataset.doc !== doc || !pane.querySelector('.doc') || !getSelection().isCollapsed) return
+  const doc = chatDoc(), pane = e.target.closest?.('.pane')
+  if (!doc || !session.msgs.length || pane?.dataset.doc !== doc || !pane.querySelector('.doc') || !getSelection().isCollapsed) return
   const el = blockAt(pane, e), ln = el?.matches('.title') ? [1, 1] : el && ui.linesOf(doc, el.textContent.trim())   // the title stands for the top
   e.preventDefault(); pointAtChat(doc, ln) || ui.flash(document.querySelector('.chat'), 'bulb') })
 // Ctrl held = the chat as a minimap: the replies fold away, the reader's own messages stay. Not while typing (an input has the focus: Ctrl+C / V / Enter there are the editor's).
@@ -336,7 +391,9 @@ const typing = () => document.activeElement?.closest?.('input,textarea,[contente
 const unfold = () => { if (!chat.fold) return; chat.fold = false; m.redraw()
   const h = chat.hold; chat.hold = null; if (!h?.el.isConnected) return
   const box = log(), until = performance.now() + 450      // the replies unfold over .28 s: keep the message where it was meanwhile
-  const step = () => { follow.on = false; box.scrollTop += h.el.getBoundingClientRect().top - box.getBoundingClientRect().top - h.off; if (performance.now() < until) requestAnimationFrame(step) }
+  const step = () => { follow.on = false
+    box.scrollTop += h.el.getBoundingClientRect().top - box.getBoundingClientRect().top - h.off
+    if (performance.now() < until) requestAnimationFrame(step) }
   requestAnimationFrame(step) }
 const myMessages = () => session.msgs.filter(x => x.role === 'user').map(x => x.text.trim()).join('\n---\n')
 addEventListener('keydown', e => {

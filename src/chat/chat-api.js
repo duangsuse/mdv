@@ -3,8 +3,8 @@
 // The token's provider (openrouter / zenmux / magpie) is called through pi's OpenAI-compatible /chat/completions; the token "mock" answers
 // from the test kit's canned replies instead (mock.js: the same events, so the same loop runs it).
 
-import { sh, kv } from './sh.js'
-import { inf, reader } from './kit.js'
+import { sh, kv } from '../io/sh.js'
+import { inf, reader, reEsc } from '../kit.js'
 
 
 // the provider from the key's prefix (inf.PROVIDERS)
@@ -21,7 +21,7 @@ const modelOf = ([, provider, baseUrl], id, effort) => ({ id: provider === 'magp
   input: ['text'], cost: ZERO, contextWindow: 0, maxTokens: 0,                // maxTokens 0: no max_tokens field, as before
   compat: { thinkingFormat: 'openrouter', supportsStore: false, supportsDeveloperRole: false } })   // gateways: nested reasoning, a plain system role
 const levelOf = effort => effort && (effort === 'max' ? 'xhigh' : effort)
-const pi = (() => { let p; return () => p ??= import('../vendor/pi.mjs') })()
+const pi = (() => { let p; return () => p ??= import('../../vendor/pi.mjs') })()
 
 
 
@@ -58,7 +58,8 @@ const compact = messages => { const C = inf.COMPACT, rounds = []
   messages.forEach((x, i) => { if (x.role === 'assistant' && Array.isArray(x.content) && x.content.some(b => b.type === 'toolCall')) rounds.push(i) })
   const cut = Math.max(0, Math.floor((rounds.length - C.KEEP) / C.STEP) * C.STEP); if (!cut) return messages
   const until = rounds[cut], calls = new Map(), failed = new Set(), body = x => x.content.map(c => c.text ?? '').join('')
-  for (const x of messages) { if (x.role === 'assistant' && Array.isArray(x.content)) for (const b of x.content) if (b.type === 'toolCall') calls.set(b.id, b); if (x.role === 'toolResult' && x.isError) failed.add(x.toolCallId) }
+  for (const x of messages) { if (x.role === 'assistant' && Array.isArray(x.content)) for (const b of x.content) if (b.type === 'toolCall') calls.set(b.id, b);
+    if (x.role === 'toolResult' && x.isError) failed.add(x.toolCallId) }
   const shrink = (b, a = b.arguments ?? {}) => {
     if (b.name === 'write' && !failed.has(b.id) && String(a.content ?? '').length > C.WRITE) return { ...b, arguments: { ...a, content: `[omitted: wrote ${a.content.length} chars to ${a.path}]` } }
     if (b.name === 'edit' && !failed.has(b.id) && String(a.oldText ?? '').length + String(a.newText ?? '').length > C.EDIT) return { ...b, arguments: { ...a, oldText: `[omitted: ${String(a.oldText ?? '').length} chars]`, newText: `[omitted: ${String(a.newText ?? '').length} chars]` } }
@@ -105,8 +106,9 @@ export const api = {
   // >>good: the session becomes a markdown file in the folder (chat/<path>.md). Until then it only lives in this page (and the autosave below)
   async save(path, t) { await sh.set('chat/' + path + '.md', toMd(t)) },
   async find(doc) {                                                     // the newest saved session about a document: chat/分类/文.md, or the highest 文-N.md
-    const i = doc.indexOf('/'), cat = doc.slice(0, i), re = new RegExp('^' + doc.slice(i + 1).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:-(\\d+))?\\.md$')
-    const best = (await sh.ls('chat/' + cat, false)).map(n => [n, re.exec(n)]).filter(x => x[1]).sort((a, b) => (+(b[1][1] || 1)) - (+(a[1][1] || 1)))[0]; if (!best) return null
+    const i = doc.indexOf('/'), cat = doc.slice(0, i), re = new RegExp('^' + reEsc(doc.slice(i + 1)) + '(?:-(\\d+))?\\.md$')
+    const best = (await sh.ls('chat/' + cat, false)).map(n => [n, re.exec(n)]).filter(x => x[1]).sort((a, b) => (+(b[1][1] || 1)) - (+(a[1][1] || 1)))[0]
+    if (!best) return null
     const path = cat + '/' + best[0].slice(0, -3), r = await sh.read('chat/' + path + '.md'); return r.text == null ? null : { path, ...fromMd(r.text) } },
   exists: async path => (await sh.read('chat/' + path + '.md')).text != null,
   // the live session survives a reload, in IndexedDB (localStorage's 5 MB filled up silently; an old localStorage copy moves over once). Not a file; nothing else reads it.

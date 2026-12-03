@@ -1,7 +1,7 @@
 // The mock model — the test kit. Token "mock" (setup dialog: "用 mock 试试") answers from a dictionary of canned replies and scripted tool rounds instead of a provider,
 // as the same AssistantMessageEvents pi's loop gets from a real one, so the real loop, tools and files run unchanged. Loaded on the first mock reply (chat-api.js).
 // test/index.html drives it black-box: only the chat's send / done events and sh.js. Add a canned reply or a script here, a case there.
-import { WORK } from './kit.js'
+import { WORK } from '../kit.js'
 import { blank } from './chat-api.js'
 // ---- mock replies: [pattern, reply(text of last user message, lines of the open doc)] ----
 const lineNo = (lines, k) => lines[Math.min(lines.length - 1, k)]?.n ?? 1
@@ -47,8 +47,12 @@ const lead = r => r.split('\n').map(x => x.trim()).filter(x => x && !/^#id:/.tes
 const SCRIPTS = [
   [/蒸馏|distill/i, [(r, d) => [['mkdir', { path: '/short.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `short.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} · 蒸馏\n\n> mock:取原文前几句当要点\n\n${lead(r[1]).map(x => '- ' + x.replace(/^[#>*\-\s]+/, '').slice(0, 60)).join('\n')}\n` }]], r => `蒸馏好了(mock),放进了工作文件夹 short.分类:\n\n- ${r.at(-1)}\n\n满意后说「完成」把它们整理成独立的 mdRoot;右上角的变更里可以查看、撤回。`]],
   [/全文翻译|翻译全文|译成/, [(r, d) => [['mkdir', { path: '/en.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `en.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} (translated, mock)\n\n${lead(r[1]).map(x => '(en) ' + x.slice(0, 60)).join('\n\n')}\n` }]], r => `翻译好了(mock):\n\n- ${r.at(-1)}\n\n满意后说「完成」。`]],
-  [/^\s*(完成|整理|finish)/i, [() => [['ls', { path: '' }]], r => { const dirs = r[0].split('\n').map(x => x.replace(/\/$/, '')).filter(x => WORK.test(x)); return dirs.length ? [['finish-dirs', { dirs }]] : '没有 prefix.分类 / tmp 工作文件夹可整理(mock)。' }, r => `整理好了(mock):\n\n\`\`\`\n${r.at(-1)}\n\`\`\``]],
-  [/改写|润色|\brewrite\b/i, [(r, d) => [['read', { path: d + '.md' }]], (r, d) => { const l = r[0].split('\n').find(x => x.trim()) ?? ''; return [['edit', { path: d + '.md', oldText: l, newText: l + ' ✎' }]] }, r => `改写结果(mock): ${r.at(-1)}`]],
+  [/^\s*(完成|整理|finish)/i, [() => [['ls', { path: '' }]], r => { const dirs = r[0].split('\n').map(x => x.replace(/\/$/, '')).filter(x => WORK.test(x))
+    return dirs.length ? [['finish-dirs', { dirs }]] : '没有 prefix.分类 / tmp 工作文件夹可整理(mock)。' }, r => `整理好了(mock):\n\n\`\`\`\n${r.at(-1)}\n\`\`\``]],
+  [/改写|润色|\brewrite\b/i, [(r, d) => [['read', { path: d + '.md' }]], (r, d) => { const l = r[0].split('\n').find(x => x.trim()) ?? ''
+    return [['edit', { path: d + '.md', oldText: l, newText: l + ' ✎' }]] }, r => `改写结果(mock): ${r.at(-1)}`]],
+  [/行搜索/, [() => [['grep', { pattern: 'FORIF', ignoreCase: true, path: 'PNP', context: 1 }]], r => `行搜索(mock):\n\n\`\`\`\n${r[0]}\n\`\`\``]],
+  [/暂存/, [() => [['write', { path: 'tmp/草稿/第一步.md', content: '暂存的草稿\n' }]], r => `暂存(mock): ${r[0]}`]],
   [/搜索|查找|\bgrep\b/i, [() => [['grep', { pattern: '#math' }]], r => `搜索 \`#math\`(mock):\n\n\`\`\`\n${r[0]}\n\`\`\``]],
   [/打开|\bviewer\b/i, [() => [['grep', { pattern: 'forif' }]], r => [['viewer', { paths: r[0].split('\n').map(x => /^(.*?\.md)/.exec(x)?.[1]).filter(Boolean).slice(0, 3) }]], r => `已打开(mock): ${r.at(-1)}`]],
   [/列出|\bls\b|\blist\b/i, [() => [['ls', { path: '' }]], r => [['ls', { path: first(r[0]) }]], r => `目录(mock):\n\n${r.map(x => '```\n' + x + '\n```').join('\n\n')}`]],
@@ -87,7 +91,9 @@ async function* mockReply({ systemPrompt: sys = '', messages, tools = [] }, { ef
   if (think) for (const w of think.match(/.{1,12}/gs)) { yield { think: w }; await sleep(40, signal) }      // the reasoning stream (own deltas, not part of the text)
   if (only && anchors.length) out += `这是对所选原文的解读(mock):它在讲上面引用的这一段。\n\n${anchors.at(-1)}`
   else if (anchors.length) out += `你引用了原文的 ${anchors.join('、')}。(mock)这一段的大意是:先提出观点,再给例子。\n\n${anchors.at(-1)}`
-  else { const hit = DICT.find(([re]) => re.test(q)); slow = hit?.[2] === 'slow'; out += hit ? hit[1](q, L, ctx) : `${human(q)}\n\n(mock · 说「你好」看我会什么 · 文章开头 [[L${lineNo(L, 0)}-L${lineNo(L, 1)}]])` }
+  else { const hit = DICT.find(([re]) => re.test(q))
+    slow = hit?.[2] === 'slow'
+    out += hit ? hit[1](q, L, ctx) : `${human(q)}\n\n(mock · 说「你好」看我会什么 · 文章开头 [[L${lineNo(L, 0)}-L${lineNo(L, 1)}]])` }
   await sleep(250, signal)
   if (slow) {                                          // 【慢】: paragraph by paragraph, random gaps adding up to ~5 s
     const ps = out.split('\n\n'), w = ps.map(() => .2 + Math.random()), sum = w.reduce((a, b) => a + b)
@@ -99,7 +105,10 @@ export const mockStream = make => (model, context, options) => { const s = make(
   const push = (type, more) => s.push({ type, partial: out, ...more }), part = (type, more) => push(type, { contentIndex: at(), ...more })
   let blk = null
   const close = () => { if (blk) push(blk.type + '_end', { contentIndex: out.content.indexOf(blk), content: blk.text ?? blk.thinking }); blk = null }
-  const open = type => { if (blk?.type !== type) { close(); out.content.push(blk = type === 'text' ? { type, text: '' } : { type, thinking: '' }); part(type + '_start') } return blk }
+  const open = type => { if (blk?.type !== type) { close()
+      out.content.push(blk = type === 'text' ? { type, text: '' } : { type, thinking: '' })
+      part(type + '_start') }
+    return blk }
   ;(async () => { push('start')
     try {
       for await (const d of mockReply(context, options)) {
@@ -108,5 +117,8 @@ export const mockStream = make => (model, context, options) => { const s = make(
         else { close(); const toolCall = { type: 'toolCall', id: d.id, name: d.name, arguments: d.args }; out.content.push(toolCall)
           part('toolcall_start'); part('toolcall_end', { toolCall }) } }
       close(); out.stopReason = out.content.some(c => c.type === 'toolCall') ? 'toolUse' : 'stop'; push('done', { reason: out.stopReason, message: out }) }
-    catch (e) { close(); out.stopReason = e.name === 'AbortError' ? 'aborted' : 'error'; out.errorMessage = e.message; push('error', { reason: out.stopReason, error: out }) } })()
+    catch (e) { close()
+      out.stopReason = e.name === 'AbortError' ? 'aborted' : 'error'
+      out.errorMessage = e.message
+      push('error', { reason: out.stopReason, error: out }) } })()
   return s }

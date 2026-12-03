@@ -1,12 +1,12 @@
 <!doctype html><meta charset=utf-8><title>mdv agent tests</title>
-<base href="../">  <!-- sh.js reads the web copy of a document relative to the page: make that the repo root -->
-<!-- Black-box tests of the chat's Agent on the mock model (src/mock.js). They touch the app only through
+<base href="../"><script src=vendor/mithril.min.js></script>  <!-- sh.js reads the web copy of a document relative to the page: make that the repo root -->
+<!-- Black-box tests of the chat's Agent on the mock model (src/chat/mock.js). They touch the app only through
        · the chat's events: `mdv:send` (a line typed + Enter, so `>>y` / `>>n` answer approvals) and `mdv:done` ({text}: the finished reply, tool calls as ~~~tool / ~~~result fences)
        · sh.js: the folder the Agent writes to (an OPFS folder: no permission prompt), read back and seeded here.
      Run:  python3 -m http.server 8000  (from the repo root), open http://localhost:8000/test/ — the title becomes "PASS n/n" or "FAIL k" when it is done -->
 <pre id=out>running…</pre>
 <script type=module>
-import { sh, kv } from './src/sh.js'
+import { sh, kv } from './src/io/sh.js'
 const DOC = 'PNP/forif的乱序执行', DOC2 = 'PNP/天国的计算机', P = 'doc/' + DOC + '.md'
 const OPFS = await navigator.storage.getDirectory()
 
@@ -67,6 +67,8 @@ t('改写, approved: the document is edited', async () => { const r = await send
   const f = await sh.read(P); assert(f.from === 'folder' && f.text.includes(' ✎'), 'edited in the folder') })
 t('改写, refused: the document stays', async () => { const r = await send('改写', '>>n'); same(failed(r), ['refused by the reader']); assert((await sh.read(P)).from === 'web', 'still the web copy') })
 t('搜索: grep', async () => { const r = await send('搜索'); same(names(r), ['grep']); same(failed(r), []); has(r, '搜索 `#math`') })
+t('行搜索: grep line mode (pi style)', async () => { const r = await send('行搜索'); same(names(r), ['grep']); same(failed(r), []); assert(/PNP\/forif的乱序执行\.md:\d+: /.test(r), 'a 分类/文.md:N: line: ' + r) })
+t('暂存: write tmp/a/b.md without mkdir, not in the drawer', async () => { const r = await send('暂存'); same(names(r), ['write']); same(failed(r), []); has(await sh.cat('doc/tmp/草稿/第一步.md'), '暂存的草稿'); assert(!fr.contentDocument.querySelector('.drawer')?.textContent.includes('草稿'), 'tmp stays out of the drawer') })
 t('打开: grep → viewer', async () => { const r = await send('打开'); same(names(r), ['grep', 'viewer']); same(failed(r), []); has(r, '已打开(mock): opened PNP/') })
 t('列出: ls, ls', async () => { const r = await send('列出'); same(names(r), ['ls', 'ls']); same(failed(r), []); has(r, 'PNP/', 'forif的乱序执行.md') })
 t('读取: the whole document', async () => { const r = await send('读取'), n = (await sh.cat(P)).length; assert(n < 30000, 'the test document fits one read')
@@ -111,10 +113,43 @@ t('cold-start hint: shows setup & ?chat=no when unconfigured', { token: null }, 
 t('read-only (no folder): reads work, writes explain themselves', { rw: false }, async () => {
   has(await send('蒸馏'), '只读模式'); same(failed(await send('读取')), []); same(failed(await send('列出')), []) })
 
+// ---- the pure functions: no app, no folder (imported on demand, so a failing import fails one case, not the page) ----
+const pure = { pure: true }, throws = (f, s) => { try { f() } catch (e) { return has(e.message, s) } assert(false, 'no error') }
+t('secOf: a heading runs to the next one of its level or above', pure, async () => { const { secOf } = await import('./src/fmt/pyexpander.js')
+  const d = '# T\nintro\n## A\na1\n### A1\na11\n## B\nb1'
+  same(secOf(d, 'A'), 'a1\n### A1\na11'); same(secOf(d, 'A1'), 'a11'); same(secOf(d, 'B'), 'b1')
+  same(secOf(d, 'T'), 'intro\n## A\na1\n### A1\na11\n## B\nb1')              // the outermost one runs to the end
+  same(secOf(d, '**a**'), 'a1\n### A1\na11'); same(secOf(d, 'nope'), null)   // case, * _ ` # are ignored
+  same(secOf('```\n## A\n```\n## A\nreal', 'A'), 'real')                      // a heading inside a fence is none…
+  same(secOf('## A\nx\n```\n## B\n```\ny', 'A'), 'x\n```\n## B\n```\ny') })     // …and does not end a section either
+t('secOf: L12-L20 / L12 are exactly those lines', pure, async () => { const { secOf } = await import('./src/fmt/pyexpander.js'), d = 'l1\nl2\nl3\nl4'
+  same(secOf(d, 'L2-L3'), 'l2\nl3'); same(secOf(d, 'L2-3'), 'l2\nl3'); same(secOf(d, ' L4 '), 'l4'); same(secOf(d, 'L3-L99'), 'l3\nl4')
+  same(secOf(d, 'L3-L2'), null); same(secOf(d, 'L5'), null); same(secOf(d, 'L0'), null) })
+t('delta: inserted / deleted line counts (Myers)', pure, async () => { const { delta } = await import('./src/io/changes.js')
+  same(delta('', 'a\nb'), { add: 2, del: 0 }); same(delta('a\nb', ''), { add: 0, del: 2 }); same(delta('a\nb', 'a\nb'), { add: 0, del: 0 })
+  same(delta('a\n', 'a'), { add: 0, del: 0 })                                  // a final newline is no change
+  same(delta('a\nc', 'a\nb\nc'), { add: 1, del: 0 }); same(delta('a\nb\nc', 'a\nX\nc'), { add: 1, del: 1 })
+  same(delta('a\nb\nc\nd', 'b\nd\ne'), { add: 1, del: 2 }); same(delta('a\nb', 'b\na'), { add: 1, del: 1 })
+  same(delta('a\nb\nc\nd\ne', 'a\nX\nc\nY\ne'), { add: 2, del: 2 }) })
+t('globRe: * stays in a folder, ** crosses, {a,b}, ?', pure, async () => { const { globRe } = await import('./src/chat/chat-tools.js'), ok = (g, s) => globRe(g).test(s)
+  assert(ok('*.md', 'a.md') && !ok('*.md', 'd/a.md') && !ok('*.md', 'a.txt'), '*.md')
+  assert(ok('**/*.md', 'a.md') && ok('**/*.md', 'x/y/a.md') && !ok('**/*.md', 'a.txt'), '**/*.md')
+  assert(ok('PNP/*', 'PNP/a.md') && !ok('PNP/*', 'PNP/x/a.md') && !ok('PNP/*', 'other/PNP/a.md'), 'PNP/*')
+  assert(ok('{PNP,编程}/**', '编程/a/b.md') && ok('{PNP,编程}/**', 'PNP/x.md') && !ok('{PNP,编程}/**', 'other/x.md'), '{a,b}/**')
+  assert(ok('?.md', 'a.md') && !ok('?.md', 'ab.md') && !ok('a.md', 'aXmd'), '? and a literal dot') })
+t('slice: whole lines from offset, a note says where to go on', pure, async () => { const { slice } = await import('./src/chat/chat-tools.js'), { inf } = await import('./src/kit.js'), x = 'a\nb\nc\nd'
+  same(slice(x), x); same(slice(x, 4), 'd'); same(slice(x, 0), x); same(slice(x, 'abc'), x)
+  same(slice(x, 2, 2), 'b\nc\n[truncated: lines 2-3 of 4 (3/7 chars); call read with offset=4 to continue]')
+  same(slice(x, 1, 1), 'a\n[truncated: lines 1-1 of 4 (1/7 chars); call read with offset=2 to continue]')
+  throws(() => slice(x, 5), 'past the end: 4 lines')
+  const n = Math.floor(inf.MAX_READ * 2 / 3), two = slice('x'.repeat(n) + '\n' + 'y'.repeat(n), 1)   // the second line would not fit: whole lines only
+  has(two, `lines 1-1 of 2 (${n}/${2 * n + 1} chars)`, 'offset=2'); assert(!two.includes('yy'), 'no half line')
+  has(slice('z'.repeat(inf.MAX_READ + 1) + '\nq', 1), `line 1 has ${inf.MAX_READ + 1} chars, only the first ${inf.MAX_READ} are shown`) })
+
 // ---- run ----
 const out = document.getElementById('out'); let bad = 0; out.textContent = ''
 for (const [name, opts, fn] of cases) { const t0 = performance.now()
-  try { await boot(opts); await fn(); out.textContent += `ok   ${name} (${Math.round(performance.now() - t0)} ms)\n` }
+  try { if (!opts.pure) await boot(opts); await fn(); out.textContent += `ok   ${name} (${Math.round(performance.now() - t0)} ms)\n` }
   catch (e) { bad++; out.textContent += `FAIL ${name}\n     ${e.message.replace(/\n/g, '\n     ')}\n` } }
 fr?.remove(); document.title = (bad ? 'FAIL ' + bad : 'PASS') + ` ${cases.length - bad}/${cases.length}`
 </script>

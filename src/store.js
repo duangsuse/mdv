@@ -4,7 +4,7 @@
 // Persisted fields are accessors (assign to save), so nothing has to remember to call save().
 // ?lang= (default: the browser's language) picks <lang>.tsv (next to the page, or in the repo root for a gh/ mdroot), then its short form (en-US → en); Chinese is the source language.
 // i18n: `"中文".T` / T`余下${n}项` look the text up there ("key⇥value" per line; {} marks a ${} slot); a missing file or key shows the literal.
-import { sh, kv } from './sh.js'
+import { sh, kv } from './io/sh.js'
 const params = new URLSearchParams(location.search)
 const want = params.get('lang') || navigator.language, names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
 const langs = want.split('-')[0] === 'zh' ? [] : names
@@ -15,13 +15,18 @@ const dict = new Map()
 const kept = await kv.get('mdroot')                         // chosen in the setup dialog: a doc* folder inside the opened folder
 const wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
 const base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''  // where <lang>.tsv lives
-const loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv'); if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v)); document.documentElement.lang = l; break } } }
+const loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv')
+    if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v))
+      document.documentElement.lang = l
+      break } } }
 Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
 export const T = (parts, ...vals) => { const key = parts.join('{}'); let i = 0; return (dict.get(key) ?? key).replace(/\{\}/g, () => vals[i++]) }
 
 const tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 export let root = tried.at(-1), index = {}                  // index: the parsed <root>index.json
-const loadIndex = async () => { for (const r of tried) { let j; try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {} if (j) { root = r; index = j; break } } }
+const loadIndex = async () => { for (const r of tried) { let j
+    try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {}
+    if (j) { root = r; index = j; break } } }
 await Promise.all([loadLang(), loadIndex()])      // the two fetches do not wait for each other
 export const ns = root === 'doc/' ? '' : root               // names the root for what names docs by "分类/文" (the change ledger)
 export const lsKey = 'mdv.'                                // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
@@ -36,9 +41,10 @@ export let pending = false
 export const overlay = async () => { if (mounted) return null
   const s = await sh.state(); pending = s === 'prompt' || s === 'denied'; if (s !== 'granted') return null
   mounted = true                                            // listing needs the folder's permission
-  const out = {}, dirs = (await sh.ls(root, false)).filter(x => x.endsWith('/') && x[0] !== '.')
+  const out = {}, dirs = (await sh.ls(root, false)).filter(x => x.endsWith('/') && x[0] !== '.' && x.toLowerCase() !== 'tmp/')   // tmp/: the chat's scratch, not documents
   const lists = await Promise.all(dirs.map(c => sh.ls(root + c, false)))
-  dirs.forEach((c, i) => { const fs = lists[i].filter(x => x.endsWith('.md')).map(x => x.slice(0, -3)); if (fs.length || WORK.test(c.slice(0, -1))) out[c.slice(0, -1)] = fs })
+  dirs.forEach((c, i) => { const fs = lists[i].filter(x => x.endsWith('.md')).map(x => x.slice(0, -3))
+    if (fs.length || WORK.test(c.slice(0, -1))) out[c.slice(0, -1)] = fs })
   return out }
 export const merge = (idx, extra) => { const out = { ...idx }
   for (const [c, fs] of Object.entries(extra)) out[c] = [...(out[c] || []), ...fs.filter(f => !(out[c] || []).includes(f))]
@@ -48,6 +54,8 @@ index = merge(index, await overlay() ?? {})
 export const LIGHT = ['rose-pine', 'rustbook', 'github']
 export const THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
 const lastN = (o, n) => Object.fromEntries(Object.entries(o).slice(-n))      // the newest n entries of a record (insertion order)
+export const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')                  // a literal as regex source
+export const posInt = (x, d) => Math.floor(+x) > 0 ? Math.floor(+x) : d     // a positive whole number, else the default
 export const cx = (...a) => a.filter(Boolean).join(' ')
 export const catOf = k => k.split('/')[0], titleOf = k => k.split(/\/(.*)/s)[1]  // key = "分类/书名"
 
@@ -89,15 +97,22 @@ export const app = {
   preview(k) { if (k !== this.left && k !== this.right) this.show(this.left, k, false) },     // no view transition: hover must stay light
   follow(k) { narrow.matches ? this.promote(k) : this.preview(k) },                           // a link inside a doc
   promote(k) { if (k !== this.left || this.right) this.show(k) },
-  hover(k, after, ms) { clearTimeout(this.hovering); clearTimeout(this.leaving); this.hovering = setTimeout(() => { const r = this.right; this.preview(k); if (this.right !== r) this.byHover = true; after?.() }, ms) },   // pills, drawer items, search hits (byHover: this preview is a hover's, so leaving it closes it; a link's preview stays)
+  hover(k, after, ms) { clearTimeout(this.hovering)
+    clearTimeout(this.leaving)
+    this.hovering = setTimeout(() => { const r = this.right
+      this.preview(k)
+      if (this.right !== r) this.byHover = true;
+      after?.() }, ms) },   // pills, drawer items, search hits (byHover: this preview is a hover's, so leaving it closes it; a link's preview stays)
   unhover() { clearTimeout(this.hovering) },
   keepPreview() { clearTimeout(this.leaving) },
-  leave(ms) { clearTimeout(this.leaving); if (this.right && this.byHover) this.leaving = setTimeout(() => { if (this.byHover) { this.closePreview(); m.redraw() } }, ms) },     // the pointer left an item / the preview pane
+  leave(ms) { clearTimeout(this.leaving)
+    if (this.right && this.byHover) this.leaving = setTimeout(() => { if (this.byHover) { this.closePreview(); m.redraw() } }, ms) },     // the pointer left an item / the preview pane
   closePreview() { if (this.right) this.show(this.left) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
     emit('pin', { k, on }) },                        // a pinned doc is chat context: the chat appends / drops it (kit.js: the chat seam)
   markRead(k) { if ((this.read[k] || 0) < 100) this.read = lastN({ ...this.read, [k]: 100 }, 200) },     // read without scrolling: it fits one screen and stayed open for its expected reading time
-  keepScroll(k, top, frac = null, ms = 0) { clearTimeout(scrolling[k]); scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
+  keepScroll(k, top, frac = null, ms = 0) { clearTimeout(scrolling[k])
+    scrolling[k] = setTimeout(() => {    // every doc's scroll position survives closing it and reloading (newest 60 kept)
     const { [k]: _, ...rest } = this.scroll; this.scroll = lastN({ ...rest, [k]: top }, 60)
     if (frac != null) this.read = lastN({ ...this.read, [k]: Math.round(Math.max(0, Math.min(1, frac)) * 100) }, 200)   // read: where each scrollable doc was left, in % (the tint on pills / rows; null while the layout settles = unchanged)
     m.redraw() }, ms) },
@@ -118,7 +133,8 @@ export const app = {
       this.syncUrl(); m.redraw.sync() }
     this.vt = transition && !slide && !!document.startViewTransition
     this.vt ? document.startViewTransition(apply) : apply() },
-  openMany(ks) { this.history = [...new Set([...ks, ...this.history])].slice(0, 5); this.promote(ks[0]) },   // the chat's viewer: several docs at once, they take the places of the recent-history entries (pins stay)
+  openMany(ks) { this.history = [...new Set([...ks, ...this.history])].slice(0, 5)
+    this.promote(ks[0]) },   // the chat's viewer: several docs at once, they take the places of the recent-history entries (pins stay)
   visit(k) { if (!this.history.includes(k)) this.history = [k, ...this.history].slice(0, 5) },   // new docs enter at the front; revisits never reorder
   openDrawer(sticky) { this.drawer = true; this.sticky = sticky },
   expandAll() { this.rows = this.mostRows; this.openDrawer(true) },            // 余下N项: show everything

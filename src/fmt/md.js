@@ -11,7 +11,7 @@
 //   * #hashtag               -> tag pill
 //   * Nutshell (ncase.me/nutshell): `[:词](分类/文.md#标题)` expands that section under the paragraph (recursively; `#标题` = this document) · `[:词]` expands the footnote `[^词]: …`, or when
 //     there is none, the AI's answer to 词 (cfg.gen, cached) · `[:: 词]` is reserved for runnable embeds (shown as \(ツ)> 词, does nothing yet)
-import quikdown from '../vendor/quikdown.esm.min.js'
+import quikdown from '../../vendor/quikdown.esm.min.js'
 
 // `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
@@ -22,12 +22,13 @@ import quikdown from '../vendor/quikdown.esm.min.js'
 export const cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, mark: null, send: null, cached: null, rev: 0 } // bump rev when docOf answers change (invalidates the render cache)
 export const setTme = t => { cfg.tme = (t || 'https://t.me/wtf/1').replace(/^(?!\w+:)/, 'https://').replace(/\d+\/?$/, '{id}'); cfg.rev++ }
 
-const words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => `<a class="nut" data-ref="${esc(typeof g == 'string' ? g : all)}" role="button" tabindex="0">${all}</a>`)).join('')   // never inside a link already made
+const nut = (c, attr, v, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-${attr}="${v}" role="button" tabindex="0">${t}</a>`   // `[:词]` · `[::词]` (c = the colons)
+const words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => nut(':', 'ref', esc(typeof g == 'string' ? g : all), all))).join('')   // never inside a link already made
 const tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
   let skip = 0
   return html.split(/(<[^>]+>)/).map((s, i) => {
     if (i % 2) { const t = /^<(\/?)(code|pre|a)\b/.exec(s); if (t) skip += t[1] ? -1 : 1; return s }
-    return skip > 0 ? s : words(s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-ref="${t}" role="button" tabindex="0">${t}</a>`)
+    return skip > 0 ? s : words(s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => nut(c, 'ref', t, t))
       .replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
       const id = /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`
@@ -47,8 +48,9 @@ export const sanitize = html => { const d = document.createElement('div')
   if (!native) { d.textContent = html; return d.innerHTML }
   d.setHTML(html, { sanitizer: native })
   d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
-const docs = html => html.replace(/<code>([^<]+\.md)<\/code>/g, (all, t) => { const k = cfg.keyOf(t.replace(/&amp;/g, '&')); return k ? `<code class="doc" data-doc="${k.replace(/"/g, '&quot;')}">${t}</code>` : all })   // `分类/文.md` that is a document
-const post = h => h.replace(/<a class="quikdown-a" href="(?!https?:)([^"]*)">(:{1,2})[ \t]*([^<]*)<\/a>/g, (_, to, c, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-nut="${to}" role="button" tabindex="0">${t}</a>`)   // [:词](目标) · [::词](…)
+const docs = html => html.replace(/<code>([^<]+\.md)<\/code>/g, (all, t) => { const k = cfg.keyOf(t.replace(/&amp;/g, '&'))
+  return k ? `<code class="doc" data-doc="${k.replace(/"/g, '&quot;')}">${t}</code>` : all })   // `分类/文.md` that is a document
+const post = h => h.replace(/<a class="quikdown-a" href="(?!https?:)([^"]*)">(:{1,2})[ \t]*([^<]*)<\/a>/g, (_, to, c, t) => nut(c, 'nut', to, t))   // [:词](目标) · [::词](…)
   .replace(/<a class="quikdown-a" href="(?=https?:)/g, '<a target="_blank" href="')
   .replace(/<a href="#(fn-[^"]*)" id="(fnref-[^"]*)">/g, '<a data-go="$1" data-fn="$2">').replace(/<a href="#(fnref-[^"]*)" class="quikdown-footnote-backref">/g, '<a data-go="$1" class="back">')   // footnotes: ids / #links would clash with the page (several articles, the #hash is the open document)
   .replace(/<li class="quikdown-li" id="(fn-[^"]*)">/g, '<li data-fn="$1">').replace('<section class="quikdown-footnotes">', '<div class="footnotes">').replace('</section>', '</div>')
@@ -63,7 +65,9 @@ const katex = () => (make.k ??= Promise.all([import(LIB + 'katex@0.16/dist/katex
 const make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
   async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
   async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
-  async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default; d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' }); return d }))
+  async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default
+      d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' })
+      return d }))
     const id = 'mmd' + ++make.n                                      // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
     try { return (await mm.render(id, src)).svg } finally { document.getElementById('d' + id)?.remove() } },   // a failed render leaves its error "bomb" in <body>: cleared
 }
@@ -71,17 +75,26 @@ const fig = (kind, code, tag = 'div') => {
   const key = kind + '\0' + code
   if (!live && !figs.has(key)) {   // a reply still being typed would render every half-finished source
     figs.set(key, null)
-    queue = queue.then(() => make[kind](code)).catch(e => { const t = esc(code + '\n\n' + (e.message || e)); return tag == 'div' ? `<pre class="err"><code>${t}</code></pre>` : `<code class="err">${t}</code>` })
+    queue = queue.then(() => make[kind](code)).catch(e => { const t = esc(code + '\n\n' + (e.message || e))
+      return tag == 'div' ? `<pre class="err"><code>${t}</code></pre>` : `<code class="err">${t}</code>` })
       .then(h => { figs.set(key, h); m.redraw() })   // one at a time: mermaid.render shares a scratch element
   }
   return tag == 'div' ? `<div class="fig ${kind}" data-fig="${kind}"><pre><code>${esc(code)}</code></pre></div>` : `<span class="fig ${kind}" data-fig="${kind}">${esc(code)}</span>`
 }
-const fence = (code, lang) => { const kind = KIND[(lang || '').toLowerCase()]; if (kind) return fig(kind, code); if (live) return `<pre><code class="hl">${esc(code)}</code></pre>` }   // live: a block still being typed is left plain (`hl` = done)
+const fence = (code, lang) => { const kind = KIND[(lang || '').toLowerCase()]
+  if (kind) return fig(kind, code);
+  if (live) return `<pre><code class="hl">${esc(code)}</code></pre>` }   // live: a block still being typed is left plain (`hl` = done)
 // Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU — without it blocks stay plain): language-agnostic spans, classes tk-<type> (md.css).
 let lexer, lq = Promise.resolve(); const lex = code => { code.classList.add('hl'); const src = code.textContent
-  lq = lq.then(async () => { const { parse } = await (lexer ??= import('../vendor/gpu-lexer.js')), spans = await parse(src)   // one at a time: the first call sets up the GPU device; apart from `queue` so a stuck GPU never holds a diagram back
-    if (code.textContent === src) code.replaceChildren(...spans.map(x => { const t = src.slice(x.start, x.end); if (x.type == 'plain') return t; const e = document.createElement('span'); e.className = 'tk-' + x.type; e.textContent = t; return e })) }).catch(() => {}) }
-export const fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent); if (h) { el.innerHTML = h; el.classList.add('done') } })
+  lq = lq.then(async () => { const { parse } = await (lexer ??= import('../../vendor/gpu-lexer.js')), spans = await parse(src)   // one at a time: the first call sets up the GPU device; apart from `queue` so a stuck GPU never holds a diagram back
+    if (code.textContent === src) code.replaceChildren(...spans.map(x => { const t = src.slice(x.start, x.end)
+      if (x.type == 'plain') return t;
+      const e = document.createElement('span')
+      e.className = 'tk-' + x.type
+      e.textContent = t
+      return e })) }).catch(() => {}) }
+export const fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent)
+    if (h) { el.innerHTML = h; el.classList.add('done') } })
   if (navigator.gpu) v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
 
 // `$$tex$$` (one line, outside code) → a token that survives quikdown (its `_` / `*` would be read as emphasis); alone on its line it is display math
@@ -95,12 +108,15 @@ const hoist = md => { const out = []; let g = null, fenced = false
     const q = !fenced && /^ {0,3}>[ ]?(.*)$/.exec(l); if (q) (g ??= []).push(q[1]); else { flush(); out.push(l) } }
   flush(); return out.join('\n') }
 const park = md => hoist(md).replace(TEX, (all, code, t, at, s) => { if (code) return all
-  const end = at + all.length; tex.push([(!at || s[at - 1] == '\n') && (end == s.length || s[end] == '\n') ? 'katex' : 'katexi', t.trim()]); return `\u0002${tex.length - 1}\u0002` })
-const unpark = h => { while (/\u0003\d+\u0003/.test(h)) h = h.replace(/(?:<p>)?\u0003(\d+)\u0003(?:<\/p>)?/g, (_, i) => `<blockquote>${quotes[i]}</blockquote>`); return h }
+  const end = at + all.length
+  tex.push([(!at || s[at - 1] == '\n') && (end == s.length || s[end] == '\n') ? 'katex' : 'katexi', t.trim()])
+  return `\u0002${tex.length - 1}\u0002` })
+const unpark = h => { while (/\u0003\d+\u0003/.test(h)) h = h.replace(/(?:<p>)?\u0003(\d+)\u0003(?:<\/p>)?/g, (_, i) => `<blockquote>${quotes[i]}</blockquote>`);
+  return h }
 const unparkTex = h => h.replace(/\u0002(\d+)\u0002/g, (_, i) => fig(...tex[i], 'span'))
 
 export const renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
-  try { return sanitize(unparkTex(docs(tags(unpark(post(quikdown(park(md), { allow_unsafe_html: true, footnotes: true, fence_plugin: { render: fence } }))))))) } finally { live = false } }
+  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)))))) } finally { live = false } }
 
 // Parsing is the expensive part and views redraw often (every hover/drag), so memoize per source string.
 const memo = fn => { const c = new Map(); let rev = -1
@@ -139,7 +155,8 @@ export const glide = (el, frames, more) => el.animate(frames, { duration: 240, e
 export const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const folded = new Set() // long blocks shown folded, page-wide: the TLDR toggle shows its size
 export const foldedCount = () => folded.size
-export const unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) } m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
+export const unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) }
+  m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
 const fold = s => { // s.folded mirrors membership in `folded`
   const f = !!(s.long && !s.expanded)
   if (f !== !!s.folded) { s.folded = f; f ? folded.add(s) : folded.delete(s) } }
@@ -194,9 +211,14 @@ export const MdView = {
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
       const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !v.attrs.live) cfg.expand?.(nut, v.attrs.src, e); return }
       const go = e.target.closest('a[data-go]')
-      if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`); if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' }); to.classList.add('hit'); to.addEventListener('animationend', () => to.classList.remove('hit'), { once: true }) } return }
+      if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`)
+        if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' })
+          to.classList.add('hit')
+          to.addEventListener('animationend', () => to.classList.remove('hit'), { once: true }) }
+        return }
       const img = e.target.closest('img')
-      if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a')); return cfg.zoom?.(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
+      if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a'))
+        return cfg.zoom?.(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
       const code = e.target.closest('code[data-doc]'); if (code && getSelection().isCollapsed) return cfg.open?.(code.dataset.doc)
       const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
       const a = e.target.closest('a[data-q]'); if (!a) return

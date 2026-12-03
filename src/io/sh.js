@@ -5,6 +5,7 @@
 //   sh.read(path)       → {text, from: 'folder' | 'web' | null}
 //   sh.set(path, text)  → creates folders and the file when missing; throws when no folder is available
 //   sh.ls(path)         → [name…] — a trailing "/" marks a folder
+//   sh.find(path)       → every file under the folder, at any depth, as paths relative to it (folder only)
 //   sh.mkdir / sh.mv(folder, to) / sh.rm(path, recursive) — folder only
 //   sh.state()          → 'none' (no folder remembered) | 'prompt' | 'granted' | 'denied'
 // `kv` (IndexedDB) keeps what must survive reloads: the folder handle, the token, the chosen mdRoot.
@@ -33,7 +34,10 @@ const permission = async () => { const h = await remembered(); if (!h) return 'n
   if (perm !== 'granted') try { perm = await h.queryPermission({ mode: 'readwrite' }) } catch { perm = 'none' }
   return perm }
 const handle = async () => await permission() === 'granted' ? dir : null
-const walk = async (parts, create) => { let d = await handle(); if (!d) return null; for (const p of parts) d = await d.getDirectoryHandle(p, { create }); return d }
+const walk = async (parts, create) => { let d = await handle()
+  if (!d) return null;
+  for (const p of parts) d = await d.getDirectoryHandle(p, { create });
+  return d }
 const safe = async f => { try { return await f() } catch (e) {
   if (e.name === 'NotAllowedError') perm = ''                // revoked meanwhile: ask again next time
   if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e } }
@@ -63,7 +67,11 @@ export const sh = {
     const names = await safe(async () => { const d = await walk(p, false); if (!d) return null; const out = []
       for await (const [name, h] of d.entries()) out.push(name + (h.kind === 'directory' ? '/' : '')); return out.sort() })
     return names ?? (webToo ? web.ls(path) : []) },
-  async rm(path, recursive = false) { const p = split(path), name = p.pop(); await safe(async () => (await walk(p, false))?.removeEntry(name, { recursive })) },   // a folder that still has files only goes with recursive
+  async find(path) { const out = []
+    for (const n of await sh.ls(path, false)) n.endsWith('/') ? out.push(...(await sh.find(path.replace(/\/?$/, '/') + n)).map(x => n + x)) : out.push(n);
+    return out },
+  async rm(path, recursive = false) { const p = split(path), name = p.pop()
+    await safe(async () => (await walk(p, false))?.removeEntry(name, { recursive })) },   // a folder that still has files only goes with recursive
   async mkdir(path) { if (!await walk(split(path), true)) throw new Error('no folder opened (try >>set / TLDR menu)') },
   async mv(from, to) { const p = split(from), name = p.pop(), src = await walk(p, false), dir = src && await src.getDirectoryHandle(name)   // a folder's whole tree into `to` (merging), then the original goes
     if (!dir) throw new Error('not found: ' + from)

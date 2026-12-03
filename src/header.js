@@ -1,9 +1,9 @@
 // Small header widgets.
-import { app, T, THEMES, LIGHT, titleOf, catOf, coarse, transition } from './store.js'
-import { docs } from './docs.js'
+import { app, reEsc, T, THEMES, LIGHT, titleOf, catOf, coarse, transition } from './store.js'
+import { docs } from './io/docs.js'
 import { docItem, menu, locate, scrollPreview, flash, emit, slot, inf } from './kit.js'
-import { foldedCount } from './md.js'
-import { nutCount, nutClose } from './pyexpander.js'
+import { foldedCount } from './fmt/md.js'
+import { nutCount, nutClose } from './fmt/pyexpander.js'
 
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 const flick = cls => flash(document.documentElement, cls)
@@ -15,7 +15,11 @@ export const Tldr = { view: () =>
   m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明 · 右键:设置'.T,
     onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : toggle() },
     oncontextmenu: e => { if (coarse.matches) return; e.preventDefault(); app.settings = true },
-    onpointerdown: e => { held = false; clearTimeout(hold); if (e.pointerType !== 'mouse') hold = setTimeout(() => { held = true; slot.present ? toggle() : app.settings = true; m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press (no chat: a tap is the toggle, so the long press opens the settings)
+    onpointerdown: e => { held = false
+      clearTimeout(hold)
+      if (e.pointerType !== 'mouse') hold = setTimeout(() => { held = true
+        slot.present ? toggle() : app.settings = true
+        m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press (no chat: a tap is the toggle, so the long press opens the settings)
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
 
@@ -26,14 +30,19 @@ export const More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
 // Ctrl K: title + full-text search ("#…" = titles only, "##分类 …" inside a category, "##pin …" inside the pinned docs). Results are a menu (kit.js) under the box; each hit is a docItem:
 // hovering previews it (scrolled to the hit), Ctrl+hover pins it (sweep to pick several), Enter / click replaces the left pane.
 // Focusing starts loading every source (lazy init), so there is nothing to build up front.
-const mark = ({ snip, w }) => snip.split(new RegExp('(' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i'))
+const mark = ({ snip, w }) => snip.split(new RegExp('(' + reEsc(w) + ')', 'i'))
   .map((s, i) => i % 2 ? m('mark', s) : s)
-export const focusSearch = q => { const s = document.querySelector('.search'); if (q != null) app.q = q; s.focus(); if (q == null) s.select() }   // Ctrl K · a #tag in a document
+export const focusSearch = q => { const s = document.querySelector('.search')
+  if (q != null) app.q = q;
+  s.focus()
+  if (q == null) s.select() }   // Ctrl K · a #tag in a document
 export const Search = () => {
   let focused = false
   const list = menu(0)
   const anim = fn => focused ? transition(fn) : fn()            // the results pop in / out (a view transition) when they appear or vanish
-  const close = (animate = true) => { animate ? anim(() => focused = false) : focused = false; app.unhover(); if (app.q.trim() && !/^##\S*$/.test(app.q)) app.lastQ = app.q.trim() }   // the query left behind: chat >>N injects its results
+  const close = (animate = true) => { animate ? anim(() => focused = false) : focused = false
+    app.unhover()
+    if (app.q.trim() && !/^##\S*$/.test(app.q)) app.lastQ = app.q.trim() }   // the query left behind: chat >>N injects its results
   const go = h => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
     close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); app.q = ''; document.activeElement.blur() }

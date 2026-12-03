@@ -1,10 +1,10 @@
 /* Markdown body + TDesktop-style quote. Only uses theme variables. */
 /* Reading fonts (Latin subsets, vendor/fonts, loaded only when picked in Chat setup): --read goes first, so Latin letters use it and CJK falls through to the system face */
-@font-face{font-family:"Lexend";src:url(../vendor/fonts/lexend-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"Literata";src:url(../vendor/fonts/literata-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"Atkinson Hyperlegible Next";src:url(../vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"Nunito";src:url(../vendor/fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"JetBrains Mono";src:url(../vendor/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Lexend";src:url(../../vendor/fonts/lexend-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Literata";src:url(../../vendor/fonts/literata-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Atkinson Hyperlegible Next";src:url(../../vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Nunito";src:url(../../vendor/fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"JetBrains Mono";src:url(../../vendor/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 .md{font:calc(16px * var(--z,1))/1.85 var(--read,"Noto Sans CJK SC"),"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere}
 /* CJK + Latin mixing: strict line breaking, autospace between ideographs and letters, hanging punctuation trimmed at line starts, no orphans */
 .md,.title{line-break:strict;text-autospace:normal;text-spacing-trim:trim-start;text-wrap:pretty;font-synthesis:weight}   /* bold may be synthesized (a CJK face often has none), a fake italic is not */

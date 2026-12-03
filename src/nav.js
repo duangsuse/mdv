@@ -35,7 +35,8 @@ export const Bar = {
   onupdate({ dom }) { this.fit(dom) },
   fit(bar) { // pills still on the first row (the bar clips the wrapped ones) are the visible ones
     const box = bar.getBoundingClientRect()
-    const n = narrow.matches ? bar.children.length : [...bar.children].filter(p => { const r = p.getBoundingClientRect(); return r.top < box.top + 4 && r.right <= box.right + 1 }).length
+    const n = narrow.matches ? bar.children.length : [...bar.children].filter(p => { const r = p.getBoundingClientRect()
+      return r.top < box.top + 4 && r.right <= box.right + 1 }).length
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
   view: () => m('nav.bar', { 'aria-label': '最近与固定'.T, ...peek }, app.barDocs.map((k, i) =>
     m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }

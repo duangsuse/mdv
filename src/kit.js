@@ -1,14 +1,24 @@
 // Reusable view pieces, and the seam between the reader and the chat. Data flows one way: views read `app` (store.js) / `chat`, events call their actions, Mithril redraws.
 // Nothing here keeps app state; the only state is per-gesture (pinAt) or per-popup (the selected row), plus `slot` (what the chat tells the reader).
-//   docItem — one document in any of its three lists (bar pill, drawer row, search hit): the same gestures, the same state classes
-//   menu    — the completion popup under the search box (the chat input keeps a native <datalist>: Android keyboards show it as suggestions)
-//   scrollArea / bounce — every scroller (document panes, the chat log): elastic overscroll + scroll memory
-//   paneOf / scrollToRange / locate / rangeFor / linesOf / select / scrollPreview / flash / showVeil — small DOM helpers (the chat gets them as `ui`)
-//   the chat seam — Host, emit / on, slot, chatDoc, reader (see there)
-//   inf — the parameters that hold still (limits, lists, prompts, formats), one object
-import { app, cx, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
-import { docs } from './docs.js'
-import { MdView, IcoChev, unfoldAll, cfg } from './md.js'
+//
+// 功能点索引（按文件里出现的顺序；括号里是导出名）
+//   参数表      inf — 所有「定值」：聊天（轮数 / 重试 / 工具结果压缩 / read 上限 / 推理档位）、给模型的提示（SYS · SYS_EDIT · SYS_RO · NUT · ANCHOR）、字体、模型预设、
+//               服务商识别、会话与变更账本的存储键、锚点吸附与配色，以及 timing（悬停 / 离开 / 长按 / 滚动保存 / 阅读速度等毫秒数）
+//   阅读时长    readSecs / readLabel — 文档的预计阅读秒数，和抽屉行右侧的 `<2m` / `N′` 标签
+//   原文 ↔ 页面  select / paneOf / scrollToRange · locate（搜索预览：滚到命中处并选中整行）· rangeFor（源码行号 → 页面 Range）·
+//               spanOf / docOf（锚点链接 → 行号、文档）· linesOf（选中的文字 → 源码行号）
+//   手势小件    scrollPreview（滚轮在标签 / 搜索框上时滚动预览栏）· flash（重放一次性 CSS 动画）
+//   滚动区      bounce（弹性过冲）· scrollArea（所有滚动容器：弹性 + 位置记忆，首次布局稳定后才恢复）
+//   遮罩        showVeil / unveil — 整屏 SVG，画出一条回复的锚点各指向正文的哪里（样式在 chat.css）
+//   文档条目    docItem — 药丸 / 抽屉行 / 搜索命中共用的手势（悬停预览、Ctrl+悬停固定、点击替换左栏）和状态类（on · pv · pin · 阅读进度）
+//   补全弹窗    menu — 搜索框下的补全菜单（聊天输入框用原生 <datalist>，安卓键盘会当成建议）
+//   聊天接缝    Host / hostOf（聊天挂载点）· emit / on（阅读器 ↔ 聊天的事件）· slot（聊天告诉阅读器的状态）· chatDoc（聊天坐在哪篇文档旁）·
+//               reader（聊天眼中的阅读器：当前文档、分类、固定、打开、搜索，并带上 docs.js 对文档集的改动）· ui（聊天用的 DOM 小工具合集）
+//   其他        iconfont（图标字体，用到才加载）· Lightbox（图片灯箱，md.js 经 cfg.zoom 调用）
+//   重新导出    T cx transition narrow coarse WORK ns lsKey stored MdView IcoChev — 让聊天只依赖 kit.js
+import { app, cx, reEsc, posInt, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
+import { docs } from './io/docs.js'
+import { MdView, IcoChev, unfoldAll, cfg } from './fmt/md.js'
 
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
 export const inf = {
@@ -32,7 +42,7 @@ Anchors (for # OPEN only): cite as [[L12-L18]] or [[L12]], bare (never in backti
 Math: never use single dollars $x$. For inline variables/short math, use inline code with Unicode math (e.g. \`O(n²)\`, \`∠=±30°\`). For TeX formulas, put \`$$tex$$\` alone on ONE line (display), or use a \`\`\`katex fence for multi-line equations. Diagrams: \`\`\`mermaid.`,
   SYS_EDIT: `\nEditing: leave existing categories untouched unless asked (use edit for small fixes).
 Line-1 tags: docs may start with #id:N, #q:N, #dt:YYYYMMDD; if line 1 is a block (<details, #, >, list, fence), put tags on a new line above it with a blank line after.
-Batch work (translation, distillation…): mkdir a concrete work folder (/en.分类, /short.分类, /my.目录, /tmp — never literal "prefix."), ls the category, process one doc at a time (read → write, preserving #id:/#q: tags), viewer a few for spot-check, and call finish-dirs ONLY after confirmation.
+Batch work (translation, distillation…): mkdir a concrete work folder (/en.分类, /short.分类, /my.目录 — never literal "prefix."; scratch goes to tmp/… at any depth: no mkdir, never shown to the reader), ls the category, process one doc at a time (read → write, preserving #id:/#q: tags), viewer a few for spot-check, and call finish-dirs ONLY after confirmation.
 Annotating ("伴读" notes, to a copy): mkdir /note.分类, write each doc with the author's wording untouched; only mark unfamiliar terms, allusions and prerequisites as \`[:词]\` with \`[^词]: …\` at the end, or link an existing section (\`grep "##sec 词"\`) instead of explaining it again.
 Distilling (lossless): write only the skeleton and hang each cut argument or example on its key sentence. A \`/short.分类\` folder becomes a docs root of its own on \`finish-dirs\`, where \`分类/文.md\` refers to the skeleton itself — so keep cut text self-contained in \`[^…]:\` notes there (never cross-link the original); links to the original (\`[:原论证](原分类/原文.md#L15-L28)\`, lines from \`read\`) only work in a \`/my.目录\` folder of this same root.
 Translating (\`/en.分类\`): keep prose tight; put cultural or domain-specific background in \`[:term]\` + \`[^term]: …\` instead of padding the text. Teaching pieces may leave 1–2 bare slots (\`[:给我一个类比]\`, \`[:换一种直觉解释]\`).
@@ -84,7 +94,8 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
 // Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
 const secsMemo = new Map(), CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
 export const readSecs = k => { const t = docs.peek(k); if (!t) return 0
-  let e = secsMemo.get(k); if (e?.src !== t) { const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing, cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
+  let e = secsMemo.get(k)
+  if (e?.src !== t) { const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing, cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
     secsMemo.set(k, e = { src: t, secs: Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60)) }) }
   return e.secs }
 export const readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
@@ -94,7 +105,8 @@ export const paneOf = doc => [...document.querySelectorAll('.pane')].find(p => p
 // put a range at `frac` of its pane's height (the top, when it is taller than that)
 export const scrollToRange = (pane, r, frac = .5) => { const at = r.getBoundingClientRect(), box = pane.getBoundingClientRect()
   pane.scrollTo({ top: pane.scrollTop + at.top - box.top - Math.max(0, box.height * frac - at.height / 2), behavior: 'smooth' }) }
-function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT); for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
+function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
+  for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 // search preview: the first occurrence of `term` in the middle of its pane, its whole line selected
 export const locate = (doc, term) => {
   const pane = paneOf(doc); if (!pane) return
@@ -127,7 +139,11 @@ export const scrollPreview = e => { e.preventDefault(); e.redraw = false
   ;(document.querySelector('.pane.r') || document.querySelector('.pane'))?.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 16 : 1)) }
 // replay a one-shot CSS animation class (bulb flicker, copied…)
 export const flash = (el, cls, ms = 1000) => { if (!el) return
-  el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); clearTimeout(el['_' + cls]); el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms) }
+  el.classList.remove(cls)
+  void el.offsetWidth
+  el.classList.add(cls)
+  clearTimeout(el['_' + cls])
+  el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms) }
 
 // ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
 // Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
@@ -187,7 +203,9 @@ const placed = new WeakMap()                             // dom → when it was 
 const place = (dom, memo) => { if (!memo || placed.has(dom)) return; const top = memo.at(); if (top == null) return
   placed.set(dom, performance.now()); dom.scrollTop = top; requestAnimationFrame(() => dom.scrollTop = top) }
 export const scrollArea = memo => ({
-  oncreate: ({ dom }) => { place(dom, memo); bounce(dom); if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop, performance.now() - (placed.get(dom) ?? Infinity) > 1000 ? dom.scrollTop / Math.max(1, dom.scrollHeight - dom.clientHeight) : null)) },
+  oncreate: ({ dom }) => { place(dom, memo)
+    bounce(dom)
+    if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop, performance.now() - (placed.get(dom) ?? Infinity) > 1000 ? dom.scrollTop / Math.max(1, dom.scrollHeight - dom.clientHeight) : null)) },
   onupdate: ({ dom }) => place(dom, memo) })
 
 // ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
@@ -199,11 +217,15 @@ export const unveil = () => { const v = veil; veil = null; if (!v) return; v.cla
 document.addEventListener('scroll', e => { if (veil && (e.target === document || e.target.matches?.('.pane,.scroll'))) unveil() }, true)
 // A scroll event never comes when there is nowhere left to scroll (up at the top, down at the end), so the intent is read too: wheel, touch drag, a click, a scrolling key.
 for (const t of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener(t, unveil, { capture: true, passive: true })
-addEventListener('resize', unveil); addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
+addEventListener('resize', unveil)
+addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
 const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
 export const showVeil = links => { unveil()
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), id = ++veilId
-  const el = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); parent.append(n); return n }
+  const el = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag)
+    for (const k in attrs) n.setAttribute(k, attrs[k]);
+    parent.append(n)
+    return n }
   const shape = links.map(({ from, box, pane }, i) => { const on = box.bottom > pane.top && box.top < pane.bottom, top = Math.max(box.top, pane.top), bottom = Math.min(box.bottom, pane.bottom)
     return { i, color: inf.PALETTE[i % inf.PALETTE.length], on, from,
       rect: { x: box.left - 4, y: top - 2, w: box.width + 8, h: bottom - top + 4 },
@@ -213,11 +235,14 @@ export const showVeil = links => { unveil()
   for (const s of shown) {
     const g = el('g', { style: `--c:${s.color}` }), cut = shown.filter(o => o !== s && o.rect.w * o.rect.h < s.rect.w * s.rect.h && hits(o.rect, s.rect))
     if (cut.length) { const mk = el('mask', { id: `veil${id}-${s.i}`, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: innerWidth, height: innerHeight }, defs)
-      el('rect', { x: 0, y: 0, width: innerWidth, height: innerHeight, fill: '#fff' }, mk); for (const o of cut) el('rect', { x: o.rect.x, y: o.rect.y, width: o.rect.w, height: o.rect.h, rx: 5, fill: '#000' }, mk)
+      el('rect', { x: 0, y: 0, width: innerWidth, height: innerHeight, fill: '#fff' }, mk)
+      for (const o of cut) el('rect', { x: o.rect.x, y: o.rect.y, width: o.rect.w, height: o.rect.h, rx: 5, fill: '#000' }, mk)
       g.setAttribute('mask', `url(#veil${id}-${s.i})`) }
     el('rect', { x: s.rect.x, y: s.rect.y, width: s.rect.w, height: s.rect.h, rx: 5 }, g) }
   for (const s of shape) { const g = el('g', { style: `--c:${s.color}` }), ax = s.from.left, ay = s.from.top + s.from.height / 2, { x, y } = s.to
-    el('path', { d: `M${ax} ${ay}C${ax - 70} ${ay} ${x + 70} ${y} ${x} ${y}` }, g); el('circle', { cx: x, cy: y, r: 3 }, g); el('circle', { cx: ax, cy: ay, r: 2.5 }, g) }
+    el('path', { d: `M${ax} ${ay}C${ax - 70} ${ay} ${x + 70} ${y} ${x} ${y}` }, g)
+    el('circle', { cx: x, cy: y, r: 3 }, g)
+    el('circle', { cx: ax, cy: ay, r: 2.5 }, g) }
   if (!shape.length) return
   svg.setAttribute('class', 'veil'); document.body.append(svg); veil = svg }
 
@@ -294,9 +319,10 @@ export const reader = {
   titleOf, catOf,
   progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
   open: k => app.promote(k), openMany: ks => app.openMany(ks),
-  candidates: () => { const q = app.q.trim() || app.lastQ; return q ? docs.search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
+  candidates: () => { const q = app.q.trim() || app.lastQ
+    return q ? docs.search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
   ...docs }                                                                  // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
-export { T, cx, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
+export { T, cx, reEsc, posInt, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
 export const ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 
@@ -307,7 +333,9 @@ cfg.zoom = (imgs, i) => { list = imgs; at = i }
 const close = () => { at = -1 }
 const step = d => { at = (at + d + list.length) % list.length }
 export const Lightbox = { view: () => at >= 0 && (() => { const { src, alt } = list[at]
-  return m('dialog.lb', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (coarse.matches && list.length > 1 && e.target.tagName === 'IMG') { const r = e.target.getBoundingClientRect(); return step(e.clientX < r.left + r.width / 2 ? -1 : 1) } close() },   // touch: tap the left / right half of the picture = previous / next, the background closes
+  return m('dialog.lb', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (coarse.matches && list.length > 1 && e.target.tagName === 'IMG') { const r = e.target.getBoundingClientRect()
+      return step(e.clientX < r.left + r.width / 2 ? -1 : 1) }
+    close() },   // touch: tap the left / right half of the picture = previous / next, the background closes
     onkeydown: e => { if (list.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1) } },
     onbeforeremove: v => { v.dom.classList.add('out'); return new Promise(r => setTimeout(r, 80)) } }, [
     m('img', { src, alt }),

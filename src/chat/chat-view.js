@@ -1,13 +1,14 @@
 // Chat views: the log, the head (topics, changes), the input, the setup dialog, mounted in the reader's Host divs (kit.js: the chat seam). Only draws: state and actions are chat.js's `chat`
 // (chat.session is the transcript), anchors and gestures that reach into the document are there too.
-import { inf, reader, slot, chatDoc, hostOf, on, T, cx, narrow, coarse, MdView, IcoChev, ui, readLabel, iconfont } from './kit.js'
-import { changes, revert, revertAll, totals } from './changes.js'
+import { inf, reader, slot, chatDoc, hostOf, on, T, cx, narrow, coarse, MdView, IcoChev, ui, readLabel, iconfont } from '../kit.js'
+import { changes, revert, revertAll, totals } from '../io/changes.js'
 import { api, parts } from './chat-api.js'
 import { toolOf, labelOf } from './chat-tools.js'
 import { chat } from './chat.js'
 const { titleOf, text } = reader
 const log = () => document.querySelector('.chat .log')
-const clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0'); return s < 60 ? z(s) + 's' : Math.floor(s / 60) + 'm' + z(s % 60) + 's' }
+const clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0')
+  return s < 60 ? z(s) + 's' : Math.floor(s / 60) + 'm' + z(s % 60) + 's' }
 
 const showAnchors = el => { const box = log()?.getBoundingClientRect(); if (!box) return
   ui.unfoldAll()                                                                    // a passage inside a folded <details> is not where it seems: open them all first
@@ -17,10 +18,13 @@ const showAnchors = el => { const box = log()?.getBoundingClientRect(); if (!box
 const jump = (doc, a, b, opened) => {
   const same = doc === chatDoc()
   if (narrow.matches && slot.full) { slot.full = false; m.redraw.sync() }          // phones: an anchor leads to the document, so the chat steps aside
-  if (!same && !opened) { reader.open(doc); return void setTimeout(() => jump(doc, a, b, true), inf.timing.JUMP_MS) }   // the anchor belongs to another document: open it, then point
+  if (!same && !opened) { reader.open(doc)
+    return void setTimeout(() => jump(doc, a, b, true), inf.timing.JUMP_MS) }   // the anchor belongs to another document: open it, then point
   const hit = ui.rangeFor(doc, a, b); if (!hit) return
   const { r, pane } = hit; ui.scrollToRange(pane, r, .4)
-  if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r)); clearTimeout(jump.t); jump.t = setTimeout(() => CSS.highlights.delete('anchor'), inf.timing.ANCHOR_MS) }
+  if (CSS.highlights) { CSS.highlights.set('anchor', new Highlight(r))
+    clearTimeout(jump.t)
+    jump.t = setTimeout(() => CSS.highlights.delete('anchor'), inf.timing.ANCHOR_MS) }
   else ui.select(r) }
 const pointAt = (a, doc) => { const [x, y] = ui.spanOf(a); jump(ui.docOf(a) || doc, x, y) }
 
@@ -35,12 +39,18 @@ const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblc
   onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false           // Ctrl+click: no editing, just remember where this message is
     const el = e.currentTarget; chat.hold = { el, off: el.getBoundingClientRect().top - log().getBoundingClientRect().top }; ui.flash(el, 'copied', 500) },
   contenteditable: 'plaintext-only', spellcheck: false, title: 'Enter 提交修改 · Esc / 离开 撤销 · 双击复制'.T,
-  ondblclick: e => { e.redraw = false; const el = e.currentTarget; if (el.textContent !== msg.text) return    // double click while typing is just selecting a word
+  ondblclick: e => { e.redraw = false
+    const el = e.currentTarget
+    if (el.textContent !== msg.text) return    // double click while typing is just selecting a word
     copy(el, msg.text) },
   onkeydown: e => { const el = e.currentTarget; e.redraw = false
     if (e.isComposing) return
     if (e.key === 'Escape') { e.preventDefault(); el.blur() }                      // blur reverts
-    else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); el.dataset.ok = 1; const v = el.textContent.trim(); el.blur(); if (v && v !== msg.text) chat.edit(i, v); else m.redraw() } },
+    else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault()
+      el.dataset.ok = 1
+      const v = el.textContent.trim()
+      el.blur()
+      if (v && v !== msg.text) chat.edit(i, v); else m.redraw() } },
   onblur: e => { const el = e.currentTarget; e.redraw = false
     if (el.dataset.ok) return void delete el.dataset.ok
     if (!document.hasFocus()) return                                              // the window lost focus (alt-tab, devtools): keep the edit
@@ -57,7 +67,8 @@ const Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.a
 
 // The reasoning keeps the quote style of the documents (.tgq), at a fixed height: while it streams the newest text sits at the bottom of a 4-line window, so the log never jumps; click for all of it.
 // The reasoning shows its newest lines in a window of fixed height: the text sits in .q-in, which slides up (a CSS ease) as it grows, instead of the window jumping to the bottom.
-const slide = (dom, collapsed) => { const inn = dom.firstChild, d = collapsed ? Math.max(0, inn.offsetHeight - dom.clientHeight) : 0; inn.style.transform = d ? `translateY(${-d}px)` : '' }
+const slide = (dom, collapsed) => { const inn = dom.firstChild, d = collapsed ? Math.max(0, inn.offsetHeight - dom.clientHeight) : 0
+  inn.style.transform = d ? `translateY(${-d}px)` : '' }
 const Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.live && !msg.text
   const sub = chat.subtitleOf(msg.think), head = sub?.slice(0, msg.subShown == null ? Infinity : msg.sub === sub ? msg.subShown : 0)   // the newest **heading**, being typed out (chat.js)
   return m('blockquote.tgq.expandable.th', { key: 'think', class: on ? 'expanded' : '', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
@@ -80,29 +91,43 @@ const Context = doc => { const keys = chat.shown(doc), len = k => (reader.text(k
     m('span.t', k), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
 // A double click inside a reply's selection (the browser narrows it to one word) asks about the whole selection: "{selection} ?". (The press that starts the double click collapses the selection before 'dblclick' fires, so it is kept from the first press.)
 let selAtDown = ''
-document.addEventListener('mousedown', e => { if (e.detail !== 1) return; const s = getSelection(); selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
-const narrowed = () => { const w = getSelection().toString().trim(), was = selAtDown.trim(); selAtDown = ''; return w && was.length > w.length && was.includes(w) ? was : '' }
+document.addEventListener('mousedown', e => { if (e.detail !== 1) return;
+  const s = getSelection()
+  selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
+const narrowed = () => { const w = getSelection().toString().trim(), was = selAtDown.trim()
+  selAtDown = ''
+  return w && was.length > w.length && was.includes(w) ? was : '' }
 const Assistant = { view: ({ attrs: { msg } }) => { const t = chat.session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
   if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
   const end = ps.findLastIndex(s => s.text != null && s.text.trim())            // the reply's last piece of prose: its last paragraph holds the quick replies (pyexpander.js)
-  let left = msg.shown ?? Infinity; const typing = left !== Infinity    // the typewriter (chat.js): how many more characters of prose may show; a tool block comes out once the prose before it has
+  let left = msg.shown ?? Infinity
+  const typing = left !== Infinity    // the typewriter (chat.js): how many more characters of prose may show; a tool block comes out once the prose before it has
   const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
     const shown = s.text.slice(0, Math.max(0, left)); left -= s.text.length
-    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed(); if (sel) { e.preventDefault(); getSelection().removeAllRanges(); return chat.askSelection(sel) } copyAll(e, s.text.trim()); showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
+    return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed()
+      if (sel) { e.preventDefault()
+        getSelection().removeAllRanges()
+        return chat.askSelection(sel) }
+      copyAll(e, s.text.trim())
+      showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
   return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
 
 // The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
-const topics = ui.menu(0), when = at => { const d = new Date(at); return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
+const topics = ui.menu(0), when = at => { const d = new Date(at)
+  return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : d.getMonth() + 1 + '/' + d.getDate() }
 const hover = (e, open) => { if (e.pointerType !== 'mouse') return; e.redraw = false; clearTimeout(hover.t)
-  hover.t = setTimeout(() => { if (open && !chat.list) topics.reset(); chat.list = open; m.redraw() }, open ? inf.timing.HOVER_MS : inf.timing.TOPICS_CLOSE_MS) }   // reset the highlight only when the list opens: the list itself hears this too, and must not undo a row the pointer already reached
+  hover.t = setTimeout(() => { if (open && !chat.list) topics.reset();
+    chat.list = open
+    m.redraw() }, open ? inf.timing.HOVER_MS : inf.timing.TOPICS_CLOSE_MS) }   // reset the highlight only when the list opens: the list itself hears this too, and must not undo a row the pointer already reached
 const Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? '话题 · 未保存'.T : '话题'.T
   const shut = () => { chat.list = false; m.redraw() }
   // A mouse opens the list by resting on the title (inf.timing.HOVER_MS, like the pills) and closes it a moment after leaving the title and the list (the "+" is neither); touch / keyboard click toggles
   const rest = { onpointerenter: e => hover(e, true), onpointerleave: e => hover(e, false) }
   return m('.ttlw', [m('button.ttl', { ...rest, title: t.good ? '最近话题 · Ctrl J 新建'.T : '最近话题 · 只有 >>good 才会存成文件'.T, 'aria-expanded': chat.list,
       onclick: e => { if (e.pointerType === 'mouse') return; chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
-      onkeydown: e => { if (!chat.list) return; if (!topics.key(e, chat.recent, chat.swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
+      onkeydown: e => { if (!chat.list) return;
+        if (!topics.key(e, chat.recent, chat.swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
       label, chat.recent.length > 0 && m('i.n', chat.recent.length)),
     m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: chat.clearTopic }, '+'),
     chat.list && topics.view({ ...rest, items: chat.recent, pick: chat.swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
@@ -126,11 +151,14 @@ const Changes = () => { const fs = Object.entries(changes.files), { add, del } =
 
 // A double click counts across the full width of a row: a bubble of yours is only as wide as its text, so a click beside it (in the log's blank space, level with it) is handed to the row.
 const rowOf = e => { if (e.target.closest('.msg')) return; e.redraw = false
-  ;[...e.currentTarget.querySelectorAll('.msg.u,.msg.a')].find(r => { const b = r.getBoundingClientRect(); return e.clientY >= b.top && e.clientY <= b.bottom })?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY })) }
+  ;
+  [...e.currentTarget.querySelectorAll('.msg.u,.msg.a')].find(r => { const b = r.getBoundingClientRect()
+    return e.clientY >= b.top && e.clientY <= b.bottom })?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY })) }
 const free = e => { e.redraw = false; chat.memo.settle = null }                  // the reader took over the scrolling: stop holding the restored position
 const Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
   oncreate: v => { if (chat.follow.on) chat.stick(); else chat.memo.hold(chat.memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
-    const doc = v.dom.querySelector('.log > .doc'); if (doc) (v.state.ro = new ResizeObserver(() => { if (chat.follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight; else if (chat.memo.active()) doc.parentNode.scrollTop = chat.memo.active().top })).observe(doc) },
+    const doc = v.dom.querySelector('.log > .doc')
+    if (doc) (v.state.ro = new ResizeObserver(() => { if (chat.follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight; else if (chat.memo.active()) doc.parentNode.scrollTop = chat.memo.active().top })).observe(doc) },
   onremove: v => v.state.ro?.disconnect(),
   onupdate: () => chat.auto(chatDoc()),
   view: () => {
@@ -142,9 +170,13 @@ const Chat = {                                                                  
       return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
     return m('.chat', { class: cx(chat.fold && 'fold', slot.full && narrow.matches && 'full'),
       onclick: e => { const a = e.target.closest('a[href^="#anchor:"]'); if (!a) return
-        e.preventDefault(); if (e.pointerType === 'mouse' && (ui.docOf(a) || doc) === doc) return; pointAt(a, doc) },       // a mouse already pointed by resting on it (a passage of another document still needs the click: it opens it)
+        e.preventDefault()
+        if (e.pointerType === 'mouse' && (ui.docOf(a) || doc) === doc) return;
+        pointAt(a, doc) },       // a mouse already pointed by resting on it (a passage of another document still needs the click: it opens it)
       onpointerover: e => { const a = e.pointerType === 'mouse' && e.target.closest('a[href^="#anchor:"]'); e.redraw = false
-        if (!a || a.contains(e.relatedTarget) || (ui.docOf(a) || doc) !== doc) return; clearTimeout(pointAt.t); pointAt.t = setTimeout(() => pointAt(a, doc), inf.timing.HOVER_MS) },
+        if (!a || a.contains(e.relatedTarget) || (ui.docOf(a) || doc) !== doc) return;
+        clearTimeout(pointAt.t)
+        pointAt.t = setTimeout(() => pointAt(a, doc), inf.timing.HOVER_MS) },
       onpointerout: e => { e.redraw = false; if (e.target.closest('a[href^="#anchor:"]')) clearTimeout(pointAt.t) } }, [
       m('.head', [Topics(t),
         // the whole corner starts a new topic, except its changes button (it opens the list)
@@ -168,21 +200,32 @@ const Chat = {                                                                  
         m('input.say', { value: chat.input, list: 'chat-opts', placeholder: chat.pending() ? '等待审批: >>y 全部批准 · >>n 全部拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
           oninput: e => { chat.input = e.target.value
             if ((!e.inputType || e.inputType === 'insertReplacementText') && chat.picks().includes(chat.input)) chat.submit() },        // picked from the datalist
-          onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''; if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them
+          onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''
+            if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them
             e.preventDefault(); const el = e.currentTarget, v = chat.input
-            chat.draft = [d, (v.slice(0, el.selectionStart) + p.replace(/\r\n?/g, '\n').trim() + v.slice(el.selectionEnd)).trim()].filter(Boolean).join('\n'); chat.input = ''; m.redraw() },
+            chat.draft = [d, (v.slice(0, el.selectionStart) + p.replace(/\r\n?/g, '\n').trim() + v.slice(el.selectionEnd)).trim()].filter(Boolean).join('\n')
+            chat.input = ''
+            m.redraw() },
           onkeydown: e => {
             if (e.isComposing) return
-            if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n'); chat.input = '' } }
+            if (e.key === 'Enter' && e.shiftKey) { e.preventDefault()
+              if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n')
+                chat.input = '' } }
             else if (e.key === 'Enter') { e.preventDefault(); chat.submit() }
             else if (e.key === 'Backspace' && !chat.input && d) { e.preventDefault(); const l = d.split('\n'); chat.input = l.pop(); chat.draft = l.join('\n') }
-            else if (e.key === 'Escape') { e.stopPropagation(); chat.nutAsk ? chat.cancelNut() : chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : slot.full ? slot.full = false : t.busy?.abort() } } }),
+            else if (e.key === 'Escape') { e.stopPropagation()
+              chat.nutAsk ? chat.cancelNut() : chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : slot.full ? slot.full = false : t.busy?.abort() } } }),
         m('datalist#chat-opts', chat.commands(chat.input).map(([value, label]) => m('option', { value, label })))])]) } }
 
 // ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
 const form = { token: '', err: '', docs: [], pick: '' }
-const loadDocs = async () => { form.docs = await api.docDirs(); form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''; m.redraw() }
-const finish = async () => { const tok = form.token.trim(); if (tok) chat.configure(await api.setup(tok)); (chat.setup = false); form.token = ''   // an empty box keeps the saved token
+const loadDocs = async () => { form.docs = await api.docDirs()
+  form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''
+  m.redraw() }
+const finish = async () => { const tok = form.token.trim()
+  if (tok) chat.configure(await api.setup(tok));
+  (chat.setup = false)
+  form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
   m.redraw(); if (tok && slot.ready) chat.say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
 const clearToken = async () => { chat.configure(await api.setup('')); form.token = ''; chat.say('已清除 token'.T) }
@@ -197,7 +240,9 @@ const Setup = { oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.qu
     m('.det', '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
     m('.row.links', TRY.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon }), label.T]))),
     m('.row', [
-      m('button', { onclick: async () => { try { chat.folder = await api.pickFolder(); form.err = ''; await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
+      m('button', { onclick: async () => { try { chat.folder = await api.pickFolder()
+          form.err = ''
+          await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
         chat.folder ? T`文件夹: ${chat.folder}` : '打开 chat 文件夹…'.T),
       slot.ready ? m('button', { onclick: clearToken }, '清除 token'.T) : m('button', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试'.T)]),
     form.docs.length > 0 && m('label', 'mdRoot(文档目录)'.T, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
