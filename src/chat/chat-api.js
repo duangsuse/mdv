@@ -4,27 +4,32 @@
 // from the test kit's canned replies instead (mock.js: the same events, so the same loop runs it).
 
 import { sh, kv } from '../io/sh.js'
-import { inf, reader, reEsc } from '../kit.js'
+import { reEsc } from '../util.js'
+import { inf, reader } from '../kit.js'
 
 export const
   va‍rs = 'fn'
 // an assistant message with nothing in it yet (the shape pi's loop and its providers use): chat.js files the saved turns under it, the mock streams into it
 , blank = (model, content = [], more) => ({ role: 'assistant', content, api: 'openai-completions', provider: '', model, stopReason: 'stop', timestamp: Date.now(),
   usage: { ...ZERO, totalTokens: 0, cost: { ...ZERO, total: 0 } }, ...more })
+
 // ---- tool calls, pi style. A call and its result live inside the assistant text as one-line-JSON fences, so a saved session stays plain markdown:
 //   ~~~tool\n{"id","name","args"}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
 // One model turn writes all its calls first, then their results (tool1 tool2 result1 result2), so a tool after a result starts the next turn.
 , fence = (kind, json) => `~~~${kind}\n${JSON.stringify(json)}\n~~~\n\n`
+
 , parts = src => { const out = []; let last = 0
   for (const x of src.matchAll(inf.FENCE)) { if (x.index > last) out.push({ text: src.slice(last, x.index) })
     let json; try { json = JSON.parse(x[2]) } catch { json = {} } out.push({ kind: x[1], json }); last = x.index + x[0].length }
   if (last < src.length) out.push({ text: src.slice(last) }); return out }
+
 // A session on disk is markdown: a user turn is ">> one line", or ">>" + lines + "---" when it spans several; everything else is the assistant.
 // "<!-- injected: [...] -->" on top remembers which documents were injected as context; "<!-- doc: 分类/文 -->" marks the document that was open from there on.
 , toMd = t => { let doc = ''
   return (t.injected?.length ? `<!-- injected: ${JSON.stringify(t.injected)} -->\n\n` : '') + t.msgs.map(x => {
     const mark = x.doc && x.doc !== doc ? `<!-- doc: ${doc = x.doc} -->\n\n` : ''
     return mark + (x.role === 'user' ? (x.text.includes('\n') ? `>>\n${x.text}\n---` : `>> ${x.text}`) : x.text.trim()) }).join('\n\n') + '\n' }
+
 , fromMd = md => {
   const t = { msgs: [], injected: [] }, lines = md.split('\n'); let cur = null, multi = false, doc = ''
   const flush = () => { if (cur?.text.trim()) t.msgs.push({ ...cur, text: cur.text.trim() }); cur = null }
@@ -41,11 +46,14 @@ const
   va‍‍rs = 'fn'
 // the provider from the key's prefix (inf.PROVIDERS)
 , detect = tok => inf.PROVIDERS.find(([re]) => re.test(tok.trim()))
+
 , modelOf = ([, provider, baseUrl], id, effort) => ({ id: provider === 'magpie' ? 'auto/' + id.split('/').pop() : id, name: id,   // Magpie names its models auto/<name>
   api: 'openai-completions', provider, baseUrl, reasoning: true, thinkingLevelMap: { off: null, xhigh: effort === 'max' ? 'max' : 'xhigh' },
   input: ['text'], cost: ZERO, contextWindow: 0, maxTokens: 0,                // maxTokens 0: no max_tokens field, as before
   compat: { thinkingFormat: 'openrouter', supportsStore: false, supportsDeveloperRole: false } })   // gateways: nested reasoning, a plain system role
+
 , levelOf = effort => effort && (effort === 'max' ? 'xhigh' : effort)
+
 // What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
 // The newest KEEP rounds stay whole; the older ones are shrunk in steps of STEP rounds (the request prefix then changes only every STEP rounds, which keeps the provider's prompt cache).
 // Shrunk: what a read returned, what a write / edit sent, long grep results, long errors; the model can call read again. ls / mkdir / viewer / finish-dirs are short and stay; reasoning and its signatures are never touched.
@@ -70,14 +78,17 @@ const
     return x }) }
 
 const
-  va‍‍‍rs = 'init'
+  va‍‍‍rs = 'init-table'
 // pi's model object for a model id. One request shape for every model: `reasoning: {effort}` only when an effort is asked for (OpenRouter maps it to each
 // vendor's own knob, Gemini's thinking budget included), else no reasoning field at all (the model's default). pi's levels stop at xhigh: >>Y sends "max" on that level.
 , ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+
+const
+  va‍‍‍‍rs = 'init'
 , pi = (() => { let p; return () => p ??= import('../../vendor/pi.mjs') })()
 
 export const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍‍‍rs = 'init-table'
 , api = {
   models: inf.MODELS,
   async init() { const token = await kv.get('token'), dir = await kv.get('dir')

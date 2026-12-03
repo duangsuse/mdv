@@ -2,10 +2,12 @@
 // reader, kit.js: the chat seam: mounts its own Mithril roots in the reader's Host divs, hears the reader's events, does everything else to it through `reader`).
 // One session for the whole reader, not one per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`. Input is one line + a draft textarea (Shift+Enter / quotes land there; it doubles as the send queue, messages split by \n---\n). `>>` commands: see CMDS.
-import { inf, reader, slot, chatDoc, on, emit, T, transition, narrow, coarse, lsKey, stored, ui } from '../kit.js'
+import { on, emit, transition, narrow, coarse } from '../util.js'
+import { T, lsKey, stored } from '../store.js'
+import { inf, reader, slot, chatDoc, ui } from '../kit.js'
 import { sh, kv } from '../io/sh.js'
 import { cfg } from '../fmt/md.js'
-import { changes, accept, made } from '../io/changes.js'
+import { accept, made } from '../io/changes.js'
 import { api, blank, parts, fence, toMd, fromMd } from './chat-api.js'
 import { agentTools, labelOf } from './chat-tools.js'
 
@@ -17,23 +19,28 @@ const
 // Where the chat is on screen: chatDoc() (kit.js) — the reader renders the Host by it; quoting, anchors, Ctrl+J and >>md all go by it.
 , say = (t, ms = 4500) => { chat.note = t; clearTimeout(say.t); say.t = setTimeout(() => { chat.note = ''; m.redraw() }, ms); m.redraw() }
 , keep = () => api.keep(session.msgs.length ? session : null).then(ok => { if (!ok && !warned) { warned = true; say('会话未能持久化'.T) } })
+
 , keepSoon = () => { clearTimeout(keptT)
   const wait = keptAt + 2000 - Date.now()
   if (wait <= 0) { keptAt = Date.now(); keep() } else keptT = setTimeout(() => { keptAt = Date.now(); keep() }, wait) }
+
 , here = () => chatDoc() || reader.left   // the document beside the chat
 , hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')   // hashline: every line numbered, so replies can cite [[L12-L18]]
 // The context is session.injected, an append-only list (pins and >>N both only append what is missing, so the prompt's prefix stays put and the provider's cache keeps hitting).
 // The open document is not part of it: it goes after them, as a "# DOC" like the rest, and "# OPEN" names it (a pinned open document keeps its place in the list).
 , add = keys => { for (const k of keys) if (!session.injected.includes(k)) session.injected.push(k) }
+
 , system = (doc, writable, anchor, nut) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
   return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO), ...[...session.injected, ...session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
     `# OPEN ${doc}`, ...anchor ? [inf.ANCHOR] : [], ...nut ? [inf.NUT] : []].join('\n\n') }
+
 , drop = k => reader.pins.includes(k) ? reader.togglePin(k) : session.injected = session.injected.filter(x => x !== k)   // a pinned one is unpinned (its event does the rest)
 , shown = doc => [doc, ...session.injected.filter(k => k !== doc)]   // what the reader is told, the open one first
 , stick = () => { follow.on = true; requestAnimationFrame(() => { const l = log(); l && (l.scrollTop = l.scrollHeight) }) }
 // session messages → pi's Message[] (user / assistant with toolCall blocks / toolResult). Calls without a result (cut off) and results without a call are dropped.
 , piMsg = (role, content, more) => ({ role, content, timestamp: 0, ...more })
 , said = text => blank(chat.model, text, { timestamp: 0 })
+
 , wire = (msgs, cur) => msgs.flatMap(x => {
   const note = x.doc && x.doc !== cur ? `\n\n(this was about 「${x.doc}」, not the open document)` : ''   // lines cited earlier belong to the document it was about
   if (x.role !== 'assistant') return [piMsg(x.role, x.text + note)]
@@ -47,11 +54,13 @@ const
     else if (s.kind === 'tool') { if (res.length) flush(); calls.push(s.json) }
     else if (s.kind === 'result') res.push(piMsg('toolResult', [{ type: 'text', text: s.json.text ?? '' }], { toolCallId: s.json.id, toolName: s.json.name, isError: !!s.json.isError })) }
   flush(); return out })
+
 // md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词. It is asked in this chat, where the reader can watch it: a message ":词❓" with the lines around the link (pyexpander.js) goes into the talk,
 // the box streams the reply as it comes, and when it is back both messages leave the talk (nothing of it stays in the conversation) and the answer is kept in IndexedDB (per docs root, note and article) so the next click is free.
 // A reply of the reader's own is never cut off: the question waits until it is done. Right-click → regenerate asks cfg.hint first: the next Enter in the input is the hint (empty is fine).
 , nutKey = (note, doc) => `nut:${reader.root}\0${note}\0${doc.length}:${doc.slice(0, 60)}`
 , cancelNut = () => { chat.nutAsk?.ok(null); chat.nutAsk = null; m.redraw() }
+
 , askOne = (c, signal, onAll) => new Promise(ok => {                         // write / edit wait for the reader: click = approve one, >>y / >>n = approve / refuse all remaining in this reply
   if (signal.aborted) return ok(false)
   let done = false; const onAbort = () => entry.ok(false)
@@ -63,11 +72,14 @@ const
     ok(v)
     m.redraw() } }
   session.ask = entry; signal.addEventListener('abort', onAbort, { once: true }); m.redraw() })
+
 , upTo = (prose, from, want) => { let to = from                                 // the end of the first word that makes `want` characters from `from`
   for (const { segment, isWordLike } of words.segment(prose.slice(from, from + want + 64))) { to += segment.length; if (isWordLike && to - from >= want) break }
   return to }
+
 // Gemini's reasoning summaries head each step **like this**: the newest heading shows beside "推理 · 12s" (chat-view.js) and is typed out by the same ticker.
 , subtitleOf = think => [...(think ?? '').matchAll(/^\*\*(.+?)\*\*[ \t]*$/gm)].at(-1)?.[1]
+
 , typewrite = reply => { clearInterval(reply.typer)
   if (calm.matches) return void (reply.shown = Infinity);
   reply.shown = 0
@@ -81,6 +93,7 @@ const
     if (gap > 0) reply.shown = upTo(prose, reply.shown, Math.max(1, Math.ceil(gap / 12)))
     if (typingSub) reply.subShown = upTo(sub, reply.subShown, 1)
     m.redraw() }, 30) }
+
 , run = async ({ anchor = false, effort = null, at, nut = false } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
   const t = session; t.busy?.abort()                                              // stop the running reply before its message may be reused
   const ctl = new AbortController(), i = at ?? t.msgs.length - 1, doc = t.msgs[i].doc || here(); let reply = t.msgs[i + 1]
@@ -120,42 +133,54 @@ const
   emit('done', { text: reply.text })
   if (performance.now() - t0 >= 5000) ui.flash(document.querySelector('.chat'), 'bulb');
   pump() }   // the clock stopped after a long wait (5 s+): one soft flicker
+
 , send = (content, { anchor = false, effort = null } = {}) => {
   const t = session
   t.msgs.push({ role: 'user', text: content, id: ++uid, doc: here() }); keep(); stick(); return run({ anchor, effort }) }
+
 , sendNext = content => {                                                   // consumes the one-shot effort
   const effort = chat.effort ?? chat.effortDefault
   chat.effort = null; return send(content, { effort }) }
+
 , pump = () => { if (session.busy || !session.queued) return                // the textarea is the send queue: items split by "\n---\n", sent one after another
   const [first, ...rest] = chat.draft.split('\n---\n').map(x => x.trim()).filter(Boolean)
   chat.draft = rest.join('\n---\n'); session.queued = rest.length > 0; if (first) sendNext(first); m.redraw() }
+
 , edit = (i, v) => { Object.assign(session.msgs[i], { text: v, id: ++uid }); run({ at: i }) }   // rewriting a question regenerates only the next reply
+
 // ">>md": whenever a document the prefix has not been sent for is open, send the prefix (the open doc is already in # DOC context)
 , auto = doc => {
   if (chat.prefix == null || !slot.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
   session.autoed.add(doc); send(chat.prefix, { effort: chat.effortDefault }) }
+
 // ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
 // with no query, the documents opened from search, then history. Never one that is already context (the open one, a pinned one, an earlier >>N).
 , fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && !shown(here()).includes(k))
 , pick = n => fresh(reader.candidates()).slice(0, n)
+
 // Recent topics: leaving a session (Ctrl+J, picking another, continuing an old md one) files it at the front of `chat.recent` (8 at most, the oldest drops off).
 , snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = [...t.msgs].reverse().find(x => x.role === 'assistant' && parts(x.text).some(p => p.text?.trim()))
   return { md: toMd(t), good: t.good || '', at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
     snip: last ? parts(last.text).filter(p => p.text != null).map(p => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 100) : '' } }
+
 , stash = () => { if (!session.msgs.length) return false
   const s = snapOf(session)
   chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT)
   api.setRecents(chat.recent)
   return true }
+
 , reset = (extra = {}) => { session.busy?.abort(); const n = accept(); made.clear()                                  // the changes so far are accepted
   Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
   chat.draft = ''; chat.clock = null; chat.list = false; return n }
+
 , clearTopic = () => { const saved = stash(), n = reset(); keep()
   say(n ? T`话题已清空 · ${n} 个文件的变更已保留` : saved ? '话题已存档 · 点左上角切回'.T : '话题已清空'.T); m.redraw() }
+
 , swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s)
   stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
   const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good })
   api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
+
 // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
 , good = async name => { const t = session; if (!t.msgs.length) return say('还没有内容可存'.T)
   try { name = name?.replace(/^\/+|\.md$/g, '')
@@ -173,20 +198,26 @@ const
       if (!t.good) for (let n = 2; await api.exists(path); n++) path = base + '-' + n
       await api.save(path, t); t.good = path; archives.clear(); keep(); say(T`已存为 chat/${path}.md`) } }
   catch (e) { say(T`保存失败: ${e.message}`) } m.redraw() }
+
 , archiveOf = doc => { if (!archives.has(doc)) { archives.set(doc, null)
   api.find(doc).then(r => { archives.set(doc, r && { ...r, msgs: r.msgs.map(x => ({ ...x, id: ++uid })) }); m.redraw() }).catch(() => {}) }
   return archives.get(doc) }
+
 , resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.path })
   keep(); say(T`继续对话 · chat/${a.path}.md`); stick(); m.redraw() }
+
 // ---- the `>>` commands: one table. Each row says what a word after >> does (`is` · run), and how the input's help list shows it:
 //   run(arg, word, draft) → nothing (done) or { rest } (go on and send `rest`; draft: the textarea has text, so a bare command still sends)
 //   taps() — help rows [value, label] that one tap submits (the input's native <datalist>: on Android the keyboard shows it as suggestions)
 //   typed  — its help row when it takes an argument ("…␠": picking it only fills the input) · sub(v) — the list of its own once you type `>>name`
 //   also   — values the datalist submits without listing them
 , pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
+
 , commands = v => { const own = Object.entries(CMDS).find(([k, c]) => c.sub && v.startsWith('>>' + k))
   return own ? own[1].sub() : ORDER[coarse.matches ? 'touch' : 'keys'].flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
+
 , picks = () => Object.values(CMDS).flatMap(c => [...c.taps?.().map(r => r[0]) ?? [], ...c.sub?.().map(r => r[0]) ?? [], ...c.also ?? []])   // what a datalist pick submits at once
+
 , submit = async () => {
   if (chat.nutAsk) { const a = chat.nutAsk, v = chat.input.trim()
     chat.nutAsk = null
@@ -214,15 +245,18 @@ const
   const all = [d, rest].filter(x => x.trim()).join('\n').split('\n---\n').map(x => x.trim()).filter(Boolean); if (!all.length) return
   chat.draft = all.slice(1).join('\n---\n'); t.queued = all.length > 1
   sendNext(all[0]) }
+
 // A passage selected in a reply (chat-view.js): "{selection} ?" — sent at once when nothing is typed or running, else it joins the draft like a quote.
 , askSelection = s => { const d = chat.draft, q = s + ' ?'
   if (!chat.input.trim() && !d.trim() && !session.busy) sendNext(q); else { chat.draft = [d, chat.input.trim(), q].filter(Boolean).join('\n'); chat.input = '' }
   m.redraw() }
+
 , blockAt = (pane, e) => { const hit = e.target.closest(inf.BLOCKS); if (hit && pane.contains(hit)) return hit
   let best, near = Infinity
   for (const b of pane.querySelectorAll(inf.BLOCKS)) { const r = b.getBoundingClientRect(), d = Math.max(0, r.top - e.clientY, e.clientY - r.bottom)
     if (d < near) { near = d; best = b } }
   return best }
+
 , pointAtChat = (doc, ln) => { if (!ln) return false
   const hits = [...document.querySelectorAll('.chat a[href^="#anchor:"]')].flatMap(a => {
     if (ui.docOf(a) !== doc) return []                           // anchors of another document
@@ -233,10 +267,12 @@ const
   const { a, d, span } = hits[cycle.n]; a.scrollIntoView({ block: 'center', behavior: 'smooth' }); ui.flash(a, 'hit', 900)
   if (d) { const r = ui.rangeFor(doc, span[0], span[1])?.r; if (r) ui.select(r) }   // not exactly there: show what the anchor means
   return true }
+
 // Ctrl held = the chat as a minimap: the replies fold away, the reader's own messages stay. Not while typing (an input has the focus: Ctrl+C / V / Enter there are the editor's).
 //  · Ctrl+click a message of yours: where it is on screen is kept when the replies unfold again (hold)
 //  · Ctrl+C (nothing selected): all your messages to the clipboard, split by "---" — the same as the textarea queue, so pasting it there and sending replays them
 , typing = () => document.activeElement?.closest?.('input,textarea,[contenteditable]')
+
 , unfold = () => { if (!chat.fold) return; chat.fold = false; m.redraw()
   const h = chat.hold; chat.hold = null; if (!h?.el.isConnected) return
   const box = log(), until = performance.now() + 450      // the replies unfold over .28 s: keep the message where it was meanwhile
@@ -244,6 +280,7 @@ const
     box.scrollTop += h.el.getBoundingClientRect().top - box.getBoundingClientRect().top - h.off
     if (performance.now() < until) requestAnimationFrame(step) }
   requestAnimationFrame(step) }
+
 , myMessages = () => session.msgs.filter(x => x.role === 'user').map(x => x.text.trim()).join('\n---\n')
 // TLDR's main button (the reader's 'chat' event, phones): the settings, or once configured the fullscreen chat
 , openSetup = () => { chat.setup = true }
@@ -256,6 +293,9 @@ const
 // What the reader keeps between visits (localStorage, written on assignment): the model list `>>sw` picks from is the presets (inf.MODELS) with the reader's changes on top
 // ({add: [{id, short}], rm: [preset ids]}: only the changes, so new presets still arrive), and the `>>` prompts.
 , prefs = Object.defineProperties({}, stored({ models: { add: [], rm: [] }, prompts: [], model: '', top: null }, lsKey))
+
+const
+  va‍‍‍rs = 'init-table'
 , chat = {
   provider: '', folder: '', mdRoot: '',
   get setup() { return reader.settings }, set setup(v) { reader.settings = v },   // the settings dialog is the reader's; this part of it shows while it is open
@@ -272,12 +312,12 @@ api.init().then(s => { configure(s); m.redraw() })
 api.recents().then(r => { chat.recent = r; m.redraw() })
 
 let
-  va‍‍‍rs = 'initial'
+  va‍‍‍‍rs = 'initial'
 // ---- the session: one for everything, loaded from the autosave ----
 , uid = 0
 
 const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍‍‍rs = 'init-table'
 , session = { msgs: [], injected: [], busy: null, queued: false, ask: null, good: '', autoed: new Set() }   // good: the file it was saved to by >>good · autoed: documents >>md already sent
 api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' });
   if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }
@@ -285,23 +325,23 @@ api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, 
   m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
 
 let
-  va‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍rs = 'initial'
 , warned = false
 , keptAt = 0
 , keptT   // while a reply runs it is stored after each model turn (at most every 2 s, the last one always), so a reload mid-task keeps what was done
 
 const
-  va‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
 // The log follows the bottom only while the reader is at the bottom: scrolling up lets go, coming back to the end (or sending) takes hold again.
 // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
 , follow = chat.follow
 
 let
-  va‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍rs = 'initial'
 , lastTop = 0
 
 const
-  va‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍rs = 'init-table'
 // The log's scroll position outlives the chat's remounts and a reload. The replies are laid out late (markdown, fonts), so a restored position is held for 1.5 s while the log grows
 // (Chat.oncreate's ResizeObserver re-applies it; those programmatic scrolls are not saved) and let go at the first wheel / touch / press.
 , memo = { settle: null, at: () => null, top: () => prefs.top,
@@ -344,7 +384,7 @@ cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '
   kv.set(kept, out); return out }
 
 const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
 // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
 // The tools are chat-tools.js's, one at a time; write / edit / finish-dirs wait for the reader's approval (`ask` above) inside them.
 // The typewriter: a reply shows `reply.shown` characters of its prose (chat-view.js; a tool block counts as nothing and comes out once the prose before it has). The pointer chases what has
@@ -357,9 +397,12 @@ const
 on('pin', ({ k, on }) => on ? add([k]) : void (session.injected = session.injected.filter(x => x !== k)))
 
 const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
 // A document that already has a saved session (>>good) shows it read-only above the live one; "(继续对话?)" on its divider replaces the live session with it
 , archives = new Map()   // doc → {path, msgs, injected} | null
+
+const
+  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , CMDS = {
   urgent: { taps: () => [...pending() ? [['>>y', T`全部批准 · ${pending()}`], ['>>n', T`全部拒绝 · ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []],   // always first
     is: /^stop$/, run: () => { if (!session.busy) return say('没有在生成'.T); session.busy.abort(); session.queued = false; say('已停止生成'.T) } },
@@ -395,11 +438,12 @@ const
       const mod = models().find(y => y.short === (name ?? k) || y.id === (name ?? k)); if (!mod) return
       prefs.models = { add: prefs.models.add.filter(y => y.id !== mod.id), rm: inf.MODELS.some(y => y.id === mod.id) ? [...new Set([...prefs.models.rm, mod.id])] : prefs.models.rm }
       say(T`已删除模型: ${mod.id}`) } } }
+
 // Touch has no typing: what is one tap away comes first — your prompts, then the models, then the one-tap commands, the typed ones last. A keyboard reaches the commands by typing, so there the prompts are last.
 , ORDER = { touch: ['urgent', 'prompt', 'sw', 'good', 'set', 'N', 'M', 'md', 'rm'], keys: ['urgent', 'set', 'M', 'N', 'rm', 'md', 'good', 'sw', 'prompt'] }
 
 let
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // ---- document-side gestures: double Ctrl+C quotes the selection · right click without selection flashes the chat ----
 , lastCopy = 0
 document.addEventListener('copy', () => {
@@ -414,7 +458,7 @@ document.addEventListener('copy', () => {
   m.redraw() })
 
 let
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // Right click in the open document, with nothing selected (a selection keeps the browser's own menu): the chat scrolls to (and flashes) the anchor nearest to
 // where you clicked, up to inf.NEAR lines away; again = the next nearest. Blank space counts: the nearest paragraph stands in.
 // An anchor that covers the spot is just shown; one a few lines off also selects its exact range in the document. Nothing near: the whole chat flashes.

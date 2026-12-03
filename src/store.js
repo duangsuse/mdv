@@ -1,10 +1,11 @@
-// The app model + document sources: a plain object. Views read it; Mithril redraws after every event, so views just declare.
+// The app model + document sources: a plain object. (The helpers that need nothing — reEsc, cx, catOf, titleOf, emit / on, narrow, transition — are util.js.) Views read it; Mithril redraws after every event, so views just declare.
 // One way: state lives here (and in chat.js's `chat`), only actions change it, views never write it while rendering.
 // The documents' text and search are docs.js's `docs`; gesture state, reusable view pieces, scroll areas and the seam to the chat are in kit.js.
 // Persisted fields are accessors (assign to save), so nothing has to remember to call save().
 // ?lang= (default: the browser's language) picks <lang>.tsv (next to the page, or in the repo root for a gh/ mdroot), then its short form (en-US → en); Chinese is the source language.
 // i18n: `"中文".T` / T`余下${n}项` look the text up there ("key⇥value" per line; {} marks a ${} slot); a missing file or key shows the literal.
 import { sh, kv } from './io/sh.js'
+import { WORK, narrow, emit } from './util.js'
 
 export const
   va‍rs = 'view'
@@ -12,6 +13,8 @@ export const
 
 export const
   va‍‍rs = 'fn'
+// The opened folder is laid over wherever the documents come from (the web, or a folder): what the chat writes lands there, the source itself is never touched
+// and index.json is never edited. Documents that exist only in that folder (new categories included) simply join the drawer by being there.
 , overlay = async () => { if (mounted) return null
   const s = await sh.state(); pending = s === 'prompt' || s === 'denied'; if (s !== 'granted') return null
   mounted = true                                            // listing needs the folder's permission
@@ -20,24 +23,17 @@ export const
   dirs.forEach((c, i) => { const fs = lists[i].filter(x => x.endsWith('.md')).map(x => x.slice(0, -3))
     if (fs.length || WORK.test(c.slice(0, -1))) out[c.slice(0, -1)] = fs })
   return out }
+
 , merge = (idx, extra) => { const out = { ...idx }
   for (const [c, fs] of Object.entries(extra)) out[c] = [...(out[c] || []), ...fs.filter(f => !(out[c] || []).includes(f))]
   return out }
-, reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')   // a literal as regex source
-, posInt = (x, d) => Math.floor(+x) > 0 ? Math.floor(+x) : d   // a positive whole number, else the default
-, cx = (...a) => a.filter(Boolean).join(' ')
-, catOf = k => k.split('/')[0]
-, titleOf = k => k.split(/\/(.*)/s)[1]   // key = "分类/书名"
-// change state under a View Transition (CSS: view-transition-name on what should animate; see ui.css). Without the API it just runs.
-, transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
+
 , hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
+
 , stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
   let v; try { v = JSON.parse(ls[ns + k]) } catch {}
   v ??= d
   return [k, { enumerable: true, get: () => v, set: x => { v = x; ls[ns + k] = JSON.stringify(x) } }] }))
-// The reader ↔ chat events (kit.js: the chat seam): DOM CustomEvents "mdv:<type>" on window.
-, emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
-, on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
 
 const
   va‍‍‍rs = 'fn'
@@ -45,16 +41,24 @@ const
     if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v))
       document.documentElement.lang = l
       break } } }
+
 , loadIndex = async () => { for (const r of tried) { let j
     try { j = JSON.parse(await sh.cat(r + 'index.json')) } catch {}
     if (j) { root = r; index = j; break } } }
+
 , lastN = (o, n) => Object.fromEntries(Object.entries(o).slice(-n))   // the newest n entries of a record (insertion order)
 
 const
   va‍‍‍‍rs = 'init'
 , params = new URLSearchParams(location.search)
 , want = params.get('lang') || navigator.language
+
+const
+  va‍‍‍‍‍rs = 'init-table'
 , names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
+
+const
+  va‍‍‍‍‍‍rs = 'init'
 , langs = want.split('-')[0] === 'zh' ? [] : names
 , dict = new Map()
 // The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
@@ -66,60 +70,50 @@ const
 Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
 
 const
-  va‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
 , tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 
 export let
-  va‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍rs = 'initial'
 , root = tried.at(-1)
 , index = {}   // index: the parsed <root>index.json
 await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
 
 export const
-  va‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍rs = 'init'
 , ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
+
+export const
+  va‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
-// The opened folder is laid over wherever the documents come from (the web, or a folder): what the chat writes lands there, the source itself is never touched
-// and index.json is never edited. Documents that exist only in that folder (new categories included) simply join the drawer by being there.
-, WORK = /^(?:tmp|my\.[^/\\.][^/\\]*|[a-z][\w-]*\.[^./\s]+)$/i   // the only new folders the chat may make: prefix.分类 (en.PNP, zh.PNP, short.PNP: a copy of 分类 being worked on), my.目录 (any name: the reader's own folder, finished by dropping "my.") or tmp
 
 let
-  va‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 , mounted = false
 
 export let
-  va‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // pending: a folder is remembered but not readable yet (after a reload Chrome asks again). Its documents are missing from the index for now,
 // so references to them (pins, history, the #hash) must be kept, not pruned as stale — see app.load and rescan.
 , pending = false
 index = merge(index, await overlay() ?? {})
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , LIGHT = ['rose-pine', 'rustbook', 'github']
 , THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
 
 const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
 , ls = localStorage
 
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, narrow = matchMedia('(max-width: 860px)')   // phones: one column, no preview pane
-narrow.onchange = () => m.redraw()
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, coarse = matchMedia('(pointer: coarse)')   // touch: no hover, long press instead of right click
-
 const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , scrolling = {}
-, calm = matchMedia('(prefers-reduced-motion: reduce)')
 , HOME = ['all/home', 'all/about']   // the documents a root may have for a new reader: opened first, and the recent bar's start
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
   left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)

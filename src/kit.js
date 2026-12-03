@@ -12,13 +12,13 @@
 //   遮罩        showVeil / unveil — 整屏 SVG，画出一条回复的锚点各指向正文的哪里（样式在 chat.css）
 //   文档条目    docItem — 药丸 / 抽屉行 / 搜索命中共用的手势（悬停预览、Ctrl+悬停固定、点击替换左栏）和状态类（on · pv · pin · 阅读进度）
 //   补全弹窗    menu — 搜索框下的补全菜单（聊天输入框用原生 <datalist>，安卓键盘会当成建议）
-//   聊天接缝    Host / hostOf（聊天挂载点）· emit / on（阅读器 ↔ 聊天的事件）· slot（聊天告诉阅读器的状态）· chatDoc（聊天坐在哪篇文档旁）·
+//   聊天接缝    Host / hostOf（聊天挂载点）· slot（聊天告诉阅读器的状态）· chatDoc（聊天坐在哪篇文档旁）·
 //               reader（聊天眼中的阅读器：当前文档、分类、固定、打开、搜索，并带上 docs.js 对文档集的改动）· ui（聊天用的 DOM 小工具合集）
 //   其他        iconfont（图标字体，用到才加载）· Lightbox（图片灯箱，md.js 经 cfg.zoom 调用）
-//   重新导出    T cx transition narrow coarse WORK ns lsKey stored MdView IcoChev — 让聊天只依赖 kit.js
-import { app, cx, reEsc, posInt, T, transition, narrow, coarse, root, index, WORK, ns, lsKey, titleOf, catOf, emit, on, stored } from './store.js'
+import { cx, narrow, coarse, titleOf, catOf, emit } from './util.js'
+import { app, root, index, ns, lsKey } from './store.js'
 import { docs } from './io/docs.js'
-import { MdView, IcoChev, unfoldAll, cfg } from './fmt/md.js'
+import { unfoldAll, cfg } from './fmt/md.js'
 
 export const
   va‍rs = 'view'
@@ -26,6 +26,7 @@ export const
   oncreate: ({ dom, attrs: { name } }) => { hosts[name] = dom; emit('host', { name, dom }) },
   onremove: ({ dom, attrs: { name } }) => { if (hosts[name] === dom) { delete hosts[name]; emit('host', { name, dom: null }) } },
   view: ({ attrs: { name } }) => m('div', { class: name + '-host' }) }   // never any children of its own: the guest's root renders into it
+
 , Lightbox = { view: () => at >= 0 && (() => { const { src, alt } = list[at]
   return m('dialog.lb', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (coarse.matches && list.length > 1 && e.target.tagName === 'IMG') { const r = e.target.getBoundingClientRect()
       return step(e.clientX < r.left + r.width / 2 ? -1 : 1) }
@@ -42,12 +43,15 @@ export const
   if (e?.src !== t) { const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing, cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
     secsMemo.set(k, e = { src: t, secs: Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60)) }) }
   return e.secs }
+
 , readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 , select = r => { const s = getSelection(); s.removeAllRanges(); s.addRange(r) }
 , paneOf = doc => [...document.querySelectorAll('.pane')].find(p => p.dataset.doc === doc)
+
 // put a range at `frac` of its pane's height (the top, when it is taller than that)
 , scrollToRange = (pane, r, frac = .5) => { const at = r.getBoundingClientRect(), box = pane.getBoundingClientRect()
   pane.scrollTo({ top: pane.scrollTop + at.top - box.top - Math.max(0, box.height * frac - at.height / 2), behavior: 'smooth' }) }
+
 // search preview: the first occurrence of `term` in the middle of its pane, its whole line selected
 , locate = (doc, term) => {
   const pane = paneOf(doc); if (!pane) return
@@ -56,6 +60,7 @@ export const
     const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + term.length); scrollToRange(pane, r)
     select(r); const s = getSelection(); s.modify?.('move', 'backward', 'lineboundary'); s.modify?.('extend', 'forward', 'lineboundary')
     return } }
+
 , rangeFor = (doc, a, b) => {                           // source lines a..b → {r: the Range in the document's pane, pane}
   const pane = paneOf(doc), src = (docs.text(doc) || '').split('\n'); if (!pane) return
   const live = src.slice(a - 1, b).map(l => norm(plain(l))).filter(l => l.length > 1); if (!live.length) return
@@ -64,17 +69,21 @@ export const
   let s = -1; for (const l of live) if ((s = buf.indexOf(l.slice(0, 14))) >= 0) break; if (s < 0) return
   const tail = live.at(-1).slice(-14), t = buf.indexOf(tail, s), e = t >= 0 ? t + tail.length - 1 : s, r = document.createRange()
   r.setStart(...at[s]); r.setEnd(at[e][0], at[e][1] + 1); return { r, pane } }
+
 , spanOf = a => a.getAttribute('href').slice(8).split('-').map(Number)   // an anchor link "#anchor:12-18" → [12, 18]
 , docOf = a => a.closest('[data-doc]')?.dataset.doc   // …and the document its message was about
+
 , linesOf = (doc, sel) => {                             // selected text → [first, last] source lines
   const src = (docs.text(doc) || '').split('\n').map(plain), want = sel.split('\n').map(l => norm(plain(l))).filter(Boolean)
   if (!want.length) return
   const find = (needle, from) => src.findIndex((l, i) => i >= from && norm(l).includes(needle))
   const a = find(want[0].slice(0, 16), 0); if (a < 0) return
   const b = find(want.at(-1).slice(-16), a); return [a + 1, (b < 0 ? a : b) + 1] }
+
 // wheel over a pill / the search box / a list that does not scroll itself: scrolls the preview (or the only pane) instead
 , scrollPreview = e => { e.preventDefault(); e.redraw = false
   ;(document.querySelector('.pane.r') || document.querySelector('.pane'))?.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 16 : 1)) }
+
 // replay a one-shot CSS animation class (bulb flicker, copied…)
 , flash = (el, cls, ms = 1000) => { if (!el) return
   el.classList.remove(cls)
@@ -82,6 +91,7 @@ export const
   el.classList.add(cls)
   clearTimeout(el['_' + cls])
   el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms) }
+
 , bounce = pane => {
   const doc = pane.firstChild, rem = () => 4 * parseFloat(getComputedStyle(document.documentElement).fontSize)   // 4rem
   let acc = 0, y = 0, v = 0, at = 0, side = 0, spring = 0, idle   // y: offset px (+ past the top, − past the bottom)
@@ -120,12 +130,15 @@ export const
   pane.addEventListener('touchstart', e => { last = e.touches[0].clientY; arm() }, { passive: true })
   const lift = () => y && release()
   pane.addEventListener('touchend', lift); pane.addEventListener('touchcancel', lift) }
+
 , scrollArea = memo => ({
   oncreate: ({ dom }) => { place(dom, memo)
     bounce(dom)
     if (memo) dom.addEventListener('scroll', () => memo.save(dom.scrollTop, performance.now() - (placed.get(dom) ?? Infinity) > 1000 ? dom.scrollTop / Math.max(1, dom.scrollHeight - dom.clientHeight) : null)) },
   onupdate: ({ dom }) => place(dom, memo) })
+
 , unveil = () => { const v = veil; veil = null; if (!v) return; v.classList.add('out'); setTimeout(() => v.remove(), 260) }
+
 , showVeil = links => { unveil()
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), id = ++veilId
   const el = (tag, attrs, parent = svg) => { const n = document.createElementNS(NS, tag)
@@ -151,6 +164,7 @@ export const
     el('circle', { cx: ax, cy: ay, r: 2.5 }, g) }
   if (!shape.length) return
   svg.setAttribute('class', 'veil'); document.body.append(svg); veil = svg }
+
 , docItem = (k, { cls, enter, pick, found } = {}) => ({
   'aria-current': k === app.left ? 'page' : null,
   style: app.read[k] > 1 ? { '--p': app.read[k] + '%' } : null,       // reading progress: ui.css paints it behind the label
@@ -160,6 +174,7 @@ export const
   onwheel: e => { const box = e.currentTarget.closest('[data-scrolls]')
     if (box && box.scrollHeight > box.clientHeight) e.redraw = false; else scrollPreview(e) },
   onclick: () => { app.unhover(); pick ? pick() : app.promote(k) } })
+
 // ---- completion popup, owned by an input ----
 // ↑↓ move the selection, Enter picks it, hovering a row selects it, a click picks it. Pressing on the list never takes the focus
 // from the input, so it stays open (its scrollbar included). `first`: the selection after every change of the input
@@ -178,9 +193,11 @@ export const
     onmousedown: e => { e.preventDefault(); e.redraw = false }, oncreate: v => s.dom = v.dom, onremove: () => s.dom = null },
   items.length ? items.map((x, i) => row(x, { class: cx(i === s.sel && 'sel'), onpointerenter: () => s.sel = i, onclick: () => pick(x) }, i)) : empty) }
   return s }
+
 , hostOf = name => hosts[name] ?? null
 // Where the chat sits, derived (never stored): beside the left doc while no preview is open; on phones, fullscreen over the open one. '' = not shown.
 , chatDoc = () => !slot.ready || !app.left ? '' : narrow.matches ? (slot.full ? app.right || app.left : '') : app.right ? '' : app.left
+
 // The icon font (Font Awesome 7 from the CDN, `<i class="fa-solid fa-moon">`): loaded the first time something shows an icon (the site's logos, the settings dialog's links)
 , iconfont = () => { if (document.querySelector('link[data-icons]')) return
   const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css', crossOrigin: 'anonymous', integrity: 'sha384-rWj9FmWWt3OMqd9vBkWRhFavvVUYalYqGPoMdL1brs/qvvqz88gvLShYa4hKNyqb' })
@@ -194,22 +211,27 @@ const
 , clamp = (x, m) => Math.max(-m, Math.min(m, x))
 , accOf = (o, d) => o <= d ? o * SOFT : d * SOFT + (o - d) * BAND   // overscroll → accumulated push
 , overOf = (a, d) => a <= d * SOFT ? a / SOFT : d + (a - d * SOFT) / BAND   // accumulated push → overscroll
+
 // A scroller inside the pane (a code block, a tall tool result) that can still move in that direction keeps the gesture: the pane's edge push must not swallow it
 , inner = (el, pane, dy) => { for (; el && el !== pane; el = el.parentElement) { const o = getComputedStyle(el).overflowY
   if ((o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1 && (dy < 0 ? el.scrollTop > 0 : el.scrollTop + el.clientHeight < el.scrollHeight - 1)) return true }
   return false }
+
 , place = (dom, memo) => { if (!memo || placed.has(dom)) return; const top = memo.at(); if (top == null) return
   placed.set(dom, performance.now()); dom.scrollTop = top; requestAnimationFrame(() => dom.scrollTop = top) }
+
 , hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
 , pinHover = (e, k) => { if (!(e.ctrlKey || e.metaKey)) return false
   app.unhover(); const at = pinAt; pinAt = [e.clientX, e.clientY]
   if (!at || Math.abs(e.clientX - at[0]) > 2 || Math.abs(e.clientY - at[1]) > 2) app.togglePin(k)
   return true }
+
 , close = () => { at = -1 }
 , step = d => { at = (at + d + list.length) % list.length }
 
 export const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍‍rs = 'init-table'
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
 , inf = {
   // chat · how a reply is made
@@ -285,18 +307,24 @@ const
   va‍‍‍‍‍rs = 'init'
 // Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
 , secsMemo = new Map()
+
+const
+  va‍‍‍‍‍‍rs = 'init-table'
 , CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
 function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
   for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 
 const
-  va‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
 // ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
 // Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
 // is ours. It accumulates, maps to an offset that is soft for the first 4rem (÷2.5) and ×20 stiffer after, and on release
 // springs back as (x0 + v0·amplitude·t)·e^(−stiffness/period·t), at most 1 s (v0 zeroed after 100 ms of stillness).
 // The document slides (never stretches) and the edge glows in the accent colour.
 , reduced = matchMedia('(prefers-reduced-motion: reduce)')
+
+const
+  va‍‍‍‍‍‍‍‍rs = 'init-table'
 , BAND = 20
 , SOFT = 2.5
 , AMPLITUDE = .31
@@ -304,12 +332,15 @@ const
 , RETURN_MS = 1000
 , ZERO_V_MS = 100
 , MAX_V = 6000
+
+const
+  va‍‍‍‍‍‍‍‍‍rs = 'init'
 // The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
 // memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }. `at` is asked on create and on each update until it answers once.
 , placed = new WeakMap()   // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
 
 let
-  va‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
 // showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
 // a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
@@ -323,15 +354,18 @@ addEventListener('resize', unveil)
 addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
 
 let
-  va‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // ---- a document in a list ----
 //   hover (mouse, 0.1 s) → preview it, then `found` (e.g. scroll to the hit) · Ctrl/⌘ + hover → pin / unpin instead, no preview
 //   wheel → scrolls the preview, unless the list ([data-scrolls]) can scroll itself · click → `pick` (default: it becomes the left pane)
 // `cls` / `enter` / `pick` let a container add its own class and hooks (the menu's selected row).
 , pinAt   // where the last Ctrl+hover toggled: the bar reorders under a still pointer, which is no new hover
 
+const
+  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 // ---- the chat seam ----
-// The chat (chat.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it imports only this file and sh.js, and nothing of the reader imports it (index.html just loads it).
+// The chat (chat.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it reaches the reader only through this file (`reader`, `slot`, Host, ui …) and takes the shared helpers (util.js, store.js, fmt/md.js) from where they are defined, and nothing of the reader imports it (index.html just loads it).
+// The events are util.js's `emit` / `on` (store.js emits 'pin' itself).
 // The two share
 //   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its part of the settings dialog);
 //            the guest mounts its own Mithril root in it (hostOf / the 'host' event). Mithril redraws every root together.
@@ -339,21 +373,17 @@ let
 //   events — emit / on, DOM CustomEvents "mdv:<type>" on window:
 //              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' (the TLDR button, phones) · 'settings' 'done' (the dialog's 完成: the chat saves its part) · 'host' {name, dom | null}
 // and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
-export { emit, on }   // (store.js: it emits 'pin' itself)
-
-const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
 , hosts = {}
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 // slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
 , slot = { present: false, ready: false, full: false }
 // reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
 docs.retryMs = inf.timing.RETRY_MS
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , reader = {
   get left() { return app.left },                                             // the document open in the left pane
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
@@ -366,15 +396,12 @@ export const
   candidates: () => { const q = app.q.trim() || app.lastQ
     return q ? docs.search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
   ...docs }   // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
-export { T, cx, reEsc, posInt, transition, narrow, coarse, WORK, ns, lsKey, stored, MdView, IcoChev }
 
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
 , ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 
 let
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // The image lightbox: a click on an image in an article or a reply (md.js, through cfg.zoom) shows it large in a native modal <dialog>, in the settings dialog's manner
 // (same backdrop, same pop). A click anywhere or Esc closes it; ← → step through the article's images (a counter says where). On a touch screen: tap the picture's left / right half to step, the background to close.
 , list = []

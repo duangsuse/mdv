@@ -14,6 +14,6 @@
     "mithril": "^2.3.8"
   },
   "devDependencies": {
-    "jscodeshift": "^17.4.0"
+    "acorn": "^8.19.0"
   }
 }

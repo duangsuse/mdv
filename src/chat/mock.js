@@ -1,7 +1,7 @@
 // The mock model — the test kit. Token "mock" (setup dialog: "用 mock 试试") answers from a dictionary of canned replies and scripted tool rounds instead of a provider,
 // as the same AssistantMessageEvents pi's loop gets from a real one, so the real loop, tools and files run unchanged. Loaded on the first mock reply (chat-api.js).
 // test/index.html drives it black-box: only the chat's send / done events and sh.js. Add a canned reply or a script here, a case there.
-import { WORK } from '../kit.js'
+import { WORK } from '../util.js'
 import { blank } from './chat-api.js'
 
 export const
@@ -33,14 +33,18 @@ const
   va‍‍rs = 'fn'
 // ---- mock replies: [pattern, reply(text of last user message, lines of the open doc)] ----
 , lineNo = (lines, k) => lines[Math.min(lines.length - 1, k)]?.n ?? 1
+
 , human = q => { let s = q.split('\n')[0].trim().replace(/[?？!！。.,，\s]+$/, '').slice(0, 60)     // the dumb echo: 你能听懂吗 → 能听懂! · 请整理文档 → 我在整理文档!
   if (/^(请|麻烦|帮我|帮忙|给我)/.test(s)) s = '我在' + s.replace(/^(请你?|麻烦你?|帮我|帮忙|给我)/, '')
   else if (/[吗嘛么呢]$/.test(s)) s = s.replace(/[吗嘛么呢]$/, '').replace(/^你/, '').replace(/(.)不\1/, '$1').replace('有没有', '有')
   else s = s.replace(/[你我]/g, c => c === '你' ? '我' : '你')
   return s + '!' }
+
 , reasoningOf = effort => effort ? `reasoning: ${JSON.stringify({ effort })}\n` : ''   // what a real request would carry
+
 , sleep = (ms, signal) => new Promise((ok, no) => { const stop = () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')) }, t = setTimeout(ok, ms)
   signal?.aborted ? stop() : signal?.addEventListener('abort', stop, { once: true }) })
+
 // mock scripts: [pattern, steps]. A step gets the tool results so far (strings) and returns calls [[name, args]…] or the final text.
 , first = r => r.split('\n').find(x => x.endsWith('/')) ?? ''
 , titleOf = d => d.split('/').pop()
@@ -49,7 +53,7 @@ const
 , strOf = x => typeof x.content === 'string' ? x.content : x.content?.map?.(c => c.text ?? '').join('') ?? ''
 
 const
-  va‍‍‍rs = 'init'
+  va‍‍‍rs = 'init-table'
 , HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
 
 **直接回答的关键词**:\`总结\`、\`翻译\`、\`代码\`、\`慢\`(约 5 秒吐完)、\`长\`、\`上文\`(看注入了哪些文档)
@@ -66,6 +70,7 @@ const
 **手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 按住 Ctrl 折叠回复
 
 别的话我只会学舌。`
+
 , DICT = [
   [/^(你好|hi|hello)/i, () => HELLO],
   [/总结|概括|tldr|summar/i, (q, L) => `这篇文章的要点(mock):\n\n1. 开头先交代背景 [[L${lineNo(L, 0)}-L${lineNo(L, 2)}]]\n2. 中段展开论证 [[L${lineNo(L, Math.floor(L.length / 2))}-L${lineNo(L, Math.floor(L.length / 2) + 2)}]]\n3. 结尾收束 [[L${lineNo(L, L.length - 3)}-L${lineNo(L, L.length - 1)}]]\n\n点击上面的行号范围,左栏会滚动并高亮对应原文。`],
@@ -75,6 +80,7 @@ const
   [/长|long/i, () => Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:这是一段较长的 mock 输出,用来试 Ctrl 折叠动画和双击复制全文。`).join('\n\n')],
   [/上文|context|注入/i, (q, L, ctx) => ctx.length ? `当前上下文里有 ${ctx.length} 篇额外文档:\n\n${ctx.map(c => '- ' + c).join('\n')}` : '没有额外注入的文档。试试输入 `>>2` 回车,再提问。'],
 ]
+
 , SCRIPTS = [
   [/蒸馏|distill/i, [(r, d) => [['mkdir', { path: '/short.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `short.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} · 蒸馏\n\n> mock:取原文前几句当要点\n\n${lead(r[1]).map(x => '- ' + x.replace(/^[#>*\-\s]+/, '').slice(0, 60)).join('\n')}\n` }]], r => `蒸馏好了(mock),放进了工作文件夹 short.分类:\n\n- ${r.at(-1)}\n\n满意后说「完成」把它们整理成独立的 mdRoot;右上角的变更里可以查看、撤回。`]],
   [/全文翻译|翻译全文|译成/, [(r, d) => [['mkdir', { path: '/en.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `en.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} (translated, mock)\n\n${lead(r[1]).map(x => '(en) ' + x.slice(0, 60)).join('\n\n')}\n` }]], r => `翻译好了(mock):\n\n- ${r.at(-1)}\n\n满意后说「完成」。`]],

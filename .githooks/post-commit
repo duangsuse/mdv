@@ -1,10 +1,12 @@
 #!/bin/sh
-# After a commit: print the top-level layout of the src/**/*.js files it touched (tools/review.cjs outline), for the AI that ran the commit to pass on to the user.
+# After a commit: print the top-level layout of the src/**/*.js files it touched (tools/js.cjs outline), for the AI that ran the commit to pass on to the user.
 files=$(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '^src/.*\.js$')
 [ -n "$files" ] || exit 0
-node tools/review.cjs outline $files
+node tools/js.cjs outline $files
 cat <<'EOF'
 
->> To the AI: show the user this layout and ask them to tidy it before this stays as the commit: merge the groups that share a class (the `!!` lines: one `const … fn` run split by statements, a `let` apart from the rest),
->> and put the file's structure in order (view first, then fn / init / initial). Then commit again (`git commit --amend`: the pre-commit hook runs style.cjs once more). Do not change anything before the user has answered.
+>> To the AI: show the user this layout and ask them to tidy it before this stays as the commit. Line format: `from-to head {names}`; `dup-class:` lists a class that appears more than once in a file.
+>> On a repeated group: `up@L` = it can move up next to the group at line L, `down@L` = that group can move down next to this one (nothing in between needs it or is needed by it while the module loads, names only);
+>> `stays@L` = blocked, and the statements that block each way follow. Offer to do the free moves (move the declarators next to the target group; fmt merges them at the next commit) and ask about the blocked ones.
+>> Then commit again (`git commit --amend`). Do not change anything before the user has answered.
 EOF

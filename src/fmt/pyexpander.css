@@ -13,6 +13,7 @@
 .nut-box .nut-box{background:color-mix(in srgb,var(--quote) 7%,var(--bg))}
 .nut-from{font-size:.78em;color:var(--dim);margin:.2em 0 .1em}
 .nut-from code.doc{cursor:pointer}
+.doc:has(.nut-box.folding){overflow-x:clip}   /* the box flies off to the right while it folds (pyexpander.js squish): what leaves the column must not make the pane scroll */
 .nut-body{display:flow-root}   /* always its own formatting context: the first / last child's margins stay inside, so the height measured for the grow animation is the final one (overflow:hidden during it would otherwise change it) */
 .nut-body>:first-child{margin-top:.3em}.nut-body>:last-child{margin-bottom:.2em}
 .nut-body.err{color:var(--dim);font:.85em var(--mono)}

@@ -2,7 +2,8 @@
 // (top right of the chat) and can take any of them back. The ledger survives reloads (IndexedDB); Ctrl+J / a new session accepts what is in it.
 //   files[path] = { key: "分类/文", base: text | null (the file did not exist), from: 'folder' | 'web' | null, now, add, del }
 import { sh, kv } from './sh.js'
-import { inf, reader, WORK } from '../kit.js'   // the chat's side of the seam: the reader only through `reader`
+import { WORK } from '../util.js'
+import { inf, reader } from '../kit.js'   // the chat's side of the seam: the reader only through `reader`
 
 export const
   va‍rs = 'fn'
@@ -17,7 +18,9 @@ export const
     while (px < n && py < k && A[px] === B[py]) { px++; py++ }
     v[max + i] = px; if (px >= n && py >= k) break search }
   const common = (max - d) / 2; return { add: k - common, del: n - common } }
+
 , totals = () => Object.values(changes.files).reduce((t, c) => ({ add: t.add + c.add, del: t.del + c.del }), { add: 0, del: 0 })
+
 // `before` is what sh.read gave just before the write; only the first touch of a file fixes its base
 , record = (file, key, before, now) => {
   let c = changes.files[file]
@@ -25,6 +28,7 @@ export const
   Object.assign(c, { now }, delta(c.base ?? '', now))
   if (c.base === now) delete changes.files[file]                         // edited back to where it started
   keep() }
+
 , revert = async file => { const c = changes.files[file]; if (!c) return
   if (c.from === 'folder') await sh.set(file, c.base)                    // the folder had its own copy: put that back
   else { await sh.rm(file)
@@ -32,18 +36,25 @@ export const
   if (c.base == null) reader.removeDoc(c.key)                                   // a document the chat made: it leaves the drawer
   else reader.put(c.key, c.base)
   delete changes.files[file]; keep(); m.redraw() }
+
 , revertAll = async () => { for (const f of Object.keys(changes.files)) await revert(f) }
 , accept = () => { const n = Object.keys(changes.files).length; changes.files = {}; changes.open = false; keep(); return n }
+
 , forget = cats => { for (const [f, c] of Object.entries(changes.files)) if (cats.includes(reader.catOf(c.key))) delete changes.files[f];
   keep() }   // those folders were finished (moved away / deleted)
+
 , isTmp = p => p[0]?.toLowerCase() === 'tmp'   // tmp/…: the agent's scratch, any depth, never shown by the reader nor kept in the ledger
+
 // key: the document ("分类/文"), or null for a scratch file. On disk, then the ledger, then the drawer (index.json is never touched).
 , save = async (file, key, before, text) => { await sh.set(file, text); made.add(file)
   if (key) { record(file, key, before, text); reader.addDoc(key, text) } }
+
 // finish-dirs: en.PNP → <root minus />-en/PNP/ (a docs root of its own, so it is a doc* folder the setup dialog offers) · my.目录 → 目录/ in this same root (only the prefix goes) · tmp is deleted
 , aim = d => { if (d.toLowerCase() === 'tmp') return { del: true }; const [prefix, ...rest] = d.split('.'), cat = rest.join('.')
   return prefix.toLowerCase() === 'my' ? { here: true, cat } : { root: reader.root.replace(/\/$/, '') + '-' + prefix + '/', cat } }
+
 , dirsOf = a => [].concat(a.dirs ?? []).map(d => String(d).replace(/^\/+|\/+$/g, '')).filter((d, i, l) => d && l.indexOf(d) === i)
+
 // ask() → the reader's yes / no; refused: throws. Every check runs before anything moves.
 , finish = async (dirs, ask) => { if (!dirs.length) throw new Error('finish-dirs: dirs is empty')
   const plan = [], root = reader.root, indexes = new Map()                          // indexes: each target root's index.json, read (and parsed) once — a bad one fails now, before anything moves
@@ -85,7 +96,7 @@ const
 , linesOf = t => t ? t.replace(/\n$/, '').split('\n') : []
 
 export const
-  va‍‍‍rs = 'init'
+  va‍‍‍rs = 'init-table'
 , changes = { files: {}, open: false }
 
 const

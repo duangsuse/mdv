@@ -1,7 +1,8 @@
 // Small header widgets.
-import { app, reEsc, T, THEMES, LIGHT, titleOf, catOf, coarse, transition } from './store.js'
+import { reEsc, titleOf, catOf, coarse, transition, emit } from './util.js'
+import { app, T, THEMES, LIGHT } from './store.js'
 import { docs } from './io/docs.js'
-import { docItem, menu, locate, scrollPreview, flash, emit, slot, inf } from './kit.js'
+import { docItem, menu, locate, scrollPreview, flash, slot, inf } from './kit.js'
 import { foldedCount } from './fmt/md.js'
 import { nutCount, nutClose } from './fmt/pyexpander.js'
 
@@ -18,9 +19,11 @@ export const
         m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press (no chat: a tap is the toggle, so the long press opens the settings)
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
+
 , More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
   m('button.more', { title: '展开全部分类'.T, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
     app.drawer ? '收起'.T : T`余下${app.hiddenCount}项`) }
+
 , Search = () => {
   let focused = false
   const list = menu(0)
@@ -50,6 +53,7 @@ export const
         onblur: close,
         onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
       focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
+
 // NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
 // While a Nutshell (md.js) is open the first logo is "collapse all" instead (the only one when there are no logos)
 , Logos = { view: () => { const n = nutCount(), ls = app.site.logos ? [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)] : []
@@ -60,6 +64,7 @@ export const
   if (n) links.splice(0, 1, m('a.nut-all', { href: '#', title: T`折叠全部展开 (${n})`, onclick: e => { e.preventDefault(); nutClose() } },
     m('img', { src: 'vendor/nutshell.png', width: 18, height: 18, alt: '' })))
   return m('nav.logos', links) } }
+
 , Theme = { view: () => m('label.theme', { title: 'theme' }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),
   m('select', { name: 'theme', value: app.theme, onchange: e => { app.theme = e.target.value; if (!LIGHT.includes(app.theme)) flick('flick') } },
@@ -77,6 +82,7 @@ const
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 , flick = cls => flash(document.documentElement, cls)
 , toggle = () => { app.tldr = !app.tldr; flick('tflick') }
+
 // Ctrl K: title + full-text search ("#…" = titles only, "##分类 …" inside a category, "##pin …" inside the pinned docs). Results are a menu (kit.js) under the box; each hit is a docItem:
 // hovering previews it (scrolled to the hit), Ctrl+hover pins it (sweep to pick several), Enter / click replaces the left pane.
 // Focusing starts loading every source (lazy init), so there is nothing to build up front.

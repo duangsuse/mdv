@@ -67,7 +67,7 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 .theme svg{width:1.15rem;height:1.15rem;fill:currentColor}
 .theme select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit;background:var(--bg);color:var(--fg)}
 /* .menu: the completion popup (kit.js) — under the search box, above the chat input; .res = one row, .rt title, .rc count, .rs snippet */
-.menu{position:absolute;max-height:60dvh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
+.menu{animation:vt-pop .11s both;position:absolute;max-height:60dvh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
 .searchbox .menu{left:0;top:calc(100% + 8px);width:min(36rem,92vw);view-transition-name:results}
 .res{display:block;width:100%;box-sizing:border-box;padding:.5rem .9rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);text-align:left;cursor:pointer;font:14px var(--sans)}
 .res:first-child{border-top:0}
@@ -131,10 +131,10 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 
 /* ---- settings dialog (settings.js; the chat's part is injected into .chat-setup): a native modal <dialog>, it pops in with the backdrop fading, .out plays the same backwards ---- */
 .setup{width:min(30rem,92vw);box-sizing:border-box;display:flex;flex-direction:column;gap:.8rem;padding:1.2rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px #0006;animation:vt-pop .11s both}
-.setup::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(3px);animation:fade .11s both}
+.setup::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(3px);animation:tint .11s both}
 .setup.live::backdrop{backdrop-filter:none}      /* a font was changed: the page behind shows it, unblurred */
 .setup.out,.setup.out::backdrop{animation-duration:.08s;animation-direction:reverse}
-@keyframes fade{from{opacity:0}}
+@keyframes tint{from{background-color:transparent}}   /* the backdrops fade their tint, not their opacity: an opacity animation on an element with backdrop-filter re-composites (re-blurs) the page behind every frame */
 .setup h3{margin:0;font-size:15px}
 .setup label{display:flex;flex-direction:column;gap:.3rem;font:12px var(--mono);color:var(--dim)}
 .setup select{padding:.45rem .6rem;font:13px var(--mono);color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px}
@@ -155,13 +155,13 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 @media (prefers-reduced-motion:reduce){
   *,::before,::after{transition:none!important}
   html.flick,html.tflick .tldr,html.tflick .tgq.fold{animation:none}
-  .setup,.setup::backdrop,.lb,.lb::backdrop{animation:none}
+  .setup,.setup::backdrop,.lb,.lb::backdrop,.menu{animation:none}
   ::view-transition-group(root){animation-duration:0s}
 }
 
 /* ---- image lightbox (lightbox.js): the settings dialog's backdrop and pop ---- */
 .lb{width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;border:0;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center;animation:vt-pop .11s both;cursor:zoom-out}
-.lb::backdrop{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(3px);animation:fade .11s both}
+.lb::backdrop{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(3px);animation:tint .11s both}
 .lb.out,.lb.out::backdrop{animation-duration:.08s;animation-direction:reverse}
 .lb img{max-width:94vw;max-height:86dvh;object-fit:contain;border-radius:8px;box-shadow:0 12px 40px #0006}
 .lb .cap{position:fixed;left:0;right:0;bottom:.9rem;padding:0 1rem;text-align:center;font:12px var(--mono);color:var(--dim)}

@@ -1,5 +1,6 @@
 // Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
-import { app, cx, titleOf, narrow } from './store.js'
+import { cx, titleOf, narrow } from './util.js'
+import { app } from './store.js'
 import { docItem, readLabel, inf } from './kit.js'
 
 export const
@@ -14,6 +15,7 @@ export const
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
   view: () => m('nav.bar', { 'aria-label': '最近与固定'.T, ...peek }, app.barDocs.map((k, i) =>
     m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }
+
 , Drawer = {
   view() {
     const close = () => app.drawer = false
@@ -43,6 +45,7 @@ const
     let last = 0                                       // raw DOM handler → Mithril won't redraw; do it only when a step changes
     el.onpointermove = ev => { const n = Math.round((ev.clientY - y0) / step); if (n !== last) { last = n; onSteps(n); m.redraw() } }
     el.onpointerup = el.onpointercancel = () => { el.classList.remove('drag'); el.onpointermove = null } } })
+
 , measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offsetTop)).size
 // The drawer lies over the panes: its height (animated, so measured as it changes) is published as --dh, and the right pane starts below it (ui.css), so a preview is never hidden behind the table
 , trackHeight = ({ dom }) => new ResizeObserver(() => document.documentElement.style.setProperty('--dh', dom.getBoundingClientRect().height + 'px')).observe(dom)
@@ -53,7 +56,7 @@ let
 , gridRows = 1   // rows of columns the drawer wraps into (measured)
 
 const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍‍rs = 'init-table'
 , ROW = 36   // drawer row height, px (also --row in ui.css)
 
 let
@@ -64,12 +67,12 @@ let
 , peeking
 
 const
-  va‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍rs = 'init-table'
 , peek = {
   onpointermove: e => { e.redraw = false; clearTimeout(peeking)
     if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, inf.timing.PEEK_MS) },
   onpointerleave: () => clearTimeout(peeking) }
 
 export const
-  va‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init-table'
 , unpeek = { onpointerleave: () => { clearTimeout(peeking); if (app.drawer && !app.sticky) app.drawer = false } }

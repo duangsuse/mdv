@@ -7,7 +7,8 @@
 //   open   — its block starts expanded in the log · detail(a) — what the expanded block shows besides the result
 //   run(a, c) — a: the arguments (pi has validated them against args) · c: { p (path segments), key (分类/文, null under tmp/), file, ask() (the reader's yes / no), signal }
 // Writing to disk, the change ledger and finishing work folders are io/changes.js's (save, finish).
-import { inf, reader, WORK, reEsc, posInt } from '../kit.js'
+import { WORK, reEsc } from '../util.js'
+import { inf, reader } from '../kit.js'
 import { sh } from '../io/sh.js'
 import { save, made, isTmp, finish, aim, dirsOf } from '../io/changes.js'
 import { setNutWords } from '../fmt/pyexpander.js'
@@ -16,6 +17,8 @@ export const
   va‍rs = 'fn'
 , labelOf = a => a.pattern ?? a.path ?? (a.paths ? [].concat(a.paths) : dirsOf(a)).join(' ')   // the one line a block shows beside the tool's name
 // read: whole lines from `offset` (1-based) while they fit `limit` lines and inf.MAX_READ chars; when it stops short, the note says where to go on
+, posInt = (x, d) => Math.floor(+x) > 0 ? Math.floor(+x) : d   // a positive whole number, else the default
+
 , slice = (x, offset, limit) => { const lines = x.split('\n'), total = lines.length, start = posInt(offset, 1), max = posInt(limit, Infinity)
   if (start > total) throw new Error(`offset ${start} is past the end: ${total} lines`)
   let end = start - 1, got = 0
@@ -23,9 +26,11 @@ export const
   const text = lines.slice(start - 1, end).join('\n').slice(0, inf.MAX_READ)
   if (end === start && lines[start - 1].length > inf.MAX_READ) return text + `\n[truncated: line ${start} has ${lines[start - 1].length} chars, only the first ${inf.MAX_READ} are shown]`
   return end >= total ? text : text + `\n[truncated: lines ${start}-${end} of ${total} (${text.length}/${x.length} chars); call read with offset=${end + 1} to continue]` }
+
 // grep's line mode (pi's grep / ripgrep): matching lines with line numbers over the loaded documents (the same texts Ctrl+K searches), or with path tmp/… over the scratch files on disk
 , globRe = g => new RegExp('^' + g.replace(/[.+^$()|[\]\\]/g, '\\$&').replace(/\{([^}]*)\}/g, (_, x) => '(' + x.split(',').join('|') + ')').replace(/\*\*\/?|\*|\?/g, t => t === '?' ? '[^/]' : t === '*' ? '[^/]*' : '.*') + '$')
 , toolOf = name => TOOLS.find(t => t.name === name)
+
 // pi's AgentTool[] for a session: the read-only ones, or all of them with the folder open. `ask(call, signal)` → the reader's yes / no (chat.js shows the block and waits).
 , agentTools = (writable, ask) => TOOLS.filter(t => writable || !t.write).map(t => ({ name: t.name, description: t.description, label: t.name, parameters: schema(t.args, t.desc),
   executionMode: t.write ? 'sequential' : 'parallel',
@@ -41,6 +46,7 @@ const
   for (const w of spec.split(' ')) { const [, k, arr, opt, type = 'string'] = /^(\w+)(\[\])?(\?)?(?::(\w+))?$/.exec(w)
     properties[k] = { ...arr ? { type: 'array', items: { type } } : { type }, ...desc[k] && { description: desc[k] } }; if (!opt) required.push(k) }
   return { type: 'object', properties, ...required.length && { required } } }
+
 , seg = (path, at) => { const p = String(path ?? '').trim().replace(/^\/+/, '').split('/').filter(Boolean)
   if (p.some(x => x === '..' || x === '.')) throw new Error('bad path')
   if (at !== 'dir' && isTmp(p)) return p                                             // scratch: any depth, the name as given
@@ -50,8 +56,10 @@ const
   if (at === 'cat') { if (p.length > 1) throw new Error('ls: omit path to list categories, or pass "分类/" (or "tmp/…")'); return p }
   if (p.length !== 2) throw new Error('path must be 分类/文.md (the app has no deeper documents; only tmp/… can be deeper)')
   if (!/\.md$/.test(p[1])) p[1] += '.md'; return p }
+
 , keyOf = p => p.join('/').replace(/\.md$/, '')
 , refuse = () => { throw new Error('refused by the reader') }
+
 , sources = async (path, g, glob) => { const p = String(path ?? '').trim().replace(/^\/+|\/+$/g, ''), ok = f => !g || g.test(glob.includes('/') ? f : f.split('/').pop())   // → [[name, text | null (still loading)]]
   if (isTmp(p.split('/'))) { const under = (await sh.find(reader.root + p + '/')).map(f => p + '/' + f), names = (under.length ? under : [p]).filter(ok)
     const all = (await Promise.all(names.map(async f => [f, await sh.read(reader.root + f, false).then(r => r.text)]))).filter(([, t]) => t != null)
@@ -59,6 +67,7 @@ const
   const k0 = p.replace(/\.md$/, ''), keys = reader.docs.filter(k => !k0 || k === k0 || k.startsWith(k0 + '/'))
   if (k0 && !keys.length) throw new Error('no such path: ' + p)
   return keys.map(k => [k + '.md', reader.text(k)]).filter(([f]) => ok(f)) }
+
 , lines = async a => { let re, g
   try { re = new RegExp(a.literal ? reEsc(a.pattern) : a.pattern, a.ignoreCase ? 'iu' : 'u') } catch (e) { throw new Error('bad regex: ' + e.message) }
   try { g = a.glob && globRe(a.glob) } catch { throw new Error('bad glob: ' + a.glob) }
@@ -78,7 +87,7 @@ const
   return text + (n >= max ? `\n[limit ${max} matches reached: narrow the pattern / path, or raise limit]` : '') + (waiting ? `\n[${waiting} documents still loading, not searched]` : '') }
 
 export const
-  va‍‍‍rs = 'init'
+  va‍‍‍rs = 'init-table'
 , TOOLS = [
   { name: 'ls', args: 'path?', desc: { path: 'Omit to list categories, or pass "分类/"' }, at: 'cat',
     description: 'List all categories (omit path), documents in one category (e.g. "分类/"), or a scratch folder ("tmp/…").',

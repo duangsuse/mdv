@@ -13,21 +13,28 @@
 const
   va‍rs = 'fn'
 , memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
+
 , split = path => { const p = path.split('/').filter(Boolean)
   if (p.some(x => x === '..' || x === '.')) throw new Error('bad path: ' + path)
   return p }
+
 , remembered = async () => dir === undefined ? (dir = await kv.get('dir') ?? null) : dir
+
 , permission = async () => { const h = await remembered(); if (!h) return 'none'
   if (perm !== 'granted') try { perm = await h.queryPermission({ mode: 'readwrite' }) } catch { perm = 'none' }
   return perm }
+
 , handle = async () => await permission() === 'granted' ? dir : null
+
 , walk = async (parts, create) => { let d = await handle()
   if (!d) return null;
   for (const p of parts) d = await d.getDirectoryHandle(p, { create });
   return d }
+
 , safe = async f => { try { return await f() } catch (e) {
   if (e.name === 'NotAllowedError') perm = ''                // revoked meanwhile: ask again next time
   if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e } }
+
 , url = p => { const s = p.split('/').map(encodeURIComponent)    // gh/user/repo[@ref]/path → raw.githubusercontent.com; anything else is relative to the page
   if (s[0] !== 'gh') return s.join('/')
   const [repo, ref = 'HEAD'] = s[2].split('%40'); return ['https://raw.githubusercontent.com', s[1], repo, ref, ...s.slice(3)].join('/') }
@@ -36,10 +43,11 @@ const
   va‍‍rs = 'init'
 , db = new Promise(ok => { try { const r = indexedDB.open('mdv-chat', 1)
   r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null) } catch { ok(null) } })
+
 , mem = new Map()
 
 export const
-  va‍‍‍rs = 'init'
+  va‍‍‍rs = 'init-table'
 , kv = {
   get: k => db.then(d => d && !mem.has(k) ? new Promise(ok => { try { const q = d.transaction('kv').objectStore('kv').get(k)
     q.onsuccess = () => ok(q.result); q.onerror = () => ok() } catch { ok() } }) : mem.get(k)),
@@ -56,7 +64,7 @@ let
 , perm = ''   // dir: undefined = not read yet · perm: last queryPermission answer
 
 const
-  va‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍rs = 'init-table'
 , web = {
   cat: p => fetch(url(p)).then(r => r.ok ? r.text() : null, () => null),
   async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
@@ -66,7 +74,7 @@ const
     const c = s.pop(), k = await idx(s); return k ? (k[c] || []).map(x => x + '.md') : [] } }
 
 export const
-  va‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍rs = 'init-table'
 , sh = {
   async read(path, webToo = true) { const p = split(path), name = p.pop()
     const text = await safe(async () => { const d = await walk(p, false); return d && (await (await d.getFileHandle(name)).getFile()).text() })

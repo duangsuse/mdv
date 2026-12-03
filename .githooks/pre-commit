@@ -1,17 +1,11 @@
 #!/bin/sh
 # Bump the service worker's cache name (sw.js: CACHE = 'mdv-…') whenever the app shell is part of the commit,
 # so browsers drop the previous cache on activate. Enable once per clone: git config core.hooksPath .githooks
-# Style (tools/style.cjs, a jscodeshift codemod: fixed rules, no LLM): staged src/**/*.js are rewritten and staged again; a result that does not parse is rolled back and the commit stops.
+# Staged src/**/*.js: tools/js.cjs check (errors stop the commit), then tools/js.cjs fmt --write (all or nothing: a file that does not parse, or a rewrite that would lose a comment, writes nothing), staged again.
 files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^src/.*\.js$')
 if [ -n "$files" ]; then
   for f in $files; do git diff --quiet -- "$f" || { echo "pre-commit: $f has unstaged changes: stage it whole first"; exit 1; }; done
-  node tools/review.cjs check $files || { echo "pre-commit: fix the ZWJ identifiers above (file:line:col)"; exit 1; }
-  keep=$(mktemp -d); for f in $files; do cp "$f" "$keep/$(echo "$f" | tr / _)"; done
-  node_modules/.bin/jscodeshift --silent -t tools/style.cjs $files >/dev/null || exit 1
-  # the rewrite only moves text: it must parse, and no comment may be lost (// and /* are counted, in strings too: the same before and after)
-  for f in $files; do o="$keep/$(echo "$f" | tr / _)"
-    node --input-type=module --check < "$f" 2>/dev/null && [ "$(grep -o '//' "$o" | wc -l)$(grep -o '/\*' "$o" | wc -l)" = "$(grep -o '//' "$f" | wc -l)$(grep -o '/\*' "$f" | wc -l)" ] \
-      || { git checkout -- "$f"; echo "pre-commit: style.cjs broke $f: it does not parse, or a comment is gone (rolled back)"; exit 1; }; done
+  node tools/js.cjs check $files && node tools/js.cjs fmt --write $files || exit 1
   git add $files
 fi
 git diff --cached --name-only | grep -Eq '^(src/|vendor/|index\.html$|[^/]+\.tsv$)' || exit 0

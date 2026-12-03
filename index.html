@@ -6,7 +6,8 @@
 <body><script src=vendor/mithril.min.js></script>
 <script type=module>
 // Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js, src/chat-view.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
-import { app, index, titleOf, catOf, T, root, cx, narrow, hashDoc } from './src/store.js'
+import { titleOf, catOf, cx, narrow } from './src/util.js'
+import { app, index, T, root, hashDoc } from './src/store.js'
 import { docs } from './src/io/docs.js'
 import { cfg, setTme, MdView } from './src/fmt/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
