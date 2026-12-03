@@ -101,29 +101,23 @@ const
 const
   va‍‍rs = 'init'
 , cache = new Map()
-
-const
-  va‍‍‍rs = 'init-table'
-, ids = {}
-
-const
-  va‍‍‍‍rs = 'init'
 , loading = new Map()   // one fetch per document, however many ask; a text put meanwhile (the chat wrote it) wins over the fetched one
 // Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.
 // Lower-cased copies are built lazily, on the first query (and rebuilt if a source changes).
 , lower = new Map()
 
 const
-  va‍‍‍‍‍rs = 'init-table'
+  va‍‍‍rs = 'init-table'
+, ids = {}
 , PIN = 'pin'
 , XREF = 'xref'
 , DT = 'dt'
 , SEC = 'sec'   // the query language's pseudo-categories (private: callers get them as lookup's `what`) — ##sec: the docs whose headings (the sections `[:词](分类/文.md#标题)` can open) match, with those headings · ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them · ##dt: the docs with an update time, newest first (##dt:2026XXXX: only those matching the mask)
 
 let
-  va‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍rs = 'initial'
 , refs = null   // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
 
 export const
-  va‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍rs = 'init-table'
 , docs = { retryMs: 0, ids, text, peek, load, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy, dtOf }

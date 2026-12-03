@@ -1,8 +1,8 @@
 #!/bin/sh
-# After a commit: print the top-level layout of the src/**/*.js files it touched (tools/js.cjs outline), for the AI that ran the commit to pass on to the user.
+# After a commit: print the top-level layout of the src/**/*.js files it touched (tools/js-fira outline), for the AI that ran the commit to pass on to the user.
 files=$(git diff-tree --no-commit-id --name-only -r HEAD | grep -E '^src/.*\.js$')
 [ -n "$files" ] || exit 0
-node tools/js.cjs outline $files
+node tools/js-fira outline $files
 cat <<'EOF'
 
 >> To the AI: show the user this layout and ask them to tidy it before this stays as the commit. Line format: `from-to head {names}`; `dup-class:` lists a class that appears more than once in a file.

@@ -228,29 +228,11 @@ const
 // the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
 , KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
 , ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']   // + every data-* (the tag pills' data-find / data-q)
-
-const
-  va‍‍‍‍‍‍‍rs = 'init'
-, native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
-
-const
-  va‍‍‍‍‍‍‍‍rs = 'init-table'
 // ```mermaid / ```katex and `$$tex$$` on one line: a placeholder (the source as text) is parsed in; when the library has rendered it, `fill` swaps the result in after the sanitizer
 // (it would strip the svg / MathML; both libraries sanitize their own output). figs: kind + source → html, null while loading. Kinds: katex = display, katexi = inline.
 , LIB = 'https://cdn.jsdelivr.net/npm/'
 , KIND = { mermaid: 'mermaid', katex: 'katex', math: 'katex', tex: 'katex', latex: 'katex' }
 
-const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
-, figs = new Map()
-
-let
-  va‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-, live = false
-, queue = Promise.resolve()
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
   async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
   async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
@@ -261,46 +243,39 @@ const
     try { return (await mm.render(id, src)).svg } finally { document.getElementById('d' + id)?.remove() } },   // a failed render leaves its error "bomb" in <body>: cleared
 }
 
-let
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-// Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU — without it blocks stay plain): language-agnostic spans, classes tk-<type> (md.css).
-, lexer
-, lq = Promise.resolve()
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 // `$$tex$$` (one line, outside code) → a token that survives quikdown (its `_` / `*` would be read as emphasis); alone on its line it is display math
 , TEX = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)|\$\$([^\n$]+?)\$\$/g
 , tex = []
 // `> quote` lines (GitHub style, nested): quikdown does not read them once raw html is allowed. Each run of them is rendered on its own (inner `>` stripped) and parked behind a token the outer
 // document carries as a paragraph; unpark puts the <blockquote> back.
 , quotes = []
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, render = memo(a => renderNow(a))
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 // split into [{html}] / [{quote:{open,title,body}}]
 , DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
 
 const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
+, native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
+, figs = new Map()
 , segments = memo(segmentsOf)
+, folded = new Set()   // long blocks shown folded, page-wide: the TLDR toggle shows its size
 
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'view'
-, Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced
-   view: v => m('div.md-chunk', m.trust(v.attrs.html)) }
+let
+  va‍‍‍‍‍‍‍‍rs = 'initial'
+, live = false
+, queue = Promise.resolve()
+// Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU — without it blocks stay plain): language-agnostic spans, classes tk-<type> (md.css).
+, lexer
+, lq = Promise.resolve()
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍rs = 'init'
+, render = memo(a => renderNow(a))
 // Expand/collapse animation, reflow-conscious: layout is read twice per toggle (before/after the state
 // flip, via redraw.sync), then a single compositor-friendly WAAPI height animation runs on .q-body only.
 // Overflow is measured once on create and when the width changes (ResizeObserver) — never per redraw.
 , reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
 const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, folded = new Set()   // long blocks shown folded, page-wide: the TLDR toggle shows its size
+  va‍‍‍‍‍‍‍‍‍‍rs = 'view'
+, Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced
+   view: v => m('div.md-chunk', m.trust(v.attrs.html)) }

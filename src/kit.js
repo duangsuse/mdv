@@ -303,28 +303,26 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
     ANCHOR_MS: 3500,                     // chat: the pointed-at passage stays highlighted this long
     READ_CJK_PER_MIN: 400, READ_WORDS_PER_MIN: 220, READ_MIN_SECS: 5 } }   // expected reading time: never under 5 s (a hover must not count as reading)
 
+// slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
+, slot = { present: false, ready: false, full: false }
+
 const
   va‍‍‍‍‍rs = 'init'
 // Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
 , secsMemo = new Map()
-
-const
-  va‍‍‍‍‍‍rs = 'init-table'
-, CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
-function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
-  for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
-
-const
-  va‍‍‍‍‍‍‍rs = 'init'
 // ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
 // Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
 // is ours. It accumulates, maps to an offset that is soft for the first 4rem (÷2.5) and ×20 stiffer after, and on release
 // springs back as (x0 + v0·amplitude·t)·e^(−stiffness/period·t), at most 1 s (v0 zeroed after 100 ms of stillness).
 // The document slides (never stretches) and the edge glows in the accent colour.
 , reduced = matchMedia('(prefers-reduced-motion: reduce)')
+// The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
+// memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }. `at` is asked on create and on each update until it answers once.
+, placed = new WeakMap()   // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
 
 const
-  va‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍rs = 'init-table'
+, CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
 , BAND = 20
 , SOFT = 2.5
 , AMPLITUDE = .31
@@ -332,39 +330,8 @@ const
 , RETURN_MS = 1000
 , ZERO_V_MS = 100
 , MAX_V = 6000
-
-const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
-// The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
-// memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }. `at` is asked on create and on each update until it answers once.
-, placed = new WeakMap()   // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
-
-let
-  va‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-// ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
-// showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
-// a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
-// (transparent) where they meet. Off screen, the curve ends at the pane's edge the passage lies beyond. It fades in like a bulb and stays until the reader scrolls, wheels, drags, clicks, presses a scrolling key, resizes or hits Esc.
-, veil = null
-, veilId = 0
-document.addEventListener('scroll', e => { if (veil && (e.target === document || e.target.matches?.('.pane,.scroll'))) unveil() }, true)
-// A scroll event never comes when there is nowhere left to scroll (up at the top, down at the end), so the intent is read too: wheel, touch drag, a click, a scrolling key.
-for (const t of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener(t, unveil, { capture: true, passive: true })
-addEventListener('resize', unveil)
-addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
-
-let
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-// ---- a document in a list ----
-//   hover (mouse, 0.1 s) → preview it, then `found` (e.g. scroll to the hit) · Ctrl/⌘ + hover → pin / unpin instead, no preview
-//   wheel → scrolls the preview, unless the list ([data-scrolls]) can scroll itself · click → `pick` (default: it becomes the left pane)
-// `cls` / `enter` / `pick` let a container add its own class and hooks (the menu's selected row).
-, pinAt   // where the last Ctrl+hover toggled: the bar reorders under a still pointer, which is no new hover
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 // ---- the chat seam ----
-// The chat (chat.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it reaches the reader only through this file (`reader`, `slot`, Host, ui …) and takes the shared helpers (util.js, store.js, fmt/md.js) from where they are defined, and nothing of the reader imports it (index.html just loads it).
+// The chat (chat.js, chat-run.js, chat-cmds.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it reaches the reader only through this file (`reader`, `slot`, Host, ui …) and takes the shared helpers (util.js, store.js, fmt/md.js) from where they are defined, and nothing of the reader imports it (index.html just loads it).
 // The events are util.js's `emit` / `on` (store.js emits 'pin' itself).
 // The two share
 //   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its part of the settings dialog);
@@ -374,16 +341,37 @@ const
 //              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' (the TLDR button, phones) · 'settings' 'done' (the dialog's 完成: the chat saves its part) · 'host' {name, dom | null}
 // and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
 , hosts = {}
+function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
+  for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
-// slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
-, slot = { present: false, ready: false, full: false }
+let
+  va‍‍‍‍‍‍‍rs = 'initial'
+// ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
+// showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
+// a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
+// (transparent) where they meet. Off screen, the curve ends at the pane's edge the passage lies beyond. It fades in like a bulb and stays until the reader scrolls, wheels, drags, clicks, presses a scrolling key, resizes or hits Esc.
+, veil = null
+, veilId = 0
+// ---- a document in a list ----
+//   hover (mouse, 0.1 s) → preview it, then `found` (e.g. scroll to the hit) · Ctrl/⌘ + hover → pin / unpin instead, no preview
+//   wheel → scrolls the preview, unless the list ([data-scrolls]) can scroll itself · click → `pick` (default: it becomes the left pane)
+// `cls` / `enter` / `pick` let a container add its own class and hooks (the menu's selected row).
+, pinAt   // where the last Ctrl+hover toggled: the bar reorders under a still pointer, which is no new hover
+// The image lightbox: a click on an image in an article or a reply (md.js, through cfg.zoom) shows it large in a native modal <dialog>, in the settings dialog's manner
+// (same backdrop, same pop). A click anywhere or Esc closes it; ← → step through the article's images (a counter says where). On a touch screen: tap the picture's left / right half to step, the background to close.
+, list = []
+, at = -1
+document.addEventListener('scroll', e => { if (veil && (e.target === document || e.target.matches?.('.pane,.scroll'))) unveil() }, true)
+// A scroll event never comes when there is nowhere left to scroll (up at the top, down at the end), so the intent is read too: wheel, touch drag, a click, a scrolling key.
+for (const t of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener(t, unveil, { capture: true, passive: true })
+addEventListener('resize', unveil)
+addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
+
 // reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
 docs.retryMs = inf.timing.RETRY_MS
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍‍rs = 'init-table'
 , reader = {
   get left() { return app.left },                                             // the document open in the left pane
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
@@ -400,10 +388,4 @@ export const
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
 , ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 
-let
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-// The image lightbox: a click on an image in an article or a reply (md.js, through cfg.zoom) shows it large in a native modal <dialog>, in the settings dialog's manner
-// (same backdrop, same pop). A click anywhere or Esc closes it; ← → step through the article's images (a counter says where). On a touch screen: tap the picture's left / right half to step, the background to close.
-, list = []
-, at = -1
 cfg.zoom = (imgs, i) => { list = imgs; at = i }

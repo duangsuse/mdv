@@ -18,12 +18,9 @@ export const
 export const
   va‍‍‍rs = 'init'
 , narrow = matchMedia('(max-width: 860px)')   // phones: one column, no preview pane
+, coarse = matchMedia('(pointer: coarse)')   // touch: no hover, long press instead of right click
 narrow.onchange = () => m.redraw()
 
-export const
-  va‍‍‍‍rs = 'init'
-, coarse = matchMedia('(pointer: coarse)')   // touch: no hover, long press instead of right click
-
 const
-  va‍‍‍‍‍rs = 'init'
+  va‍‍‍‍rs = 'init'
 , calm = matchMedia('(prefers-reduced-motion: reduce)')

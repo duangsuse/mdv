@@ -1,5 +1,5 @@
 // The agent's tools: one row each, everything about a tool in one place — the schema the model sees, who may use it, how the log shows it, what it does.
-// chat.js hands the table to pi's loop through agentTools(); a run returns the text for the model and refuses by throwing (pi turns that into an error result).
+// chat-run.js hands the table to pi's loop through agentTools(); a run returns the text for the model and refuses by throwing (pi turns that into an error result).
 // Paths are relative to the docs root and at most 分类/文.md deep — except tmp/…, the agent's scratch (any depth, any file name; the reader never shows it). A row:
 //   args   — "name other? count?:integer list[]": a required string, unless `?` (optional) · `:type` · `[]` (array of strings) — see schema()
 //   write  — needs the opened folder (a read-only session does not get it)

@@ -1,5 +1,5 @@
 // Chat views: the log, the head (topics, changes), the input, the setup dialog, mounted in the reader's Host divs (kit.js: the chat seam). Only draws: state and actions are chat.js's `chat`
-// (chat.session is the transcript), anchors and gestures that reach into the document are there too.
+// (session is the transcript), anchors and gestures that reach into the document are there too.
 import { on, cx, narrow, coarse } from '../util.js'
 import { T } from '../store.js'
 import { MdView, IcoChev } from '../fmt/md.js'
@@ -7,7 +7,9 @@ import { inf, reader, slot, chatDoc, hostOf, ui, readLabel, iconfont } from '../
 import { changes, revert, revertAll, totals } from '../io/changes.js'
 import { api, parts } from './chat-api.js'
 import { toolOf, labelOf } from './chat-tools.js'
-import { chat } from './chat.js'
+import { chat, session, follow, memo, shown, drop, say, stick, models, pending, cancelNut, configure, clearTopic, swap, archiveOf, resume } from './chat.js'
+import { subtitleOf, askSelection, edit, auto, wireRun } from './chat-run.js'
+import { commands, picks, submit, wireCmds } from './chat-cmds.js'
 
 const
   va‍rs = 'view'
@@ -26,7 +28,7 @@ const
       el.dataset.ok = 1
       const v = el.textContent.trim()
       el.blur()
-      if (v && v !== msg.text) chat.edit(i, v); else m.redraw() } },
+      if (v && v !== msg.text) edit(i, v); else m.redraw() } },
   onblur: e => { const el = e.currentTarget; e.redraw = false
     if (el.dataset.ok) return void delete el.dataset.ok
     if (!document.hasFocus()) return                                              // the window lost focus (alt-tab, devtools): keep the edit
@@ -41,28 +43,28 @@ const
     shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 , Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.live && !msg.text
-  const sub = chat.subtitleOf(msg.think), head = sub?.slice(0, msg.subShown == null ? Infinity : msg.sub === sub ? msg.subShown : 0)   // the newest **heading**, being typed out (chat.js)
+  const sub = subtitleOf(msg.think), head = sub?.slice(0, msg.subShown == null ? Infinity : msg.sub === sub ? msg.subShown : 0)   // the newest **heading**, being typed out (chat-run.js)
   return m('blockquote.tgq.expandable.th', { key: 'think', class: on ? 'expanded' : '', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
     m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (head ? ' · ' + head : '') + (live ? ' …' : '')),
     m('.q-body', { oncreate: v => slide(v.dom, !on), onupdate: v => slide(v.dom, !on) }, m('.q-in', msg.think.trim())),
     IcoChev()]) }
 
 // The context, one row per document (the open one first): its share of the context's text on the right, and its reading time. A click takes any but the open one out.
-, Context = doc => { const keys = chat.shown(doc), len = k => (reader.text(k) || '').length, all = keys.reduce((n, k) => n + len(k), 0)
-  return m('.inj', { key: 'inj' }, m('.k', '上文'.T), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => chat.drop(k) : null },
+, Context = doc => { const keys = shown(doc), len = k => (reader.text(k) || '').length, all = keys.reduce((n, k) => n + len(k), 0)
+  return m('.inj', { key: 'inj' }, m('.k', '上文'.T), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => drop(k) : null },
     m('span.t', k), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
 
-, Assistant = { view: ({ attrs: { msg } }) => { const t = chat.session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
+, Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
   if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
   const end = ps.findLastIndex(s => s.text != null && s.text.trim())            // the reply's last piece of prose: its last paragraph holds the quick replies (pyexpander.js)
   let left = msg.shown ?? Infinity
-  const typing = left !== Infinity    // the typewriter (chat.js): how many more characters of prose may show; a tool block comes out once the prose before it has
+  const typing = left !== Infinity    // the typewriter (chat-run.js): how many more characters of prose may show; a tool block comes out once the prose before it has
   const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
     const shown = s.text.slice(0, Math.max(0, left)); left -= s.text.length
     return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed()
       if (sel) { e.preventDefault()
         getSelection().removeAllRanges()
-        return chat.askSelection(sel) }
+        return askSelection(sel) }
       copyAll(e, s.text.trim())
       showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
   return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
@@ -74,35 +76,35 @@ const
   return m('.ttlw', [m('button.ttl', { ...rest, title: t.good ? '最近话题 · Ctrl J 新建'.T : '最近话题 · 只有 >>good 才会存成文件'.T, 'aria-expanded': chat.list,
       onclick: e => { if (e.pointerType === 'mouse') return; chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
       onkeydown: e => { if (!chat.list) return;
-        if (!topics.key(e, chat.recent, chat.swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
+        if (!topics.key(e, chat.recent, swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
       label, chat.recent.length > 0 && m('i.n', chat.recent.length)),
-    m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: chat.clearTopic }, '+'),
-    chat.list && topics.view({ ...rest, items: chat.recent, pick: chat.swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
+    m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: clearTopic }, '+'),
+    chat.list && topics.view({ ...rest, items: chat.recent, pick: swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
       row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) })]) }
 
-, Archive = doc => { const a = chat.archiveOf(doc); if (!a || chat.session.good === a.path) return null
+, Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
   return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + '旧话题只读'.T),
-      m('button', { title: 'chat/' + a.path + '.md', onclick: () => chat.resume(a) }, '(继续对话?)'.T)]),
+      m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, '(继续对话?)'.T)]),
     ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x }))]) }
 
 , Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals(); if (!fs.length) return [null, null]
-  const undo = f => revert(f).catch(e => chat.say(T`撤回失败: ${e.message}`))
+  const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))
   return [m('button.chg', { title: '会话变更 · 点击查看'.T, class: chgOpen() ? 'on' : '', onclick: () => changes.open = !chgOpen() }, m('b.add', '+' + add), m('b.del', '−' + del)),
     chgOpen() && m('.chgs', [m('.list', fs.map(([f, c]) => m('.f', { key: f }, [
         m('a.n', { title: f, onclick: () => reader.open(c.key) }, c.key, c.base == null && m('i.new', '新'.T)),
         m('span.d', m('b.add', '+' + c.add), m('b.del', '−' + c.del)),
         m('button.rv', { title: '撤回这一个'.T, onclick: () => undo(f) }, '↶')]))),
-      m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => chat.say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
+      m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
 
 , Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
-  oncreate: v => { if (chat.follow.on) chat.stick(); else chat.memo.hold(chat.memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
+  oncreate: v => { if (follow.on) stick(); else memo.hold(memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
     const doc = v.dom.querySelector('.log > .doc')
-    if (doc) (v.state.ro = new ResizeObserver(() => { if (chat.follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight; else if (chat.memo.active()) doc.parentNode.scrollTop = chat.memo.active().top })).observe(doc) },
+    if (doc) (v.state.ro = new ResizeObserver(() => { if (follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight; else if (memo.active()) doc.parentNode.scrollTop = memo.active().top })).observe(doc) },
   onremove: v => v.state.ro?.disconnect(),
-  onupdate: () => chat.auto(chatDoc()),
+  onupdate: () => auto(chatDoc()),
   view: () => {
     const doc = chatDoc(); if (!doc) return null                                   // (the reader is about to remove the Host)
-    const t = chat.session, d = chat.draft
+    const t = session, d = chat.draft
     const [chip, panel] = Changes(), arch = Archive(doc)
     let at = ''                                                                   // the session spans documents: a divider where the open one changes
     const rows = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
@@ -119,11 +121,11 @@ const
       onpointerout: e => { e.redraw = false; if (e.target.closest('a[href^="#anchor:"]')) clearTimeout(pointAt.t) } }, [
       m('.head', [Topics(t),
         // the whole corner starts a new topic, except its changes button (it opens the list)
-        m('.hr', { title: '点击新建话题 (Ctrl+J)'.T, onclick: e => { if (!e.target.closest('.chg')) chat.clearTopic() } }, [chip, m('span.mod', chat.models().find(x => x.id === chat.model)?.short ?? chat.model),
+        m('.hr', { title: '点击新建话题 (Ctrl+J)'.T, onclick: e => { if (!e.target.closest('.chg')) clearTopic() } }, [chip, m('span.mod', models().find(x => x.id === chat.model)?.short ?? chat.model),
           chat.effortDefault && m('i.eff', { title: T`默认推理深度: ${chat.effortDefault}` }, inf.MOON[chat.effortDefault]),
           chat.clock != null && m('span.clk', { class: t.busy ? 'on' : '' }, clockOf(chat.clock))])]),
       panel,
-      m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(chat.memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
+      m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
         arch,
         Context(doc),
         !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文'.T),
@@ -135,10 +137,10 @@ const
         chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
         (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
-          onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); chat.submit() } } }),
-        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: chat.pending() ? '等待审批: >>y 全部批准 · >>n 全部拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
+          onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),
+        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: pending() ? '等待审批: >>y 全部批准 · >>n 全部拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
           oninput: e => { chat.input = e.target.value
-            if ((!e.inputType || e.inputType === 'insertReplacementText') && chat.picks().includes(chat.input)) chat.submit() },        // picked from the datalist
+            if ((!e.inputType || e.inputType === 'insertReplacementText') && picks().includes(chat.input)) submit() },        // picked from the datalist
           onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''
             if (!/\n/.test(p.trim())) return      // several lines: as if Shift+Enter had been pressed (an <input> would flatten them) — the textarea queue takes them
             e.preventDefault(); const el = e.currentTarget, v = chat.input
@@ -150,11 +152,11 @@ const
             if (e.key === 'Enter' && e.shiftKey) { e.preventDefault()
               if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n')
                 chat.input = '' } }
-            else if (e.key === 'Enter') { e.preventDefault(); chat.submit() }
+            else if (e.key === 'Enter') { e.preventDefault(); submit() }
             else if (e.key === 'Backspace' && !chat.input && d) { e.preventDefault(); const l = d.split('\n'); chat.input = l.pop(); chat.draft = l.join('\n') }
             else if (e.key === 'Escape') { e.stopPropagation()
-              chat.nutAsk ? chat.cancelNut() : chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : slot.full ? slot.full = false : t.busy?.abort() } } }),
-        m('datalist#chat-opts', chat.commands(chat.input).map(([value, label]) => m('option', { value, label })))])]) } }
+              chat.nutAsk ? cancelNut() : chgOpen() ? changes.open = false : chat.input ? chat.input = '' : d ? chat.draft = '' : slot.full ? slot.full = false : t.busy?.abort() } } }),
+        m('datalist#chat-opts', commands(chat.input).map(([value, label]) => m('option', { value, label })))])]) } }
 
 , Setup = { oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.querySelector('.secret')?.focus() },
   view: () => m('.chat-setup', [
@@ -242,20 +244,20 @@ const
   [...e.currentTarget.querySelectorAll('.msg.u,.msg.a')].find(r => { const b = r.getBoundingClientRect()
     return e.clientY >= b.top && e.clientY <= b.bottom })?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY })) }
 
-, free = e => { e.redraw = false; chat.memo.settle = null }   // the reader took over the scrolling: stop holding the restored position
+, free = e => { e.redraw = false; memo.settle = null }   // the reader took over the scrolling: stop holding the restored position
 
 , loadDocs = async () => { form.docs = await api.docDirs()
   form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''
   m.redraw() }
 
 , finish = async () => { const tok = form.token.trim()
-  if (tok) chat.configure(await api.setup(tok));
+  if (tok) configure(await api.setup(tok));
   (chat.setup = false)
   form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
-  m.redraw(); if (tok && slot.ready) chat.say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
+  m.redraw(); if (tok && slot.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
 
-, clearToken = async () => { chat.configure(await api.setup('')); form.token = ''; chat.say('已清除 token'.T) }
+, clearToken = async () => { configure(await api.setup('')); form.token = ''; say('已清除 token'.T) }
 
 // ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
 , mountAt = (name, root) => { let at = null
@@ -267,6 +269,8 @@ const
 , { titleOf, text } = reader
 , ANCHOR = String.raw`\[\[L\d+(?:-L?\d+)?\]\]`
 , open = new Set()   // tool blocks / reasoning the reader toggled away from their default
+// The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
+, topics = ui.menu(0)
 
 let
   va‍‍‍‍rs = 'initial'
@@ -277,12 +281,7 @@ document.addEventListener('mousedown', e => { if (e.detail !== 1) return;
   selAtDown = !s.isCollapsed && s.anchorNode?.parentElement?.closest('.chat .msg.a') ? s.toString() : '' }, true)
 
 const
-  va‍‍‍‍‍rs = 'init'
-// The title (top left) opens the recent topics under it: kit.js's completion menu, the same rows as Ctrl K's results. Click or Enter switches to it.
-, topics = ui.menu(0)
-
-const
-  va‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍rs = 'init-table'
 // ---- initial setup: token (provider detected from its prefix) + the folder (documents are read from its doc* folder, topics go to chat/) ----
 , form = { token: '', err: '', docs: [], pick: '' }
 
@@ -293,3 +292,5 @@ const
 on('settings', what => what === 'done' && finish())
 mountAt('chat', Chat);
 mountAt('chat-setup', Setup)
+wireRun()
+wireCmds()

@@ -56,25 +56,6 @@ export const
       t.oncomplete = () => (mem.delete(k), ok(true)); t.onerror = t.onabort = () => (memSet(k, v), ok(false)) }
     catch { memSet(k, v); ok(false) } })) }
 
-let
-  va‍‍‍‍rs = 'initial'
-// the folder handle, only while it is readable+writable right now (after a reload Chrome may ask again: see sh.ensure).
-// Kept in memory: read from IndexedDB once, its permission asked until granted, then trusted until an operation is refused.
-, dir
-, perm = ''   // dir: undefined = not read yet · perm: last queryPermission answer
-
-const
-  va‍‍‍‍‍rs = 'init-table'
-, web = {
-  cat: p => fetch(url(p)).then(r => r.ok ? r.text() : null, () => null),
-  async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
-    const s = split(p), idx = async d => { try { return JSON.parse(await web.cat(d.concat('index.json').join('/'))) } catch { return null } }
-    if (!s.length) return []
-    const j = await idx(s); if (j) return Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k]) => k + '/')
-    const c = s.pop(), k = await idx(s); return k ? (k[c] || []).map(x => x + '.md') : [] } }
-
-export const
-  va‍‍‍‍‍‍rs = 'init-table'
 , sh = {
   async read(path, webToo = true) { const p = split(path), name = p.pop()
     const text = await safe(async () => { const d = await walk(p, false); return d && (await (await d.getFileHandle(name)).getFile()).text() })
@@ -106,3 +87,20 @@ export const
   async pick() { const h = await showDirectoryPicker({ id: 'mdv-chat', mode: 'readwrite' }); await kv.set('dir', h); dir = h; perm = 'granted'; return h.name },
   async ensure() { if (await permission() === 'prompt') perm = await dir.requestPermission({ mode: 'readwrite' }).catch(() => perm) },   // needs a user gesture
 }
+
+let
+  va‍‍‍‍rs = 'initial'
+// the folder handle, only while it is readable+writable right now (after a reload Chrome may ask again: see sh.ensure).
+// Kept in memory: read from IndexedDB once, its permission asked until granted, then trusted until an operation is refused.
+, dir
+, perm = ''   // dir: undefined = not read yet · perm: last queryPermission answer
+
+const
+  va‍‍‍‍‍rs = 'init-table'
+, web = {
+  cat: p => fetch(url(p)).then(r => r.ok ? r.text() : null, () => null),
+  async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
+    const s = split(p), idx = async d => { try { return JSON.parse(await web.cat(d.concat('index.json').join('/'))) } catch { return null } }
+    if (!s.length) return []
+    const j = await idx(s); if (j) return Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k]) => k + '/')
+    const c = s.pop(), k = await idx(s); return k ? (k[c] || []).map(x => x + '.md') : [] } }

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Bump the service worker's cache name (sw.js: CACHE = 'mdv-…') whenever the app shell is part of the commit,
 # so browsers drop the previous cache on activate. Enable once per clone: git config core.hooksPath .githooks
-# Staged src/**/*.js: tools/js.cjs check (errors stop the commit), then tools/js.cjs fmt --write (all or nothing: a file that does not parse, or a rewrite that would lose a comment, writes nothing), staged again.
+# Staged src/**/*.js: tools/js-fira check (errors stop the commit), then tools/js-fira fmt --write (all or nothing: a file that does not parse, or a rewrite that would lose a comment, writes nothing), staged again.
 files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^src/.*\.js$')
 if [ -n "$files" ]; then
   for f in $files; do git diff --quiet -- "$f" || { echo "pre-commit: $f has unstaged changes: stage it whole first"; exit 1; }; done
-  node tools/js.cjs check $files && node tools/js.cjs fmt --write $files || exit 1
+  node tools/js-fira check $files && node tools/js-fira fmt --write $files || exit 1
   git add $files
 fi
 git diff --cached --name-only | grep -Eq '^(src/|vendor/|index\.html$|[^/]+\.tsv$)' || exit 0

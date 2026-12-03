@@ -104,7 +104,7 @@ export const
 
   // One reply: pi's agent loop over `messages` (pi's Message[], ending in a user message or tool results) until the model answers in text, or `stop()` says so.
   // compact() above is what the model gets to see of the earlier rounds each turn (a copy: the loop's own messages stay whole)
-  // on(event): pi's AgentEvents (message_update / message_end / tool_execution_end …). tools: pi AgentTools (chat.js runs them). A model error ends as an
+  // on(event): pi's AgentEvents (message_update / message_end / tool_execution_end …). tools: pi AgentTools (chat-run.js runs them). A model error ends as an
   // assistant message with stopReason "error"; an abort as "aborted".
   async run({ system, messages, tools, model, effort, signal, on, stop }) {
     const token = ((await kv.get('token')) ?? '').trim(), p = detect(token)

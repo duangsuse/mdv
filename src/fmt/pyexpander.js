@@ -214,6 +214,9 @@ const
 // ---- Nutshell: a `.nut` link opens a `.nut-box` after the block it is in (a foreign node inside Mithril's trusted html: the chunk drops its boxes before its html changes, see Html / Quote).
 // A box remembers its document (_doc) so a `[:词](#标题)` inside it means that document, and its id: a link whose target is already above it does not open (a loop), nor deeper than NUT_DEPTH.
 , NUT_DEPTH = 4
+// The mark on a bare `[:词]` (one with no `[^词]:` to open): ❓ = the AI will be asked, ❗ = its answer is already kept — never mistaken for an immediate one. md.js calls cfg.mark(dom, src) after every render
+// (links in boxes: `show`). In the last paragraph of each reply in the chat such a link is a quick reply instead (HOOK; the same selector styles it in pyexpander.css): a click sends its text as the reader's message.
+, HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]'
 
 const
   va‍‍‍‍rs = 'init'
@@ -222,23 +225,16 @@ const
 , WORDS = 'nutwords:' + reader.root
 kv.get(WORDS).then(w => { if (w) try { cfg.words = new RegExp(w, 'gu'); cfg.rev++; m.redraw() } catch {} })
 
-const
-  va‍‍‍‍‍rs = 'init-table'
-// The mark on a bare `[:词]` (one with no `[^词]:` to open): ❓ = the AI will be asked, ❗ = its answer is already kept — never mistaken for an immediate one. md.js calls cfg.mark(dom, src) after every render
-// (links in boxes: `show`). In the last paragraph of each reply in the chat such a link is a quick reply instead (HOOK; the same selector styles it in pyexpander.css): a click sends its text as the reader's message.
-, HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]'
 cfg.mark = (dom, src) => markIn(dom, src)
 
 let
-  va‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍rs = 'initial'
 , auto = false   // the h key is opening links: those that would ask the AI stay shut
+// h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
+, pointer = null
 
 cfg.expand = nutOpen
 
-let
-  va‍‍‍‍‍‍‍rs = 'initial'
-// h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
-, pointer = null
 addEventListener('pointermove', e => pointer = e.target, { capture: true, passive: true })
 addEventListener('keydown', e => { if (e.key !== 'h' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return
   const pane = paneOf(document.activeElement) ?? paneOf(pointer) ?? document.querySelector('.pane.l'); if (!pane) return

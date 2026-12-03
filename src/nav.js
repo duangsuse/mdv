@@ -54,25 +54,20 @@ const
 let
   va‍‍‍rs = 'initial'
 , gridRows = 1   // rows of columns the drawer wraps into (measured)
-
-const
-  va‍‍‍‍rs = 'init-table'
-, ROW = 36   // drawer row height, px (also --row in ui.css)
-
-let
-  va‍‍‍‍‍rs = 'initial'
 // pills and drawer rows are docItems (kit.js): hover previews, Ctrl+hover pins, wheel scrolls the preview, click opens
 // Hovering the empty part of the bar for 0.1 s pulls the drawer down (mouse only); it closes when the pointer leaves
 // the header, unless it was opened by a click (sticky). Pills themselves only preview.
 , peeking
 
 const
-  va‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍rs = 'init-table'
+, ROW = 36   // drawer row height, px (also --row in ui.css)
+
 , peek = {
   onpointermove: e => { e.redraw = false; clearTimeout(peeking)
     if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, inf.timing.PEEK_MS) },
   onpointerleave: () => clearTimeout(peeking) }
 
 export const
-  va‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍rs = 'init-table'
 , unpeek = { onpointerleave: () => { clearTimeout(peeking); if (app.drawer && !app.sticky) app.drawer = false } }

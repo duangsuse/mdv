@@ -56,6 +56,8 @@ const
 const
   va‍‍‍‍‍rs = 'init-table'
 , names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
+, scrolling = {}
+, HOME = ['all/home', 'all/about']   // the documents a root may have for a new reader: opened first, and the recent bar's start
 
 const
   va‍‍‍‍‍‍rs = 'init'
@@ -67,53 +69,29 @@ const
 , kept = await kv.get('mdroot')   // chosen in the setup dialog: a doc* folder inside the opened folder
 , wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
 , base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''   // where <lang>.tsv lives
+, tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
+, ls = localStorage
 Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
 
-const
-  va‍‍‍‍‍‍‍rs = 'init'
-, tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
-
 export let
-  va‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍rs = 'initial'
 , root = tried.at(-1)
 , index = {}   // index: the parsed <root>index.json
-await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
-
-export const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
-, ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
-, lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
-
-let
-  va‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
-, mounted = false
-
-export let
-  va‍‍‍‍‍‍‍‍‍‍‍‍rs = 'initial'
 // pending: a folder is remembered but not readable yet (after a reload Chrome asks again). Its documents are missing from the index for now,
 // so references to them (pins, history, the #hash) must be kept, not pruned as stale — see app.load and rescan.
 , pending = false
-index = merge(index, await overlay() ?? {})
+await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍‍rs = 'init'
+, ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
+
+export const
+  va‍‍‍‍‍‍‍‍‍rs = 'init-table'
+, lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
 , LIGHT = ['rose-pine', 'rustbook', 'github']
 , THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
 
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init'
-, ls = localStorage
-
-const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
-, scrolling = {}
-, HOME = ['all/home', 'all/about']   // the documents a root may have for a new reader: opened first, and the recent bar's start
-
-export const
-  va‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
   left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)
@@ -178,6 +156,13 @@ export const
     if (!replace && hashDoc() === this.left) return
     history[replace ? 'replaceState' : 'pushState'](0, '', location.pathname + location.search + (this.left ? '#' + encodeURIComponent(this.left) : '')) },
 }
+
+let
+  va‍‍‍‍‍‍‍‍‍‍rs = 'initial'
+, mounted = false
+
+index = merge(index, await overlay() ?? {})
+
 Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5 }, lsKey))
 Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {}, read: {} }, ns || lsKey))   // these name docs by "分类/文": they belong to one doc root
 if (!THEMES.includes(app.theme)) app.theme = THEMES[0]

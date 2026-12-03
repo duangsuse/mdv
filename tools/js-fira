@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path')
 const { format } = require('./lib/layout.cjs'), q = require('./lib/query.cjs')
 
-const USAGE = `usage: node tools/js.cjs <command> [options] <files or folders>   (folders: .js .mjs .cjs, no node_modules / dot dirs / *.min.js)
+const USAGE = `usage: node tools/js-fira <command> [options] <files or folders>   (folders: .js .mjs .cjs, no node_modules / dot dirs / *.min.js)
   fmt [--write]       top-level layout: const / let runs grouped by class (view, fn, init-table, init, initial) one comma-first statement each, views and functions first, init-must-inline expanded. Without --write: lists the files it would change (exit 1).
                       Nothing is written if any file fails (parse error, or a rewrite that would lose a comment).
   check [--forbid-import=<regex>]
