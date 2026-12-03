@@ -1,6 +1,15 @@
 #!/bin/sh
 # Bump the service worker's cache name (sw.js: CACHE = 'mdv-…') whenever the app shell is part of the commit,
 # so browsers drop the previous cache on activate. Enable once per clone: git config core.hooksPath .githooks
+# Style (tools/style.cjs, a jscodeshift codemod: fixed rules, no LLM): staged src/**/*.js are rewritten and staged again; a result that does not parse is rolled back and the commit stops.
+files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^src/.*\.js$')
+if [ -n "$files" ]; then
+  for f in $files; do git diff --quiet -- "$f" || { echo "pre-commit: $f has unstaged changes: stage it whole first"; exit 1; }; done
+  node tools/review.cjs check $files || { echo "pre-commit: fix the ZWJ identifiers above (file:line:col)"; exit 1; }
+  node_modules/.bin/jscodeshift --silent -t tools/style.cjs $files >/dev/null || exit 1
+  for f in $files; do node --input-type=module --check < "$f" 2>/dev/null || { git checkout -- "$f"; echo "pre-commit: style.cjs broke $f (rolled back)"; exit 1; }; done
+  git add $files
+fi
 git diff --cached --name-only | grep -Eq '^(src/|vendor/|index\.html$|[^/]+\.tsv$)' || exit 0
 v=$(date +%y%m%d%H%M)
 sed -i "s/CACHE = 'mdv-[^']*'/CACHE = 'mdv-$v'/" sw.js && git add sw.js

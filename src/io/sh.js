@@ -10,11 +10,19 @@
 //   sh.state()          → 'none' (no folder remembered) | 'prompt' | 'granted' | 'denied'
 // `kv` (IndexedDB) keeps what must survive reloads: the folder handle, the token, the chosen mdRoot.
 // No IndexedDB (private mode, blocked by policy, a value it cannot clone): `kv` falls back to memory, so the reader still starts — only persistence is lost.
-const db = new Promise(ok => { try { const r = indexedDB.open('mdv-chat', 1)
+const
+  va‍rs = 'init'
+, db = new Promise(ok => { try { const r = indexedDB.open('mdv-chat', 1)
   r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null) } catch { ok(null) } })
-const mem = new Map()
-const memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
-export const kv = {
+, mem = new Map()
+
+const
+  va‍‍rs = 'fn'
+, memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
+
+export const
+  va‍‍‍rs = 'init'
+, kv = {
   get: k => db.then(d => d && !mem.has(k) ? new Promise(ok => { try { const q = d.transaction('kv').objectStore('kv').get(k)
     q.onsuccess = () => ok(q.result); q.onerror = () => ok() } catch { ok() } }) : mem.get(k)),
   set: (k, v) => db.then(d => new Promise(ok => { if (!d) return (memSet(k, v), ok(false))           // → true when it reached IndexedDB, false when it only lives in memory (quota, no IndexedDB…)
@@ -22,30 +30,38 @@ export const kv = {
       t.oncomplete = () => (mem.delete(k), ok(true)); t.onerror = t.onabort = () => (memSet(k, v), ok(false)) }
     catch { memSet(k, v); ok(false) } })) }
 
-const split = path => { const p = path.split('/').filter(Boolean)
+const
+  va‍‍‍‍rs = 'fn'
+, split = path => { const p = path.split('/').filter(Boolean)
   if (p.some(x => x === '..' || x === '.')) throw new Error('bad path: ' + path)
   return p }
 
-// the folder handle, only while it is readable+writable right now (after a reload Chrome may ask again: see sh.ensure).
-// Kept in memory: read from IndexedDB once, its permission asked until granted, then trusted until an operation is refused.
-let dir, perm = ''                                          // dir: undefined = not read yet · perm: last queryPermission answer
-const remembered = async () => dir === undefined ? (dir = await kv.get('dir') ?? null) : dir
-const permission = async () => { const h = await remembered(); if (!h) return 'none'
+let
+  va‍‍‍‍‍rs = 'initial'
+, dir
+, perm = ''   // dir: undefined = not read yet · perm: last queryPermission answer
+
+const
+  va‍‍‍‍‍‍rs = 'fn'
+, remembered = async () => dir === undefined ? (dir = await kv.get('dir') ?? null) : dir
+, permission = async () => { const h = await remembered(); if (!h) return 'none'
   if (perm !== 'granted') try { perm = await h.queryPermission({ mode: 'readwrite' }) } catch { perm = 'none' }
   return perm }
-const handle = async () => await permission() === 'granted' ? dir : null
-const walk = async (parts, create) => { let d = await handle()
+, handle = async () => await permission() === 'granted' ? dir : null
+, walk = async (parts, create) => { let d = await handle()
   if (!d) return null;
   for (const p of parts) d = await d.getDirectoryHandle(p, { create });
   return d }
-const safe = async f => { try { return await f() } catch (e) {
+, safe = async f => { try { return await f() } catch (e) {
   if (e.name === 'NotAllowedError') perm = ''                // revoked meanwhile: ask again next time
   if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') return null; throw e } }
-
-const url = p => { const s = p.split('/').map(encodeURIComponent)    // gh/user/repo[@ref]/path → raw.githubusercontent.com; anything else is relative to the page
+, url = p => { const s = p.split('/').map(encodeURIComponent)    // gh/user/repo[@ref]/path → raw.githubusercontent.com; anything else is relative to the page
   if (s[0] !== 'gh') return s.join('/')
   const [repo, ref = 'HEAD'] = s[2].split('%40'); return ['https://raw.githubusercontent.com', s[1], repo, ref, ...s.slice(3)].join('/') }
-const web = {
+
+const
+  va‍‍‍‍‍‍‍rs = 'init'
+, web = {
   cat: p => fetch(url(p)).then(r => r.ok ? r.text() : null, () => null),
   async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
     const s = split(p), idx = async d => { try { return JSON.parse(await web.cat(d.concat('index.json').join('/'))) } catch { return null } }
@@ -53,7 +69,9 @@ const web = {
     const j = await idx(s); if (j) return Object.entries(j).filter(([, v]) => Array.isArray(v)).map(([k]) => k + '/')
     const c = s.pop(), k = await idx(s); return k ? (k[c] || []).map(x => x + '.md') : [] } }
 
-export const sh = {
+export const
+  va‍‍‍‍‍‍‍‍rs = 'init'
+, sh = {
   async read(path, webToo = true) { const p = split(path), name = p.pop()
     const text = await safe(async () => { const d = await walk(p, false); return d && (await (await d.getFileHandle(name)).getFile()).text() })
     if (text != null) return { text, from: 'folder' }

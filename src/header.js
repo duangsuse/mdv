@@ -5,13 +5,9 @@ import { docItem, menu, locate, scrollPreview, flash, emit, slot, inf } from './
 import { foldedCount } from './fmt/md.js'
 import { nutCount, nutClose } from './fmt/pyexpander.js'
 
-// bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
-const flick = cls => flash(document.documentElement, cls)
-// TLDR. Desktop: click = the toggle, right click = the settings. Phones (touch) are the other way round: tap = the chat (settings / fullscreen), long press = the toggle.
-// The chat is told by an event (kit.js: the chat seam): 'chat' 'main'. Without a chat (?chat=no: slot.present is false) a tap is the toggle on every device and the context menu stays the browser's.
-let hold = 0, held = false
-const toggle = () => { app.tldr = !app.tldr; flick('tflick') }
-export const Tldr = { view: () =>
+export const
+  va‍rs = 'view'
+, Tldr = { view: () =>
   m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明 · 右键:设置'.T,
     onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : toggle() },
     oncontextmenu: e => { if (coarse.matches) return; e.preventDefault(); app.settings = true },
@@ -22,21 +18,10 @@ export const Tldr = { view: () =>
         m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press (no chat: a tap is the toggle, so the long press opens the settings)
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
     `TLDR:${foldedCount()}`) }
-
-export const More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
+, More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
   m('button.more', { title: '展开全部分类'.T, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
     app.drawer ? '收起'.T : T`余下${app.hiddenCount}项`) }
-
-// Ctrl K: title + full-text search ("#…" = titles only, "##分类 …" inside a category, "##pin …" inside the pinned docs). Results are a menu (kit.js) under the box; each hit is a docItem:
-// hovering previews it (scrolled to the hit), Ctrl+hover pins it (sweep to pick several), Enter / click replaces the left pane.
-// Focusing starts loading every source (lazy init), so there is nothing to build up front.
-const mark = ({ snip, w }) => snip.split(new RegExp('(' + reEsc(w) + ')', 'i'))
-  .map((s, i) => i % 2 ? m('mark', s) : s)
-export const focusSearch = q => { const s = document.querySelector('.search')
-  if (q != null) app.q = q;
-  s.focus()
-  if (q == null) s.select() }   // Ctrl K · a #tag in a document
-export const Search = () => {
+, Search = () => {
   let focused = false
   const list = menu(0)
   const anim = fn => focused ? transition(fn) : fn()            // the results pop in / out (a view transition) when they appear or vanish
@@ -65,10 +50,7 @@ export const Search = () => {
         onblur: close,
         onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
       focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
-
-// NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
-// While a Nutshell (md.js) is open the first logo is "collapse all" instead (the only one when there are no logos)
-export const Logos = { view: () => { const n = nutCount(), ls = app.site.logos ? [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)] : []
+, Logos = { view: () => { const n = nutCount(), ls = app.site.logos ? [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)] : []
   if (!n && !ls.length) return null
   const links = ls.map(([, label, href]) => { const icon = /^:(!?)([\w-]+):$/.exec(label)
     return m('a', { href: /^(https?:|[^:]*$)/i.test(href) ? href || null : null, target: '_blank', rel: 'noopener', title: icon ? icon[2] : label },
@@ -76,8 +58,29 @@ export const Logos = { view: () => { const n = nutCount(), ls = app.site.logos ?
   if (n) links.splice(0, 1, m('a.nut-all', { href: '#', title: T`折叠全部展开 (${n})`, onclick: e => { e.preventDefault(); nutClose() } },
     m('img', { src: 'vendor/nutshell.png', width: 18, height: 18, alt: '' })))
   return m('nav.logos', links) } }
-
-export const Theme = { view: () => m('label.theme', { title: 'theme' }, [
+, Theme = { view: () => m('label.theme', { title: 'theme' }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),
   m('select', { name: 'theme', value: app.theme, onchange: e => { app.theme = e.target.value; if (!LIGHT.includes(app.theme)) flick('flick') } },
     THEMES.map(t => m('option', { value: t, selected: t === app.theme }, (LIGHT.includes(t) ? '☀ ' : '☾ ') + t))) ]) }
+
+const
+  va‍‍rs = 'fn'
+, flick = cls => flash(document.documentElement, cls)
+
+let
+  va‍‍‍rs = 'initial'
+, hold = 0
+, held = false
+
+const
+  va‍‍‍‍rs = 'fn'
+, toggle = () => { app.tldr = !app.tldr; flick('tflick') }
+, mark = ({ snip, w }) => snip.split(new RegExp('(' + reEsc(w) + ')', 'i'))
+  .map((s, i) => i % 2 ? m('mark', s) : s)
+
+export const
+  va‍‍‍‍‍rs = 'fn'
+, focusSearch = q => { const s = document.querySelector('.search')
+  if (q != null) app.q = q;
+  s.focus()
+  if (q == null) s.select() }   // Ctrl K · a #tag in a document

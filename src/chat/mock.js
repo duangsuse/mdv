@@ -3,9 +3,14 @@
 // test/index.html drives it black-box: only the chat's send / done events and sh.js. Add a canned reply or a script here, a case there.
 import { WORK } from '../kit.js'
 import { blank } from './chat-api.js'
-// ---- mock replies: [pattern, reply(text of last user message, lines of the open doc)] ----
-const lineNo = (lines, k) => lines[Math.min(lines.length - 1, k)]?.n ?? 1
-const HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
+
+const
+  va‍rs = 'fn'
+, lineNo = (lines, k) => lines[Math.min(lines.length - 1, k)]?.n ?? 1
+
+const
+  va‍‍rs = 'init'
+, HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
 
 **直接回答的关键词**:\`总结\`、\`翻译\`、\`代码\`、\`慢\`(约 5 秒吐完)、\`长\`、\`上文\`(看注入了哪些文档)
 
@@ -21,12 +26,18 @@ const HELLO = `你好!我是 **mock** 模型,回复来自一本小字典。
 **手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 按住 Ctrl 折叠回复
 
 别的话我只会学舌。`
-const human = q => { let s = q.split('\n')[0].trim().replace(/[?？!！。.,，\s]+$/, '').slice(0, 60)     // the dumb echo: 你能听懂吗 → 能听懂! · 请整理文档 → 我在整理文档!
+
+const
+  va‍‍‍rs = 'fn'
+, human = q => { let s = q.split('\n')[0].trim().replace(/[?？!！。.,，\s]+$/, '').slice(0, 60)     // the dumb echo: 你能听懂吗 → 能听懂! · 请整理文档 → 我在整理文档!
   if (/^(请|麻烦|帮我|帮忙|给我)/.test(s)) s = '我在' + s.replace(/^(请你?|麻烦你?|帮我|帮忙|给我)/, '')
   else if (/[吗嘛么呢]$/.test(s)) s = s.replace(/[吗嘛么呢]$/, '').replace(/^你/, '').replace(/(.)不\1/, '$1').replace('有没有', '有')
   else s = s.replace(/[你我]/g, c => c === '你' ? '我' : '你')
   return s + '!' }
-const DICT = [
+
+const
+  va‍‍‍‍rs = 'init'
+, DICT = [
   [/^(你好|hi|hello)/i, () => HELLO],
   [/总结|概括|tldr|summar/i, (q, L) => `这篇文章的要点(mock):\n\n1. 开头先交代背景 [[L${lineNo(L, 0)}-L${lineNo(L, 2)}]]\n2. 中段展开论证 [[L${lineNo(L, Math.floor(L.length / 2))}-L${lineNo(L, Math.floor(L.length / 2) + 2)}]]\n3. 结尾收束 [[L${lineNo(L, L.length - 3)}-L${lineNo(L, L.length - 1)}]]\n\n点击上面的行号范围,左栏会滚动并高亮对应原文。`],
   [/翻译|translate/i, () => 'Translation (mock): *the quick brown fox jumps over the lazy dog.*'],
@@ -35,16 +46,19 @@ const DICT = [
   [/长|long/i, () => Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:这是一段较长的 mock 输出,用来试 Ctrl 折叠动画和双击复制全文。`).join('\n\n')],
   [/上文|context|注入/i, (q, L, ctx) => ctx.length ? `当前上下文里有 ${ctx.length} 篇额外文档:\n\n${ctx.map(c => '- ' + c).join('\n')}` : '没有额外注入的文档。试试输入 `>>2` 回车,再提问。'],
 ]
-const reasoningOf = effort => effort ? `reasoning: ${JSON.stringify({ effort })}\n` : ''         // what a real request would carry
 
-const sleep = (ms, signal) => new Promise((ok, no) => { const stop = () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')) }, t = setTimeout(ok, ms)
+const
+  va‍‍‍‍‍rs = 'fn'
+, reasoningOf = effort => effort ? `reasoning: ${JSON.stringify({ effort })}\n` : ''
+, sleep = (ms, signal) => new Promise((ok, no) => { const stop = () => { clearTimeout(t); no(new DOMException('aborted', 'AbortError')) }, t = setTimeout(ok, ms)
   signal?.aborted ? stop() : signal?.addEventListener('abort', stop, { once: true }) })
+, first = r => r.split('\n').find(x => x.endsWith('/')) ?? ''
+, titleOf = d => d.split('/').pop()
+, lead = r => r.split('\n').map(x => x.trim()).filter(x => x && !/^#id:/.test(x)).slice(0, 6)
 
-// mock scripts: [pattern, steps]. A step gets the tool results so far (strings) and returns calls [[name, args]…] or the final text.
-const first = r => r.split('\n').find(x => x.endsWith('/')) ?? ''
-const titleOf = d => d.split('/').pop()
-const lead = r => r.split('\n').map(x => x.trim()).filter(x => x && !/^#id:/.test(x)).slice(0, 6)
-const SCRIPTS = [
+const
+  va‍‍‍‍‍‍rs = 'init'
+, SCRIPTS = [
   [/蒸馏|distill/i, [(r, d) => [['mkdir', { path: '/short.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `short.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} · 蒸馏\n\n> mock:取原文前几句当要点\n\n${lead(r[1]).map(x => '- ' + x.replace(/^[#>*\-\s]+/, '').slice(0, 60)).join('\n')}\n` }]], r => `蒸馏好了(mock),放进了工作文件夹 short.分类:\n\n- ${r.at(-1)}\n\n满意后说「完成」把它们整理成独立的 mdRoot;右上角的变更里可以查看、撤回。`]],
   [/全文翻译|翻译全文|译成/, [(r, d) => [['mkdir', { path: '/en.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `en.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} (translated, mock)\n\n${lead(r[1]).map(x => '(en) ' + x.slice(0, 60)).join('\n\n')}\n` }]], r => `翻译好了(mock):\n\n- ${r.at(-1)}\n\n满意后说「完成」。`]],
   [/^\s*(完成|整理|finish)/i, [() => [['ls', { path: '' }]], r => { const dirs = r[0].split('\n').map(x => x.replace(/\/$/, '')).filter(x => WORK.test(x))
@@ -62,8 +76,11 @@ const SCRIPTS = [
   [/行号编辑/, [() => [['edit', { path: 'my.草稿/重复.md', oldText: '<details>', newText: '#q:23884\n\n<details>', line: 1 }]], r => `行号编辑(mock): ${r.at(-1)}`]],
   [/非法操作/, [() => [['mkdir', { path: '/prefix.PNP' }], ['ls', { path: '不存在/' }]], r => `非法操作(mock): ${r.join(' | ')}`]],
   [/编辑|\bedit\b/i, [() => [['read', { path: 'my.草稿/笔记一.md' }]], () => [['edit', { path: 'my.草稿/笔记一.md', oldText: 'mock', newText: '已编辑的' }]], r => `编辑结果(mock): ${r.at(-1)}`]]]
-const call = (name, args) => ({ id: 'call_' + Math.random().toString(36).slice(2, 8), name, args })
-const strOf = x => typeof x.content === 'string' ? x.content : x.content?.map?.(c => c.text ?? '').join('') ?? ''
+
+const
+  va‍‍‍‍‍‍‍rs = 'fn'
+, call = (name, args) => ({ id: 'call_' + Math.random().toString(36).slice(2, 8), name, args })
+, strOf = x => typeof x.content === 'string' ? x.content : x.content?.map?.(c => c.text ?? '').join('') ?? ''
 
 // The mock model: async-iterates text deltas (strings), thinking deltas ({think}) and tool calls ({id, name, args}) for pi's context.
 // The system prompt carries the documents as sections: "# DOC 分类/文" (hashline-numbered), "# OPEN 分类/文" (which of them is open on screen), "# ANCHOR".
@@ -100,8 +117,10 @@ async function* mockReply({ systemPrompt: sys = '', messages, tools = [] }, { ef
     for (const [i, p] of ps.entries()) { await sleep(5000 * w[i] / sum, signal); yield p + (i < ps.length - 1 ? '\n\n' : '') }
     return }
   yield* type(out) }
-// mockReply as a pi stream function: the same AssistantMessageEvents a real provider streams (start, text/thinking deltas, tool calls, done | error)
-export const mockStream = make => (model, context, options) => { const s = make(), out = blank(model.id, [], { provider: model.provider }), at = () => out.content.length - 1
+
+export const
+  va‍‍‍‍‍‍‍‍rs = 'fn'
+, mockStream = make => (model, context, options) => { const s = make(), out = blank(model.id, [], { provider: model.provider }), at = () => out.content.length - 1
   const push = (type, more) => s.push({ type, partial: out, ...more }), part = (type, more) => push(type, { contentIndex: at(), ...more })
   let blk = null
   const close = () => { if (blk) push(blk.type + '_end', { contentIndex: out.content.indexOf(blk), content: blk.text ?? blk.thinking }); blk = null }

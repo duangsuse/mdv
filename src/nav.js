@@ -2,35 +2,9 @@
 import { app, cx, titleOf, narrow } from './store.js'
 import { docItem, readLabel, inf } from './kit.js'
 
-// Attrs to spread on an element. Use with CSS `touch-action:none; user-select:none` on that element.
-// Drag a handle vertically; reports whole `step`s moved since pointerdown.
-const dragSteps = (step, onSteps) => ({
-  onpointerdown(e) {
-    const el = e.currentTarget, y0 = e.clientY
-    el.setPointerCapture(e.pointerId); el.classList.add('drag')
-    let last = 0                                       // raw DOM handler → Mithril won't redraw; do it only when a step changes
-    el.onpointermove = ev => { const n = Math.round((ev.clientY - y0) / step); if (n !== last) { last = n; onSteps(n); m.redraw() } }
-    el.onpointerup = el.onpointercancel = () => { el.classList.remove('drag'); el.onpointermove = null } } })
-
-let gridRows = 1                                         // rows of columns the drawer wraps into (measured)
-const measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offsetTop)).size
-// The drawer lies over the panes: its height (animated, so measured as it changes) is published as --dh, and the right pane starts below it (ui.css), so a preview is never hidden behind the table
-const trackHeight = ({ dom }) => new ResizeObserver(() => document.documentElement.style.setProperty('--dh', dom.getBoundingClientRect().height + 'px')).observe(dom)
-const ROW = 36                                           // drawer row height, px (also --row in ui.css)
-
-// pills and drawer rows are docItems (kit.js): hover previews, Ctrl+hover pins, wheel scrolls the preview, click opens
-
-// Hovering the empty part of the bar for 0.1 s pulls the drawer down (mouse only); it closes when the pointer leaves
-// the header, unless it was opened by a click (sticky). Pills themselves only preview.
-let peeking
-const pillsEnd = bar => Math.max(0, ...[...bar.children].slice(0, app.barCount).map(p => p.getBoundingClientRect().right))   // only the space after the last pill counts, not the gaps
-const peek = {
-  onpointermove: e => { e.redraw = false; clearTimeout(peeking)
-    if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, inf.timing.PEEK_MS) },
-  onpointerleave: () => clearTimeout(peeking) }
-export const unpeek = { onpointerleave: () => { clearTimeout(peeking); if (app.drawer && !app.sticky) app.drawer = false } }
-
-export const Bar = {
+export const
+  va‍rs = 'view'
+, Bar = {
   oncreate({ dom }) { new ResizeObserver(() => this.fit(dom)).observe(dom); this.fit(dom) },
   onupdate({ dom }) { this.fit(dom) },
   fit(bar) { // pills still on the first row (the bar clips the wrapped ones) are the visible ones
@@ -40,8 +14,7 @@ export const Bar = {
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
   view: () => m('nav.bar', { 'aria-label': '最近与固定'.T, ...peek }, app.barDocs.map((k, i) =>
     m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }
-
-export const Drawer = {
+, Drawer = {
   view() {
     const close = () => app.drawer = false
     const cols = Object.entries(app.idx).filter(([, ts]) => ts.length)
@@ -58,3 +31,45 @@ export const Drawer = {
         m('.grip', { title: '拖动: 裁剪行数 · 双击: 4 行'.T, ondblclick: () => app.rows = 4,
           ...dragSteps(ROW * gridRows, d => app.rows = Math.max(1, Math.min(app.mostRows, rows + d))) }),
       ]))] } }
+
+const
+  va‍‍rs = 'fn'
+, dragSteps = (step, onSteps) => ({
+  onpointerdown(e) {
+    const el = e.currentTarget, y0 = e.clientY
+    el.setPointerCapture(e.pointerId); el.classList.add('drag')
+    let last = 0                                       // raw DOM handler → Mithril won't redraw; do it only when a step changes
+    el.onpointermove = ev => { const n = Math.round((ev.clientY - y0) / step); if (n !== last) { last = n; onSteps(n); m.redraw() } }
+    el.onpointerup = el.onpointercancel = () => { el.classList.remove('drag'); el.onpointermove = null } } })
+
+let
+  va‍‍‍rs = 'initial'
+, gridRows = 1   // rows of columns the drawer wraps into (measured)
+
+const
+  va‍‍‍‍rs = 'fn'
+, measureGrid = v => gridRows = new Set([...v.dom.children].map(c => c.offsetTop)).size
+, trackHeight = ({ dom }) => new ResizeObserver(() => document.documentElement.style.setProperty('--dh', dom.getBoundingClientRect().height + 'px')).observe(dom)
+
+const
+  va‍‍‍‍‍rs = 'init'
+, ROW = 36   // drawer row height, px (also --row in ui.css)
+
+let
+  va‍‍‍‍‍‍rs = 'initial'
+, peeking
+
+const
+  va‍‍‍‍‍‍‍rs = 'fn'
+, pillsEnd = bar => Math.max(0, ...[...bar.children].slice(0, app.barCount).map(p => p.getBoundingClientRect().right))   // only the space after the last pill counts, not the gaps
+
+const
+  va‍‍‍‍‍‍‍‍rs = 'init'
+, peek = {
+  onpointermove: e => { e.redraw = false; clearTimeout(peeking)
+    if (e.pointerType === 'mouse' && e.target === e.currentTarget && e.clientX > pillsEnd(e.currentTarget) && !app.drawer) peeking = setTimeout(() => { app.openDrawer(false); m.redraw() }, inf.timing.PEEK_MS) },
+  onpointerleave: () => clearTimeout(peeking) }
+
+export const
+  va‍‍‍‍‍‍‍‍‍rs = 'init'
+, unpeek = { onpointerleave: () => { clearTimeout(peeking); if (app.drawer && !app.sticky) app.drawer = false } }
