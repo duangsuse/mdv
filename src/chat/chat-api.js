@@ -13,8 +13,22 @@ export const
 , blank = (model, content = [], more) => ({ role: 'assistant', content, api: 'openai-completions', provider: '', model, stopReason: 'stop', timestamp: Date.now(),
   usage: { ...ZERO, totalTokens: 0, cost: { ...ZERO, total: 0 } }, ...more })
 
+// Gemini 3+ rejects a replayed functionCall that has no thought signature, and Magpie neither returns the signatures nor takes them back (checked: extra_content, function / tool_call thought_signature
+// and reasoning_details are all ignored → HTTP 400). So for Gemini the earlier tool rounds go out as plain text: the call as "[tool call name] {args}", its results as one user message. A turn that
+// still carries OpenRouter's reasoning_details is left alone. Edits the request in place.
+, gemini3 = pl => { if (!/gemini/i.test(pl.model)) return
+  const out = [], names = new Map(), merged = new Set(), str = c => typeof c == 'string' ? c : JSON.stringify(c)
+  for (const x of pl.messages) {
+    if (x.role === 'assistant' && x.tool_calls?.length && !x.reasoning_details?.length) {
+      for (const c of x.tool_calls) names.set(c.id, c.function.name)
+      out.push({ role: 'assistant', content: [x.content, ...x.tool_calls.map(c => `[tool call ${c.function.name}] ${c.function.arguments}`)].filter(Boolean).join('\n') }) }
+    else if (x.role === 'tool' && names.has(x.tool_call_id)) { const t = `[tool result ${names.get(x.tool_call_id)}] ${str(x.content)}`, last = out.at(-1)
+      if (merged.has(last)) last.content += '\n' + t; else { const u = { role: 'user', content: t }; merged.add(u); out.push(u) } }
+    else out.push(x) }
+  pl.messages = out }
+
 // ---- tool calls, pi style. A call and its result live inside the assistant text as one-line-JSON fences, so a saved session stays plain markdown:
-//   ~~~tool\n{"id","name","args"}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
+//   ~~~tool\n{"id","name","args","sig"?}\n~~~   ~~~result\n{"id","name","isError","text"}\n~~~
 // One model turn writes all its calls first, then their results (tool1 tool2 result1 result2), so a tool after a result starts the next turn.
 , fence = (kind, json) => `~~~${kind}\n${JSON.stringify(json)}\n~~~\n\n`
 
@@ -112,7 +126,7 @@ export const
     const { runAgentLoopContinue, streamSimpleOpenAICompletions, createAssistantMessageEventStream } = await pi()
     await runAgentLoopContinue({ systemPrompt: system, messages, tools },
       { model: modelOf(p, model, effort), apiKey: token, reasoning: levelOf(effort), effort, maxRetries: inf.RETRIES,     // retries: 429 / 5xx / network, before anything streamed
-        convertToLlm: x => x, toolExecution: 'parallel', shouldStopAfterTurn: stop, transformContext: async msgs => compact(msgs) },                         // read-only tools run in parallel; write tools set executionMode:'sequential'
+        onPayload: gemini3, convertToLlm: x => x, toolExecution: 'parallel', shouldStopAfterTurn: stop, transformContext: async msgs => compact(msgs) },                         // read-only tools run in parallel; write tools set executionMode:'sequential'
       on, signal, p[1] === 'mock' ? (await import('./mock.js')).mockStream(createAssistantMessageEventStream) : streamSimpleOpenAICompletions) },
 
   // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB, each {md, good, at, title, n, snip}. Not files; >>good makes a file.

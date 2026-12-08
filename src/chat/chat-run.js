@@ -7,6 +7,7 @@ import { sh, kv } from '../io/sh.js'
 import { cfg } from '../fmt/md.js'
 import { api, blank, parts, fence } from './chat-api.js'
 import { agentTools } from './chat-tools.js'
+import { nutWords } from '../fmt/pyexpander.js'
 import { chat, session, here, keep, keepSoon, add, stick, nextId, cancelNut } from './chat.js'
 
 const
@@ -21,7 +22,7 @@ const
   if (x.role !== 'assistant') return [piMsg(x.role, x.text + note)]
   const out = []; let text = '', calls = [], res = []
   const flush = () => { const done = new Set(res.map(r => r.toolCallId)), ok = calls.filter(c => done.has(c.id)), t = text.trim()
-    if (t || ok.length) out.push({ ...said([...t ? [{ type: 'text', text: t + note }] : [], ...ok.map(c => ({ type: 'toolCall', id: c.id, name: c.name, arguments: c.args ?? {} }))]),
+    if (t || ok.length) out.push({ ...said([...t ? [{ type: 'text', text: t + note }] : [], ...ok.map(c => ({ type: 'toolCall', id: c.id, name: c.name, arguments: c.args ?? {}, ...c.sig && { thoughtSignature: c.sig } }))]),
       stopReason: ok.length ? 'toolUse' : 'stop' }, ...res.filter(r => ok.some(c => c.id === r.toolCallId)))
     text = ''; calls = []; res = [] }
   for (const s of parts(x.text)) {
@@ -31,7 +32,7 @@ const
   flush(); return out })
 
 , system = (doc, writable, anchor, nut) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
-  return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO), ...[...session.injected, ...session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
+  return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO) + `\nState: ${reader.docs.length} documents; glossary: ${nutWords().size} terms`, ...[...session.injected, ...session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
     `# OPEN ${doc}`, ...anchor ? [inf.ANCHOR] : [], ...nut ? [inf.NUT] : []].join('\n\n') }
 
 // md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词. It is asked in this chat, where the reader can watch it: a message ":词❓" with the lines around the link (pyexpander.js) goes into the talk,
@@ -97,7 +98,7 @@ const
             reply.thinkMs = performance.now() - reply.thinkAt
             m.redraw() } }
         else if (e.type === 'message_end' && e.message.role === 'assistant') {             // the turn's calls, all before their results
-          for (const c of e.message.content.filter(c => c.type === 'toolCall')) add(gap() + fence('tool', { id: c.id, name: c.name, args: c.arguments }))
+          for (const c of e.message.content.filter(c => c.type === 'toolCall')) add(gap() + fence('tool', { id: c.id, name: c.name, args: c.arguments, ...c.thoughtSignature && { sig: c.thoughtSignature } }))   // sig: Gemini 3+ rejects a later request whose calls lost it
           if (e.message.stopReason === 'error') note(e.message.errorMessage || 'error')
           else if (e.message.stopReason === 'length') note('已达长度上限 · 回复被截断'.T) }
         else if (e.type === 'tool_execution_end') add(fence('result', { id: e.toolCallId, name: e.toolName, ...e.isError && { isError: true }, text: e.result.content.map(c => c.text ?? '').join('') })) } })

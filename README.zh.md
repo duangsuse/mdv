@@ -103,7 +103,7 @@ python3 -m http.server 8765
 T_ME=https://t.me/dsuse/23927 ./tools/clip.mjs & ./tools/tg-copy.sh; kill %1
 ```
 
-运行后，把鼠标悬停在 Telegram Desktop 的消息上按 **Ctrl+D**：脚本会自动右键依次复制消息链接与正文，并写入 `doc/<分类>/<书名>.md`（同名覆盖），正文开头自动加上 `#id:ID #pic:N` 标签。
+运行后，把鼠标拖动选中 Telegram Desktop 的一条消息上，按 **Ctrl+D**：脚本会自动右键依次复制消息链接与正文，并写入 `doc/<分类>/<书名>.md`（同名覆盖），正文开头自动加上 `#id:ID #pic:N` 标签。
 
 消息必须带**标题**才会被收录，支持两种写法：
 
@@ -112,6 +112,8 @@ T_ME=https://t.me/dsuse/23927 ./tools/clip.mjs & ./tools/tg-copy.sh; kill %1
 - `::分类` 省略归入 `all`。
 
 采集结束后按 **Ctrl+C** 退出，脚本会自动重新生成 `doc/index.json`，然后F5即可
+
+不想编辑消息？多拖选附近1条也可以直接复制md。
 
 **环境准备与注意事项：**
 

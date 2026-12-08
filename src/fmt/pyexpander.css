@@ -5,7 +5,7 @@
 .md a.nut:hover::before{background-position:50% 0%,50% 100%}
 .md a.nut.open::before,.nut-recap .nut-lnk.open::before{background-position:50% 50%,50% 50%}
 .md a.nut:hover,.md a.nut.open{background:color-mix(in srgb,var(--accent) 14%,transparent)}
-.md a.nut.open{border-bottom-style:solid}
+.md a.nut.open,.md a.nut.seen{border-bottom-style:solid}   /* :visited — opened this session (pyexpander.js seen) */
 .md a.nut.emb{font:.9em var(--mono);border-bottom:0;border-radius:99px;padding:.05em .55em;background:color-mix(in srgb,var(--accent) 12%,transparent);white-space:nowrap}
 .md a.nut.emb::before{content:none}
 .nut-box{--x:2rem;position:relative;margin:.9em 0 1.1em;padding:.3em 1.1em .4em;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fg) 16%,transparent);border-radius:12px;background:color-mix(in srgb,var(--quote) 7%,var(--bg))}
@@ -25,10 +25,11 @@
 .md a.nut.wait .nut-mark{animation:nut-wait 1s ease-in-out infinite}
 @keyframes nut-wait{50%{opacity:.25}}
 .nut-hint{margin-left:.3em;font-size:.7em;color:var(--dim);white-space:nowrap}   /* an AI answer can be asked again: right click */
-/* a bare link in the last paragraph of each chat reply (its last piece of prose, .msg.a.end) is a quick reply (pyexpander.js HOOK — keep the selector in step): the pill of a runnable embed, without its face */
-.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]{font:.9em var(--mono);border-bottom:0;border-radius:99px;padding:.05em .55em;background:color-mix(in srgb,var(--accent) 12%,transparent);white-space:nowrap}
-.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]::before{content:none}
-.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask] .nut-mark{display:none}
+/* a bare link in the last paragraph (or the list ending it, every item) of each chat reply (its last piece of prose, .msg.a.end) is a quick reply (pyexpander.js HOOK — keep the selector in step): the pill of a runnable embed, without its face */
+.chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)),:is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]{font:.9em var(--mono);border-bottom:0;border-radius:99px;padding:.05em .55em;background:color-mix(in srgb,var(--accent) 12%,transparent);white-space:nowrap}
+.chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)),:is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]::before{content:none}
+.chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)),:is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask] .nut-mark{display:none}
 .md p.nut-head{margin-bottom:0}.md p.nut-rest{margin-top:0}   /* a paragraph cut by an open box: one paragraph, in two pieces */
-.nut-recap{color:var(--dim)}
+.nut-recap{color:color-mix(in srgb,var(--dim) 90%,var(--bg))}   /* 10% dimmer than --dim */
+.nut-recap *{font-weight:inherit!important;font-style:inherit!important;color:inherit!important;text-decoration:none;background:none!important}   /* bold / italic / marks / colours copied from the paragraph must not stand out of the recap */
 .nut-recap .nut-lnk{border-bottom:1px dotted currentColor}

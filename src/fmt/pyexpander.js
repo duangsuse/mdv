@@ -3,7 +3,7 @@
 import { cfg, fill, render, renderNow, reduced, glide } from './md.js'
 import { reEsc } from '../util.js'
 import { reader } from '../kit.js'
-import { sh, kv } from '../io/sh.js'
+import { sh } from '../io/sh.js'
 import { save } from '../io/changes.js'
 
 export const
@@ -22,8 +22,15 @@ export const
     if (a < 0) { if (norm(h[2]) === norm(title)) { a = i + 1; lv = h[1].length } } else if (h[1].length <= lv) return L.slice(a, i).join('\n') }
   return a < 0 ? null : L.slice(a).join('\n') }
 
-, nutWords = () => cfg.words?.source ?? ''
-, setNutWords = src => { cfg.words = src ? new RegExp(src, 'gu') : null; cfg.rev++; kv.set(WORDS, src || null); m.redraw() }
+// Nutshell glossary: term → short note, set by the agent (chat-tools.js `set-nutwords`). Every exact occurrence of a term in a document becomes a `[:词]` link, and noteOf() answers it from here
+// when the document has no `[^词]: …` of its own. Kept in memory only (gone on reload). A Latin term must not sit inside a longer word (KL ≠ KLD); CJK terms match anywhere.
+, nutWords = () => cfg.gloss
+
+, addNutWords = (pairs, clear) => { if (clear) cfg.gloss.clear()
+  for (const [t, n] of pairs) cfg.gloss.set(t, n)
+  const W = '[A-Za-z0-9_]', one = t => (/^\w/.test(t) ? `(?<!${W})` : '') + reEsc(t) + (/\w$/.test(t) ? `(?!${W})` : '')   // longest first: 梯度下降 before 梯度
+  cfg.words = cfg.gloss.size ? new RegExp([...cfg.gloss.keys()].sort((a, b) => b.length - a.length).map(one).join('|'), 'gu') : null
+  cfg.rev++; m.redraw() }
 
 const
   va‍‍rs = 'fn'
@@ -62,7 +69,7 @@ const
 , defOf = label => new RegExp('^\\[\\^' + reEsc(label) + '\\]:[ \\t]*([^\\n]*(?:\\n(?: {2,}|\\t)[^\\n]*)*)', 'm')   // the footnote definition `[^label]: …` and its indented lines
 
 , noteOf = (src, label) => { const x = defOf(label).exec(src)
-  return x && x[1].replace(/\n(?: {1,4}|\t)/g, '\n') }
+  return x ? x[1].replace(/\n(?: {1,4}|\t)/g, '\n') : cfg.gloss.get(label) }   // the document's own footnote wins over the glossary
 
 // "写入脚注": the AI's answer to a bare `[:词]` becomes the document's own `[^词]: …` (noteOf finds it next time). Several paragraphs are joined with <br><br> because a blank line would end the definition, and quikdown shows what follows it.
 , saveNote = async (key, ref, md) => {
@@ -86,7 +93,11 @@ const
     a.querySelector(':scope > .nut-hint') ? a.querySelector(':scope > .nut-hint').before(k) : a.append(k) }
   k.textContent = c == '!' ? '❗️' : '❓' }
 
-, markIn = (root, doc, owner = null) => { if (typeof doc != 'string') return
+, key = a => a.dataset.ref ?? a.dataset.nut
+, markSeen = root => root.querySelectorAll('a.nut').forEach(a => a.classList.toggle('seen', seen.has(key(a))))
+
+, markIn = (root, doc, owner = null) => { markSeen(root)
+  if (typeof doc != 'string') return
   for (const a of root.querySelectorAll('a.nut[data-ref]')) { if (a.closest('.nut-box') !== owner) continue
     if (noteOf(doc, a.dataset.ref) != null) { delete a.dataset.ask; a.querySelector(':scope > .nut-mark')?.remove(); continue }
     if (a.dataset.ask) continue
@@ -98,7 +109,8 @@ const
   const ref = a.dataset.ref, [path, frag = ''] = (a.dataset.nut ?? '').split(/#(.*)/s), id = ref != null ? '^' + ref : path + '#' + frag
   if (chain.length >= NUT_DEPTH || chain.includes(id)) return
   if (auto && ref != null && noteOf(up ? up._doc : src, ref) == null) return
-  if (cfg.send && a.matches(HOOK)) return cfg.send(a.dataset.ref)                       // a quick reply: it is the reader's next message, nothing opens
+  if (cfg.send && a.matches(HOOK)) return cfg.send(a.dataset.ref)
+  seen.add(key(a)); markSeen(document)                       // a quick reply: it is the reader's next message, nothing opens
   const host = a.closest('.md-chunk,.nut-body,.q-body'); if (!host) return
   const top = () => { const b = a.parentElement?.closest('p,li,.nut-rest')                                      // the paragraph / list item the link is in (the piece of one a cut left); else the top-level block
     if (b && host.contains(b) && b.closest('.nut-box') === a.closest('.nut-box')) return b
@@ -210,25 +222,26 @@ const
 , paneOf = el => el?.closest?.('.pane,.chat')
 
 const
-  va‍‍‍rs = 'init-table'
+  va‍‍‍rs = 'init'
+, seen = new Set()   // :visited — what was opened this session (a term or a target, wherever it is linked); in memory only
+
+const
+  va‍‍‍‍rs = 'init-table'
 // ---- Nutshell: a `.nut` link opens a `.nut-box` after the block it is in (a foreign node inside Mithril's trusted html: the chunk drops its boxes before its html changes, see Html / Quote).
 // A box remembers its document (_doc) so a `[:词](#标题)` inside it means that document, and its id: a link whose target is already above it does not open (a loop), nor deeper than NUT_DEPTH.
 , NUT_DEPTH = 4
 // The mark on a bare `[:词]` (one with no `[^词]:` to open): ❓ = the AI will be asked, ❗ = its answer is already kept — never mistaken for an immediate one. md.js calls cfg.mark(dom, src) after every render
-// (links in boxes: `show`). In the last paragraph of each reply in the chat such a link is a quick reply instead (HOOK; the same selector styles it in pyexpander.css): a click sends its text as the reader's message.
-, HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>p:nth-last-child(1 of :not(.footnotes)) a.nut[data-ask]'
+// (links in boxes: `show`). In the last paragraph (or the list ending it, every item) of each reply in the chat such a link is a quick reply instead (HOOK; the same selector styles it in pyexpander.css): a click sends its text as the reader's message.
+, HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)), :is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]'
 
 const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍‍‍rs = 'init'
 , boxes = new Set()
-// Nutshell words: one regex (per docs root) whose matches in every document become `[:词]` links without anyone writing them — a collection's mechanical marks (【自造词】): group 1, else the whole match, is what the AI is asked about. The agent sets it (chat-tools.js).
-, WORDS = 'nutwords:' + reader.root
-kv.get(WORDS).then(w => { if (w) try { cfg.words = new RegExp(w, 'gu'); cfg.rev++; m.redraw() } catch {} })
 
 cfg.mark = (dom, src) => markIn(dom, src)
 
 let
-  va‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍rs = 'initial'
 , auto = false   // the h key is opening links: those that would ask the AI stay shut
 // h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
 , pointer = null

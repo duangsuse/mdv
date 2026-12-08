@@ -11,11 +11,11 @@ import { WORK, reEsc } from '../util.js'
 import { inf, reader } from '../kit.js'
 import { sh } from '../io/sh.js'
 import { save, made, isTmp, finish, aim, dirsOf } from '../io/changes.js'
-import { setNutWords } from '../fmt/pyexpander.js'
+import { addNutWords, nutWords } from '../fmt/pyexpander.js'
 
 export const
   va‍rs = 'fn'
-, labelOf = a => a.pattern ?? a.path ?? (a.paths ? [].concat(a.paths) : dirsOf(a)).join(' ')   // the one line a block shows beside the tool's name
+, labelOf = a => a.pattern ?? a.path ?? (a.terms ? a.terms.map(t => String(t).split('=')[0]) : a.clear ? ['(clear)'] : a.paths ? [].concat(a.paths) : dirsOf(a)).join(' ')   // the one line a block shows beside the tool's name
 // read: whole lines from `offset` (1-based) while they fit `limit` lines and inf.MAX_READ chars; when it stops short, the note says where to go on
 , posInt = (x, d) => Math.floor(+x) > 0 ? Math.floor(+x) : d   // a positive whole number, else the default
 
@@ -149,23 +149,19 @@ export const
       if (!made.has(c.file) && !await c.ask()) refuse()
       const next = at >= 0 ? before.text.slice(0, at) + to + before.text.slice(at + from.length) : before.text.replace(from, () => to)
       await save(c.file, c.key, before, next); return 'edited ' + c.p.join('/') } },
-  { name: 'set-nutwords-grep', args: 'pattern?', desc: { pattern: 'JavaScript regex source (flag u). Group 1, else the whole match, is the term the reader can click to ask about. Omit to clear.' }, open: true,
-    detail: a => a.pattern || '(clear)',
-    description: 'Make a collection\'s mechanical term markers clickable: every match of the regex, in every document, is shown as a Nutshell link [:term] (click → footnote [^term] if defined, else an AI answer). Use when reading shows a habit like 【自造词】 or ⟦term⟧; one regex for the whole docs root, replaces the previous one. Returns how many matches (and the top terms) it finds in the loaded documents; refused when none. Requires reader approval.',
-    run: async (a, c) => { const src = String(a.pattern ?? '').trim()
-      let re                // shortcut: a pathological regex can stall the page, nothing times it out
-      if (src) { try { re = new RegExp(src, 'gu') } catch (e) { throw new Error('bad regex: ' + e.message) }
-        if (new RegExp(src, 'u').test('')) throw new Error('the pattern matches the empty string')
-        const seen = new Map(); let docs = 0, n = 0
-        for (const k of reader.docs) { const t = reader.text(k); if (typeof t != 'string') continue
-          const all = [...t.matchAll(re)]; if (all.length) docs++; n += all.length
-          for (const [m0, g] of all) { const w = typeof g == 'string' ? g : m0; seen.set(w, (seen.get(w) ?? 0) + 1) } }
-        if (!n) throw new Error('no match in the loaded documents: not set')
-        if (!await c.ask()) refuse()
-        setNutWords(src)
-        return `set: ${n} matches in ${docs} documents; top terms: ` + [...seen].sort((x, y) => y[1] - x[1]).slice(0, 12).map(([w, k]) => w + '×' + k).join(' ') }
-      if (!await c.ask()) refuse()
-      setNutWords(''); return 'cleared' } },
+  { name: 'set-nutwords', args: 'terms[]? clear?:boolean',
+    desc: { terms: 'Strings "term=short note", as many as you like in one call. The term is the exact text as written in the documents; the note is one or two plain sentences (Markdown allowed).', clear: 'Drop the whole glossary first (omit to add to it)' },
+    detail: a => (a.clear ? '(clear)\n' : '') + (a.terms ?? []).join('\n'),
+    description: 'Gloss terms in the documents themselves, like abbr that opens: every exact occurrence of a term, in every document, becomes a clickable Nutshell link [:term] showing your short note at once. '
+      + 'Give many terms per call, e.g. ["熵=无序度的度量", "KL=两个分布差异的度量"]. Adds to the glossary (same term: the note is replaced); clear:true starts over. In memory only (gone on reload), no approval. A footnote [^term]: … written in a document wins over the glossary. '
+      + 'Returns each term with how many places it matches in the loaded documents (×0 = never appears: check the spelling).',
+    run: a => { const bad = [], pairs = (a.terms ?? []).map(s => { const x = String(s), i = x.indexOf('='), t = x.slice(0, i).trim(), n = x.slice(i + 1).trim()
+        if (i < 1 || !t || !n) bad.push(x); return [t, n] })
+      if (bad.length) throw new Error('each entry must be "term=short note": ' + bad.join(' | '))
+      if (!pairs.length && !a.clear) throw new Error('nothing to set: pass terms ["term=short note", …] or clear:true')
+      addNutWords(pairs, a.clear)
+      const texts = reader.docs.map(k => reader.text(k)).filter(t => typeof t == 'string')
+      return (a.clear ? 'cleared; ' : '') + `glossary: ${nutWords().size} terms` + (pairs.length ? ' · ' + pairs.map(([t]) => t + '×' + texts.reduce((n, x) => n + x.split(t).length - 1, 0)).join(' ') : '') } },
   { name: 'mkdir', args: 'path', desc: { path: '"/<tag>.<分类>" (e.g. /en.PNP, /short.PNP) or "/my.<目录>"' }, at: 'dir', write: true,
     description: 'Create a top-level work folder ("/name"): <tag>.<分类> (e.g. /en.PNP, /short.PNP → new doc root on finish) or /my.<目录> (→ 目录 in this root). Scratch needs none: write tmp/文.md.',
     run: async (a, c) => { if (c.p[0] in reader.cats) return 'exists: ' + c.p[0]

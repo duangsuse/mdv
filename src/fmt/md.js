@@ -218,9 +218,9 @@ export const
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
 // cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
 // cfg.mark(dom, src) decorates the bare `[:词]` links after a render (pyexpander.js) · cfg.send(text): a quick-reply link sends it as the reader's chat message · cfg.cached(note, src) → Promise<kept AI answer?>
-// cfg.words: a RegExp (pyexpander.js setNutWords) whose matches in the text become `[:词]` links on their own — group 1 (else the whole match) is the term to ask about
+// cfg.words: a RegExp (pyexpander.js addNutWords, built from cfg.gloss: term → note) whose matches in the text become `[:词]` links on their own
 // cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src, event) opens a Nutshell link (pyexpander.js; Ctrl+click: without closing its neighbours)
-, cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
+, cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, gloss: new Map(), mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
 
 const
   va‍‍‍‍‍‍rs = 'init-table'

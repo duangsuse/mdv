@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // 0-arg: watch clipboard (wl-paste --watch).   [T_ME=https://t.me/dsuse/23927] ./tools/clip.mjs
+//  * a TG message (pic marker or date banner recognised) with no title at all is cleaned and copied back to the clipboard (wl-copy).
 //  * a copied message link (t.me/…/ID) is remembered as the pending id for 10s;
 //  * the next text/html copy of a TG message is saved to doc/<分类|all>/<书名>.md when it has a title:
 //      - first line (after the TG header) contains 《书名::分类》 → that whole line is removed, or
@@ -15,7 +16,8 @@ const T = /《([^《》\n]+?)(?:\s*[:：]{2}\s*([^《》\n]*))?》/
 // header lines, any order: [ N 张图片 ] · [date] banner · "> reply" (after banner) · the 《…》 title line
 const H = /^\s*(?:\[ (\d+) 张图片 \]|(\[\d{4}\/[^\]\n]*\][^\n]*)|(>[^\n]*)|([^\n]*《[^《》\n]+》[^\n]*))[ \t]*(?:\n|$)/
 const TAG = /^\s*#(?!#)\S+(?:[ \t]+#(?!#)\S+)*[ \t]*(?:\n|$)/ // tag-only line before the title: kept in body
-const read = f => fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}
+const safe = s => s?.replace(/[\/\\\0-\x1f]/g, '_').replace(/^\.+/, '').trim() // file/dir name: no separators, no leading dots (cat '..' escaped doc/)
+const read = f =>fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}
 
 function ingest(html) {
   const code = []
@@ -34,15 +36,21 @@ function ingest(html) {
   }
   const tail = !title && /(?:^|\s)##([^\s#]\S*)\s*$/.exec(s) // …##书名::分类
   if (tail) [title, cat] = tail[1].split(/[:：]{2}/), s = s.slice(0, tail.index)
-  title = title?.replace(/[\/\\\0-\x1f]/g, '_').replace(/^\.+/, '').trim()
-  if (!title) return console.error('skip: no 《书名::分类》 line and no trailing ##title')
+  title = safe(title)
+  if (!title && !pic && !ban) return console.error('skip: not a TG message')
   const pend = read(LAST), id = Date.now() - pend.t < 10000 && pend.id
   const tags = [id && `#id:${id}`, pic && `#pic:${pic}`].filter(Boolean).join(' '), body = (lead + s).trim()
   const block = /^(<details|#{1,6}\s|[-*+>]\s|\d+\.\s|```)/.test(body) // can't share a line with tags
-  const file = path.join(DOC, cat?.trim().replace(/[\/\\]/g, '_') || 'all', title + '.md')
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(file, (tags ? tags + (block ? '\n\n' : ' ') : '') + body + '\n')
-  fs.rmSync(LAST, { force: true }); console.error('saved', file, id ? `(id ${id})` : '')
+  const out = (tags ? tags + (block ? '\n\n' : ' ') : '') + body + '\n' // same text for the file and the clipboard
+  fs.rmSync(LAST, { force: true })
+  if (!title) { // recognised TG message without a title: put the would-be file content back on the clipboard
+    const w = spawn('wl-copy', ['--type', 'text/markdown'], { stdio: ['pipe', 'ignore', 'inherit'] })
+    w.on('error', e => console.error(e.message)).stdin.end(out)
+    return console.error('no title, copied to clipboard', id ? `(id ${id})` : '')
+  }
+  const file = path.join(DOC, safe(cat) || 'all', title + '.md')
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, out)
+  console.error('saved', file, id ? `(id ${id})` : '')
 }
 
 const INDEX = path.join(DOC, 'index.json')
