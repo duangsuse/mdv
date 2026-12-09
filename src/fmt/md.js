@@ -33,6 +33,7 @@ export const
       const img = e.target.closest('img')
       if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a'))
         return cfg.zoom?.(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
+      const fig = e.target.closest('div.fig.mermaid')?.querySelector('svg'); if (fig && getSelection().isCollapsed) return cfg.zoom?.([{ html: fig.outerHTML, alt: '' }], 0)   // a diagram: the same lightbox (zoom / pan)
       const code = e.target.closest('code[data-doc]'); if (code && getSelection().isCollapsed) return cfg.open?.(code.dataset.doc)
       const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
       const a = e.target.closest('a[data-q]'); if (!a) return

@@ -16,7 +16,8 @@ const
 , User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
   onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false           // Ctrl+click: no editing, just remember where this message is
     const el = e.currentTarget; chat.hold = { el, off: el.getBoundingClientRect().top - log().getBoundingClientRect().top }; ui.flash(el, 'copied', 500) },
-  contenteditable: 'plaintext-only', spellcheck: false, title: 'Enter 提交修改 · Esc / 离开 撤销 · 双击复制'.T,
+  oncreate: v => v.dom.contentEditable = 'plaintext-only',   // not an attr: Mithril rewrites the html of a contenteditable vnode on every redraw (a click redraws), eating the edit
+  spellcheck: false, title: 'Enter 提交修改 · Esc / 离开 撤销 · 双击复制'.T,
   ondblclick: e => { e.redraw = false
     const el = e.currentTarget
     if (el.textContent !== msg.text) return    // double click while typing is just selecting a word
@@ -32,6 +33,7 @@ const
   onblur: e => { const el = e.currentTarget; e.redraw = false
     if (el.dataset.ok) return void delete el.dataset.ok
     if (!document.hasFocus()) return                                              // the window lost focus (alt-tab, devtools): keep the edit
+    if (el.textContent !== msg.text) navigator.clipboard?.writeText(el.textContent)                  // the edit is dropped: its text stays on the clipboard
     el.textContent = msg.text } }, m.trust(msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))) }
 
 , Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, tool = toolOf(call.name), shown = ask || open.has(call.id) !== !!tool?.open
@@ -135,7 +137,7 @@ const
         chat.note && m('.note', chat.note),
         chat.nutAsk && m('.note', T`:${chat.nutAsk.note}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消`),
         chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
-        (d || chat.editing) && m('textarea.draft', { value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
+        (d || chat.editing) && m('textarea.draft', { oncreate: takeFocus, onupdate: takeFocus, value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
           onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),
         m('input.say', { value: chat.input, list: 'chat-opts', placeholder: pending() ? '等待审批: >>y 全部批准 · >>n 全部拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
@@ -146,12 +148,12 @@ const
             e.preventDefault(); const el = e.currentTarget, v = chat.input
             chat.draft = [d, (v.slice(0, el.selectionStart) + p.replace(/\r\n?/g, '\n').trim() + v.slice(el.selectionEnd)).trim()].filter(Boolean).join('\n')
             chat.input = ''
-            m.redraw() },
+            m.redraw(); toDraft() },
           onkeydown: e => {
             if (e.isComposing) return
             if (e.key === 'Enter' && e.shiftKey) { e.preventDefault()
               if (chat.input.trim()) { chat.draft = [d, chat.input.trim()].filter(Boolean).join('\n')
-                chat.input = '' } }
+                chat.input = ''; toDraft() } }
             else if (e.key === 'Enter') { e.preventDefault(); submit() }
             else if (e.key === 'Backspace' && !chat.input && d) { e.preventDefault(); const l = d.split('\n'); chat.input = l.pop(); chat.draft = l.join('\n') }
             else if (e.key === 'Escape') { e.stopPropagation()
@@ -244,6 +246,8 @@ const
   [...e.currentTarget.querySelectorAll('.msg.u,.msg.a')].find(r => { const b = r.getBoundingClientRect()
     return e.clientY >= b.top && e.clientY <= b.bottom })?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: e.clientX, clientY: e.clientY })) }
 
+, toDraft = () => chat.toDraft = true
+, takeFocus = v => { if (chat.toDraft) { chat.toDraft = false; v.dom.focus() } }   // a second line was made: the input hands over to the textarea (once it is drawn)
 , free = e => { e.redraw = false; memo.settle = null }   // the reader took over the scrolling: stop holding the restored position
 
 , loadDocs = async () => { form.docs = await api.docDirs()

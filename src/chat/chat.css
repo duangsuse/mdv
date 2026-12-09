@@ -95,7 +95,7 @@
 
 /* ---- a saved session of the open document: read-only, dimmed, the divider carries the "continue" button ---- */
 .arch{display:flex;flex-direction:column;gap:.8rem}
-.arch>:not(.at){opacity:.6}
+.arch>:not(.at){opacity:.8}
 .arch .msg.u{cursor:default}
 .arch .at{cursor:default;color:var(--accent)}
 .arch .at::before,.arch .at::after{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}

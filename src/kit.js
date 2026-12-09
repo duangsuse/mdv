@@ -27,13 +27,22 @@ export const
   onremove: ({ dom, attrs: { name } }) => { if (hosts[name] === dom) { delete hosts[name]; emit('host', { name, dom: null }) } },
   view: ({ attrs: { name } }) => m('div', { class: name + '-host' }) }   // never any children of its own: the guest's root renders into it
 
-, Lightbox = { view: () => at >= 0 && (() => { const { src, alt } = list[at]
-  return m('dialog.lb', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (coarse.matches && list.length > 1 && e.target.tagName === 'IMG') { const r = e.target.getBoundingClientRect()
+, Lightbox = { view: () => at >= 0 && (() => { const { src, alt, html } = list[at]
+  return m('dialog.lb', { oncreate: v => v.dom.showModal(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (pz.moved) return void (pz.moved = false)   // the end of a drag is no click
+      if (pz.k > 1 && e.target.closest('.pz')) return                      // zoomed in: only the background closes
+      if (coarse.matches && list.length > 1 && e.target.tagName === 'IMG') { const r = e.target.getBoundingClientRect()
       return step(e.clientX < r.left + r.width / 2 ? -1 : 1) }
     close() },   // touch: tap the left / right half of the picture = previous / next, the background closes
-    onkeydown: e => { if (list.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1) } },
+    onkeydown: e => { if (e.key === '0') pzHome()
+      if (list.length > 1 && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); step(e.key === 'ArrowLeft' ? -1 : 1) } },
     onbeforeremove: v => { v.dom.classList.add('out'); return new Promise(r => setTimeout(r, 80)) } }, [
-    m('img', { src, alt }),
+    m('.pz', { oncreate: () => setTimeout(() => spot(document.elementFromPoint(...ptr)), 300),   // opened under the pointer: its piece is lit at once
+      onwheel: e => { e.preventDefault(); e.redraw = false; pzAt(e.currentTarget, pz.k * Math.exp(-e.deltaY * (e.deltaMode ? .05 : .0015)), e.clientX, e.clientY) },
+      onpointerdown: e => { e.redraw = false; if (pz.k > 1) { pz.from = [e.clientX, e.clientY, pz.x, pz.y]; pz.moved = false; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.classList.add('drag') } },
+      onpointermove: e => { e.redraw = false; if (!pz.from) return; const [cx, cy, x, y] = pz.from
+        if (Math.hypot(e.clientX - cx, e.clientY - cy) > 4) pz.moved = true
+        if (pz.moved) { pz.x = x + e.clientX - cx; pz.y = y + e.clientY - cy; pzPut(e.currentTarget) } },
+      onpointerup: e => { e.redraw = false; pz.from = null; e.currentTarget.classList.remove('drag') } }, html ? m.trust(html) : m('img', { src, alt })),
     m('.cap', [alt, list.length > 1 && m('span.n', ` ${at + 1} / ${list.length}${coarse.matches ? '' : ' · ← →'}`)]) ]) })() }
 
 export const
@@ -167,7 +176,7 @@ export const
 
 , docItem = (k, { cls, enter, pick, found } = {}) => ({
   'aria-current': k === app.left ? 'page' : null,
-  style: app.read[k] > 1 ? { '--p': app.read[k] + '%' } : null,       // reading progress: ui.css paints it behind the label
+  style: app.read[k] > 1 || k === app.left ? { '--p': (app.read[k] || 0) + '%' } : null,       // reading progress: ui.css paints it behind the label (the open one always has it: near the top its look must not flip with the 1% threshold)
   class: cx(cls, k === app.left && 'on', k === app.right && 'pv', app.pins.includes(k) && 'pin'),
   onpointerenter: e => { enter?.(); if (e.pointerType === 'mouse' && !pinHover(e, k)) app.hover(k, found, inf.timing.HOVER_MS) },
   onpointerleave: () => { app.unhover(); app.leave(inf.timing.LEAVE_MS) },
@@ -227,11 +236,71 @@ const
   if (!at || Math.abs(e.clientX - at[0]) > 2 || Math.abs(e.clientY - at[1]) > 2) app.togglePin(k)
   return true }
 
-, close = () => { at = -1 }
-, step = d => { at = (at + d + list.length) % list.length }
+, close = () => { at = -1; pzHome(); spot(null) }
+, step = d => { at = (at + d + list.length) % list.length; pzHome() }
+
+, pick = (svg, t) => { const all = q => [...svg.querySelectorAll(q)], cx = e => { const r = e.getBoundingClientRect(); return (r.left + r.right) / 2 }, fill = e => getComputedStyle(e).fill
+  const node = t.closest('.node'), eLab = t.closest('.edgeLabel'), ePath = t.closest('path[data-edge]')
+  if (node || eLab || ePath) { const edges = all('path[data-edge]'), labels = all('.edgeLabel'), nodes = all('.node')
+    const ends = p => { const m = p.getScreenCTM(), L = p.getTotalLength(); return [0, L].map(l => { const q = p.getPointAtLength(l); return [q.x * m.a + q.y * m.c + m.e, q.x * m.b + q.y * m.d + m.f] }) }
+    const on = (n, [x, y]) => { const r = n.getBoundingClientRect(); return x > r.left - 10 && x < r.right + 10 && y > r.top - 10 && y < r.bottom + 10 }
+    const labelOf = p => labels.find(l => l.querySelector(`[data-id="${CSS.escape(p.dataset.id)}"]`))
+    const ke = node ? edges.filter(p => ends(p).some(q => on(node, q))) : [ePath || edges.find(p => labelOf(p) === eLab)].filter(Boolean)
+    const kn = nodes.filter(n => n === node || ke.some(p => ends(p).some(q => on(n, q)))), kl = ke.map(labelOf)
+    return [...nodes.filter(n => !kn.includes(n)), ...edges.filter(p => !ke.includes(p)), ...labels.filter(l => !kl.includes(l))] }
+  const col = t.closest('.timeline-node, .taskWrapper, .eventWrapper, .lineWrapper')
+  if (col) { const b = col.getBoundingClientRect(), c = (b.left + b.right) / 2
+    return all('.taskWrapper, .eventWrapper, .lineWrapper, .timeline-node:not(.taskWrapper *, .eventWrapper *, .lineWrapper *)').filter(x => { const r = x.getBoundingClientRect(), m = (r.left + r.right) / 2
+      return !((m >= b.left - 1 && m <= b.right + 1) || (r.left - 1 <= c && c <= r.right + 1)) }) }
+  const lives = all('line.actor-line'), msg = t.closest('text.messageText, line[class^=messageLine]'), act = t.closest('rect.actor, text.actor, line.actor-line')
+  if (lives.length && (msg || act)) { const actors = lives.map(l => ({ x: cx(l), els: [l, ...all('rect.actor, text.actor').filter(e => Math.abs(cx(e) - cx(l)) < 4)] }))
+    const lines = all('line[class^=messageLine]'), msgs = lines.map(l => ({ els: [l, /messageText/.test(l.previousElementSibling?.getAttribute('class')) && l.previousElementSibling].filter(Boolean), r: l.getBoundingClientRect() }))
+    const touch = (m, a) => Math.abs(m.r.left - a.x) < 12 || Math.abs(m.r.right - a.x) < 12
+    const km = msg ? msgs.filter(m => m.els.includes(msg)) : []
+    const ka = msg ? actors.filter(a => km.some(m => touch(m, a))) : actors.filter(a => a.els.includes(act))
+    const keepM = msg ? km : msgs.filter(m => ka.some(a => touch(m, a))), keepA = msg ? ka : actors.filter(a => ka.includes(a) || keepM.some(m => touch(m, a)))
+    const keep = [...keepM, ...keepA].flatMap(x => x.els)
+    return [...actors, ...msgs].flatMap(x => x.els).filter(e => !keep.includes(e)) }
+  const sl = t.closest('path.pieCircle, text.slice, .legend')
+  if (sl) { const ps = all('path.pieCircle'), ts = all('text.slice'), lg = all('.legend'), key = l => fill(l.querySelector('rect'))
+    const i = sl.matches('path') ? ps.indexOf(sl) : sl.matches('text') ? ts.indexOf(sl) : ps.findIndex(p => fill(p) === key(sl)); if (i < 0) return []
+    const keep = [ps[i], ts[i], lg.find(l => key(l) === fill(ps[i]))]; return [...ps, ...ts, ...lg].filter(x => !keep.includes(x)) }
+  const task = t.closest('rect.task, text.taskText')
+  if (task) { const id = task.id.replace(/-text$/, ''); return all('rect.task, text.taskText').filter(x => x.id.replace(/-text$/, '') !== id) }
+  for (let e = t; e !== svg && !e.matches('.root,.nodes,.clusters,.subgraphs'); e = e.parentElement) {
+    const sib = [...e.parentElement.children].filter(x => !x.matches('style,defs,marker,title,desc,metadata')); if (sib.length < 3) continue
+    return sib.filter(x => x !== e) }
+  return [] }
+
+, spot = t => { const svg = t?.closest?.('.fig.mermaid svg, .lb .pz svg'), next = svg ? pick(svg, t) : []
+  for (const e of dimmed) if (!next.includes(e)) { e.classList.remove('mmd-dim'); dimmed.delete(e) }
+  for (const e of next) { e.classList.add('mmd-dim'); dimmed.add(e) } }
+
+, pzPut = el => { const lx = Math.max(0, (el.offsetWidth * pz.k - innerWidth) / 2), ly = Math.max(0, (el.offsetHeight * pz.k - innerHeight) / 2)
+  pz.x = clamp(pz.x, lx); pz.y = clamp(pz.y, ly)
+  el.classList.toggle('z', pz.k > 1); el.style.transform = pz.k === 1 ? '' : `translate(${pz.x}px,${pz.y}px) scale(${pz.k})` }
+
+, pzAt = (el, k, cx, cy) => { k = Math.max(1, Math.min(8, k)); const f = k / pz.k, px = cx - innerWidth / 2, py = cy - innerHeight / 2
+  pz.x = px - (px - pz.x) * f; pz.y = py - (py - pz.y) * f; pz.k = k; pzPut(el) }
+
+, pzHome = () => { Object.assign(pz, { k: 1, x: 0, y: 0, from: null, moved: false }); document.querySelector('.lb .pz')?.style.removeProperty('transform') }
+
+const
+  va‍‍‍‍rs = 'init'
+// Mermaid spotlight (in the text and in the lightbox): what is under the pointer stays, what does not belong to it steps back (.mmd-dim). By meaning, per kind of diagram:
+// graph kinds (flowchart, state, class, er, mindmap): the node, the edges that end at it (found by geometry: their ends sit on its box), those edges' labels and the nodes at their other ends · an edge: itself, its label, its two nodes ·
+// timeline: the column (a period and its events, the section header over it; a section header: all its columns) · sequence: a message (text + line) with the two participants, a participant (box, lifeline) with its messages and their peers ·
+// pie: slice + its figure + its legend row · gantt: a task's bar + text · anything else: the first level with 3+ siblings above the target.
+, dimmed = new Set()
+
+const
+  va‍‍‍‍‍rs = 'init-table'
+, ptr = [0, 0]
+// lightbox pan / zoom: the wheel zooms around the pointer (1–8×), a drag pans while zoomed (the picture's edge stops at the screen's), 0 resets. shortcut: no pinch on touch, no double click (a click closes)
+, pz = { k: 1, x: 0, y: 0, from: null, moved: false }
 
 export const
-  va‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍rs = 'init-table'
 // ---- inf: the parameters that hold still, in one place (UPPER_CASE = a constant · lower case = worked out from the reader's root) ----
 , inf = {
   // chat · how a reply is made
@@ -308,7 +377,7 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
 , slot = { present: false, ready: false, full: false }
 
 const
-  va‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
 // Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
 , secsMemo = new Map()
 // ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
@@ -322,7 +391,7 @@ const
 , placed = new WeakMap()   // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
 
 const
-  va‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍‍rs = 'init-table'
 , CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
 , BAND = 20
 , SOFT = 2.5
@@ -346,7 +415,7 @@ function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('
   for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 
 let
-  va‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍rs = 'initial'
 // ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
 // showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
 // a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
@@ -372,7 +441,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|P
 docs.retryMs = inf.timing.RETRY_MS
 
 export const
-  va‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
 , reader = {
   get left() { return app.left },                                             // the document open in the left pane
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
@@ -389,4 +458,6 @@ export const
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
 , ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 
-cfg.zoom = (imgs, i) => { list = imgs; at = i }
+cfg.zoom = (imgs, i) => { list = imgs; at = i; pzHome() }
+addEventListener('pointermove', e => { ptr[0] = e.clientX; ptr[1] = e.clientY }, true)
+addEventListener('pointerover', e => { if (e.pointerType === 'mouse') spot(e.target) }, true)

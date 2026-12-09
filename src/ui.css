@@ -160,12 +160,17 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 }
 
 /* ---- image lightbox (lightbox.js): the settings dialog's backdrop and pop ---- */
-.lb{width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;border:0;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center;animation:vt-pop .11s both;cursor:zoom-out}
+.lb{width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;border:0;overflow:hidden;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center;animation:vt-pop .11s both;cursor:zoom-out}
 .lb::backdrop{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(3px);animation:tint .11s both}
 .lb.out,.lb.out::backdrop{animation-duration:.08s;animation-direction:reverse}
 .lb img{max-width:94vw;max-height:86dvh;object-fit:contain;border-radius:8px;box-shadow:0 12px 40px #0006}
 .lb .cap{position:fixed;left:0;right:0;bottom:.9rem;padding:0 1rem;text-align:center;font:12px var(--mono);color:var(--dim)}
 .lb .n{opacity:.8}
+.lb .pz{transition:transform .12s ease-out;touch-action:none}.lb .pz.z{cursor:grab}.lb .pz.drag{transition:none;cursor:grabbing}
+.lb .pz svg{display:block;box-sizing:content-box;width:min(94vw,1200px);max-width:none!important;height:auto;max-height:86dvh;padding:1rem;border-radius:8px;background:var(--bg);box-shadow:0 12px 40px #0006}
+/* a mermaid diagram (in the text and in the lightbox): the piece under the pointer stays, its peers step back (kit.js spot) */
+.md .fig.mermaid svg *,.lb .pz svg *{transition:opacity .15s}
+.mmd-dim{opacity:.3}
 
 /* ---- print: the open article alone, on paper colours, every folded quote open ---- */
 @media print{

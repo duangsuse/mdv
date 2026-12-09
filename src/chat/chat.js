@@ -9,7 +9,7 @@ import { inf, reader, slot, chatDoc, ui } from '../kit.js'
 import { sh } from '../io/sh.js'
 import { accept, made } from '../io/changes.js'
 import { api, parts, toMd, fromMd } from './chat-api.js'
-import { labelOf } from './chat-tools.js'
+import { labelOf, toolOf } from './chat-tools.js'
 
 const
   va‍rs = 'fn'
@@ -40,6 +40,9 @@ const
   return { md: toMd(t), good: t.good || '', at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
     snip: last ? parts(last.text).filter(p => p.text != null).map(p => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 100) : '' } }
 
+// the glossary is in memory only: a session taken up again gets it back by replaying its own `set-nutwords` calls (their fences are in the saved text)
+, regloss = msgs => { for (const x of msgs) if (x.role === 'assistant') for (const p of parts(x.text)) if (p.json?.name === 'set-nutwords') try { toolOf('set-nutwords').run(p.json.args ?? {}) } catch {} }
+
 , stash = () => { if (!session.msgs.length) return false
   const s = snapOf(session)
   chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT)
@@ -55,7 +58,7 @@ const
 
 , swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s)
   stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
-  const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good })
+  const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good }); regloss(r.msgs)
   api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
 
 // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
@@ -80,7 +83,7 @@ const
   api.find(doc).then(r => { archives.set(doc, r && { ...r, msgs: r.msgs.map(x => ({ ...x, id: ++uid })) }); m.redraw() }).catch(() => {}) }
   return archives.get(doc) }
 
-, resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.path })
+, resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.path }); regloss(a.msgs)
   keep(); say(T`继续对话 · chat/${a.path}.md`); stick(); m.redraw() }
 
 , pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
@@ -126,7 +129,7 @@ const
 , params = new URLSearchParams(location.search)
 // What the reader keeps between visits (localStorage, written on assignment): the model list `>>sw` picks from is the presets (inf.MODELS) with the reader's changes on top
 // ({add: [{id, short}], rm: [preset ids]}: only the changes, so new presets still arrive), and the `>>` prompts.
-, prefs = Object.defineProperties({}, stored({ models: { add: [], rm: [] }, prompts: [], model: '', top: null }, lsKey))
+, prefs = Object.defineProperties({}, stored({ models: { add: [], rm: [] }, prompts: [], model: '', top: null, draft: '' }, lsKey))   // draft: the textarea of the send area, kept over a reload
 
 const
   va‍‍‍rs = 'init-table'
@@ -135,7 +138,7 @@ const
   get setup() { return reader.settings }, set setup(v) { reader.settings = v },   // the settings dialog is the reader's; this part of it shows while it is open
   model: params.get('chat') || models().find(x => x.id === prefs.model)?.id || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
   fold: false, hold: null, follow: { on: true },                           // fold: Ctrl held, assistant messages collapse · hold: {el, off} the Ctrl-clicked message · follow: the log sticks to its bottom
-  input: '', draft: '', effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
+  input: '', get draft() { return prefs.draft }, set draft(v) { prefs.draft = v }, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
   effortDefault: localStorage['mdv.effort'] || null,                        // >>H with nothing after it
   nutAsk: null,                                                             // {note, ok}: a Nutshell link was right-clicked, the next Enter in the input is its hint (ok(text); null = cancelled)
   note: '', clock: null,                                                    // clock: ms since the running reply started (or how long the last one took)
@@ -158,7 +161,7 @@ let
 , lastTop = 0
 , cycle = { key: '', n: 0 }
 
-api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' });
+api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }), regloss(r.msgs);
   if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }
   ;
   m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
