@@ -14,8 +14,10 @@
 //   补全弹窗    menu — 搜索框下的补全菜单（聊天输入框用原生 <datalist>，安卓键盘会当成建议）
 //   聊天接缝    Host / hostOf（聊天挂载点）· slot（聊天告诉阅读器的状态）· chatDoc（聊天坐在哪篇文档旁）·
 //               reader（聊天眼中的阅读器：当前文档、分类、固定、打开、搜索，并带上 docs.js 对文档集的改动）· ui（聊天用的 DOM 小工具合集）
-//   其他        iconfont（图标字体，用到才加载）· Lightbox（图片灯箱，md.js 经 cfg.zoom 调用）
-import { cx, narrow, coarse, titleOf, catOf, emit } from './util.js'
+//   灯箱        Lightbox（md.js 经 cfg.zoom 调用：图片，或 mermaid 图）— 滚轮缩放 · 拖动平移 · 0 复位（pzAt / pzPut / pzHome）·
+//               spot / pick（mermaid 图按语义高亮：流程图节点+连线、时间线列、时序图消息/参与者、饼图、甘特图，其余变暗）
+//   其他        iconfont（图标字体，CDN 锁版本 + SRI，用到才加载）
+import { cx, narrow, coarse, titleOf, catOf, emit, sheet } from './util.js'
 import { app, root, index, ns, lsKey } from './store.js'
 import { docs } from './io/docs.js'
 import { unfoldAll, cfg } from './fmt/md.js'
@@ -206,11 +208,8 @@ export const
 , hostOf = name => hosts[name] ?? null
 // Where the chat sits, derived (never stored): beside the left doc while no preview is open; on phones, fullscreen over the open one. '' = not shown.
 , chatDoc = () => !slot.ready || !app.left ? '' : narrow.matches ? (slot.full ? app.right || app.left : '') : app.right ? '' : app.left
-
 // The icon font (Font Awesome 7 from the CDN, `<i class="fa-solid fa-moon">`): loaded the first time something shows an icon (the site's logos, the settings dialog's links)
-, iconfont = () => { if (document.querySelector('link[data-icons]')) return
-  const l = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css', crossOrigin: 'anonymous', integrity: 'sha384-rWj9FmWWt3OMqd9vBkWRhFavvVUYalYqGPoMdL1brs/qvvqz88gvLShYa4hKNyqb' })
-  l.setAttribute('data-icons', ''); document.head.append(l) }
+, iconfont = () => sheet('https://cdn.bootcdn.net/ajax/libs/font-awesome/7.0.1/css/all.min.css', 'sha384-rWj9FmWWt3OMqd9vBkWRhFavvVUYalYqGPoMdL1brs/qvvqz88gvLShYa4hKNyqb')
 
 const
   va‍‍‍rs = 'fn'
@@ -292,12 +291,42 @@ const
 // timeline: the column (a period and its events, the section header over it; a section header: all its columns) · sequence: a message (text + line) with the two participants, a participant (box, lifeline) with its messages and their peers ·
 // pie: slice + its figure + its legend row · gantt: a task's bar + text · anything else: the first level with 3+ siblings above the target.
 , dimmed = new Set()
+// Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
+, secsMemo = new Map()
+// ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
+// Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
+// is ours. It accumulates, maps to an offset that is soft for the first 4rem (÷2.5) and ×20 stiffer after, and on release
+// springs back as (x0 + v0·amplitude·t)·e^(−stiffness/period·t), at most 1 s (v0 zeroed after 100 ms of stillness).
+// The document slides (never stretches) and the edge glows in the accent colour.
+, reduced = matchMedia('(prefers-reduced-motion: reduce)')
+// The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
+// memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }. `at` is asked on create and on each update until it answers once.
+, placed = new WeakMap()   // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
 
 const
   va‍‍‍‍‍rs = 'init-table'
 , ptr = [0, 0]
 // lightbox pan / zoom: the wheel zooms around the pointer (1–8×), a drag pans while zoomed (the picture's edge stops at the screen's), 0 resets. shortcut: no pinch on touch, no double click (a click closes)
 , pz = { k: 1, x: 0, y: 0, from: null, moved: false }
+, CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
+, BAND = 20
+, SOFT = 2.5
+, AMPLITUDE = .31
+, PERIOD = 1.6
+, RETURN_MS = 1000
+, ZERO_V_MS = 100
+, MAX_V = 6000
+// ---- the chat seam ----
+// The chat (chat.js, chat-run.js, chat-cmds.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it reaches the reader only through this file (`reader`, `slot`, Host, ui …) and takes the shared helpers (util.js, store.js, fmt/md.js) from where they are defined, and nothing of the reader imports it (index.html just loads it).
+// The events are util.js's `emit` / `on` (store.js emits 'pin' itself).
+// The two share
+//   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its part of the settings dialog);
+//            the guest mounts its own Mithril root in it (hostOf / the 'host' event). Mithril redraws every root together.
+//   files  — sh.js: documents, saved topics
+//   events — emit / on, DOM CustomEvents "mdv:<type>" on window:
+//              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' (the TLDR button, phones) · 'settings' 'done' (the dialog's 完成: the chat saves its part) · 'host' {name, dom | null}
+// and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
+, hosts = {}
 
 export const
   va‍‍‍‍‍‍rs = 'init-table'
@@ -332,11 +361,13 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable (reader can open one via >>set or right-clicking TLDR).`,
   NUT: '# NUT\nThe reader clicked ":词❓" in the quoted passage below (prev / current / next line; an optional reader hint follows). Answer strictly for this passage, in the reader\'s language, as one short self-contained markdown note (up to 120 words, single paragraph when possible; no headings, no preamble, no Nutshell links, no [[L...]] anchors): define a term as used here, or answer a question directly. Use read-only tools only if a lookup is needed.',
   ANCHOR: '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.',
-  // reading fonts (picked in the settings dialog, set as --read in md.css): FONTS.EN = Latin faces shipped in vendor/fonts (@font-face in md.css) [family, what it is] · FONTS.CJK = Chinese faces loaded from a CDN on first pick [label, family, stylesheets]
+  // reading fonts (picked in the settings dialog, set as --read in md.css): FONTS.EN = Latin faces shipped in vendor/fonts (@font-face in md.css) [family, what it is] · FONTS.CJK = Chinese faces loaded from a CDN on first pick [label, family, [[stylesheet, SRI]…]]
   FONTS: { EN: [['Lexend', 'sans · easy reading'], ['Literata', 'serif'], ['Atkinson Hyperlegible Next', 'sans · high legibility'], ['Nunito', 'rounded sans']],
-    CJK: [['思源宋体', 'Noto Serif SC', ['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5/400.css', 'https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5/700.css']],   // split by unicode-range: only the pieces a page uses are fetched
-      ['霞鹜新致宋', 'LXGW Neo ZhiSong', ['https://cdn.jsdelivr.net/npm/lxgw-neo-zhisong-webfont@1.0.0/style.css']],                                                                // one 4.4 MB file, regular only (the service worker keeps it after the first load)
-      ['霞鹜文楷', 'LXGW WenKai', ['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css', 'https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-bold.css']]] },
+    CJK: [['思源宋体', 'Noto Serif SC', [['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/400.css', 'sha384-UefTnjb2Zzhl5b+PHyEiGvZNneiO8tMBoAbo03a/MB3cqypVc4/ecnKMw2SdAfeA'],   // split by unicode-range: only the pieces a page uses are fetched
+        ['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/700.css', 'sha384-oKzFJLqQAVSo0Xo48unbsoQ0/G4g2ZbPSTTG0Xq5nxu2KUzN6B1Bp/jKROkq7ntE']]],
+      ['霞鹜新致宋', 'LXGW Neo ZhiSong', [['https://cdn.jsdelivr.net/npm/lxgw-neo-zhisong-webfont@1.0.0/style.css', 'sha384-a6XSu+k1ms+okJbscjPqDf2k8fyiTWH9fNhU/y7CT5YbEXCrhTiCoM8dkN3UfgPi']]],   // one 4.4 MB file, regular only (the service worker keeps it after the first load)
+      ['霞鹜文楷', 'LXGW WenKai', [['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css', 'sha384-usAwS4GuP3EymPRjfL7yc7ZFZZl45NeR7Lbl/krLMVINoRHVKYgQG/6WTGXNyNOH'],
+        ['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-bold.css', 'sha384-wvyC9BCHtJEZ8WmLkhXV9p66P71K/TY9GjKAotcuTWdws6Bxynnh1tNPyc5+N9yA']]]] },
   // chat · models and services
   MODELS: [                            // the presets `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
     { id: 'google/gemini-4-neon', short: 'neon' },
@@ -375,47 +406,11 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
 
 // slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
 , slot = { present: false, ready: false, full: false }
-
-const
-  va‍‍‍‍‍‍‍rs = 'init'
-// Expected reading time of a loaded document, in seconds (0 until it is loaded) · and as the drawer's label
-, secsMemo = new Map()
-// ---- scroll areas: elastic overscroll + scroll memory, for any scroller whose first child is its content ----
-// Overscroll after TDesktop (ElasticScroll): scrolling itself stays native; only a push past an edge (wheel / touch)
-// is ours. It accumulates, maps to an offset that is soft for the first 4rem (÷2.5) and ×20 stiffer after, and on release
-// springs back as (x0 + v0·amplitude·t)·e^(−stiffness/period·t), at most 1 s (v0 zeroed after 100 ms of stillness).
-// The document slides (never stretches) and the edge glows in the accent colour.
-, reduced = matchMedia('(prefers-reduced-motion: reduce)')
-// The attrs to spread on a scroller. With `memo` it also goes back to where it was left:
-// memo = { at: () => top | null (content not there yet), save: (top, fraction 0…1 | null while settling) => … }. `at` is asked on create and on each update until it answers once.
-, placed = new WeakMap()   // dom → when it was put back: scrolls while the layout settles (folding quotes, fonts) say nothing about reading
-
-const
-  va‍‍‍‍‍‍‍‍rs = 'init-table'
-, CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
-, BAND = 20
-, SOFT = 2.5
-, AMPLITUDE = .31
-, PERIOD = 1.6
-, RETURN_MS = 1000
-, ZERO_V_MS = 100
-, MAX_V = 6000
-// ---- the chat seam ----
-// The chat (chat.js, chat-run.js, chat-cmds.js, chat-view.js, chat-tools.js, chat-api.js, changes.js) is a guest: it reaches the reader only through this file (`reader`, `slot`, Host, ui …) and takes the shared helpers (util.js, store.js, fmt/md.js) from where they are defined, and nothing of the reader imports it (index.html just loads it).
-// The events are util.js's `emit` / `on` (store.js emits 'pin' itself).
-// The two share
-//   divs   — the reader renders an empty m(Host, {name}) where the guest goes ('chat': beside the open document · 'chat-setup': its part of the settings dialog);
-//            the guest mounts its own Mithril root in it (hostOf / the 'host' event). Mithril redraws every root together.
-//   files  — sh.js: documents, saved topics
-//   events — emit / on, DOM CustomEvents "mdv:<type>" on window:
-//              reader → chat: 'pin' {k, on} (a document was pinned / unpinned) · 'chat' 'main' (the TLDR button, phones) · 'settings' 'done' (the dialog's 完成: the chat saves its part) · 'host' {name, dom | null}
-// and nothing else: whatever else the guest does to the reader goes through `reader`, and what the reader needs to know of the guest is `slot`.
-, hosts = {}
 function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
   for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 
 let
-  va‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍rs = 'initial'
 // ---- veil: where a reply's anchors point, in one full-screen SVG (its styles are the chat's: chat.css) ----
 // showVeil([{from, box, pane}]) — DOMRects: the anchor in the chat, its passage in the document, the pane that holds it. Each link gets the next colour of inf.PALETTE:
 // a curve from the anchor to the passage and, when the passage is on screen, a faint box over it. Boxes that overlap: the smaller one stays whole, the bigger one is cut open
@@ -441,7 +436,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|P
 docs.retryMs = inf.timing.RETRY_MS
 
 export const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍‍rs = 'init-table'
 , reader = {
   get left() { return app.left },                                             // the document open in the left pane
   get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md

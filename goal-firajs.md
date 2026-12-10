@@ -2,7 +2,7 @@
 
 ## 定位与闭环
 
-开发零构建（no-build）、发布期可临时脱糖、纯 ESM、以 `acorn` 单依赖为底座的 AI-Native 静态 JS 工程闭环（入口 `./tools/js-fira` + `./tools/lib/{ast,layout,query}.cjs`）。把传统 TS + ESLint + Prettier + Bundler 的职责拆为三层：
+开发零构建（no-build）、发布期可临时脱糖、纯 ESM、以 `acorn` 单依赖为底座的 AI-Native 静态 JS 工程闭环（入口 `./tools/fira-js` + `./tools/lib/{ast,layout,query}.cjs`）。把传统 TS + ESLint + Prettier + Bundler 的职责拆为三层：
 
 1. **确定性机械规范（`pre-commit` 自动执行）**：`check` 门禁 + `fmt --write` 文本切片排版 + 注释守恒校验。
 2. **结构化静态体检（CLI 喂给 Claude）**：`deps` / `exports` / `size` / `outline`，直接支持 `.html` 内联 `<script>`（空白填充保留原行号），输出紧凑文本与 `--json`。
@@ -11,13 +11,13 @@
 ```mermaid
 flowchart LR
   Write["写代码 (人 / Claude)"] --> Pre["pre-commit"]
-  Pre --> Check["js-fira check<br/>解析 / 哨兵 / 可变性 / 私有状态_ / imported: / TDZ / 环 / 遮蔽"]
-  Check --> Fmt["js-fira fmt --write<br/>关键字归一化 → 顶层分型重排 → export 列表 → 注释守恒"]
+  Pre --> Check["fira-js check<br/>解析 / 哨兵 / 可变性 / 私有状态_ / imported: / TDZ / 环 / 遮蔽"]
+  Check --> Fmt["fira-js fmt --write<br/>关键字归一化 → 顶层分型重排 → export 列表 → 注释守恒"]
   Fmt --> Commit["git commit"]
-  Commit --> Post["post-commit<br/>js-fira outline"]
+  Commit --> Post["post-commit<br/>fira-js outline"]
   Post --> AI["Claude 读 dup-class / up / down / stays<br/>询问人后 amend"]
-  Write -. 平时按需 .-> Q["js-fira deps / exports / size<br/>模块依赖 · 环 · 死导入 · 拆分热点"]
-  Write -. 发布构建 .-> Run["js-fira run vite build<br/>临时脱糖 args→class → 执行命令 → 还原文件"]
+  Write -. 平时按需 .-> Q["fira-js deps / exports / size<br/>模块依赖 · 环 · 死导入 · 拆分热点"]
+  Write -. 发布构建 .-> Run["fira-js run vite build<br/>临时脱糖 args→class → 执行命令 → 还原文件"]
 ```
 
 核心设计取舍：
@@ -42,8 +42,8 @@ flowchart LR
 | 循环依赖 / 缺失导入 | 进 `check` 门禁 | `function` 改写成箭头后失去提升，这是改写的前提 |
 | 局部遮蔽 | `check` 加 `no-shadow`（豁免哨兵名） | 仓库历史 `6b1df4b` 已出现局部 `log` 遮蔽顶层 `log()` |
 | ASI | `fmt` 在以 `(` `[` `` ` `` `/` `+` `-` 开头的裸语句前补 `;` | 静默改语义且仍能通过 `parse()` |
-| `args` 工厂类 | `const va‍rs = 'args'` 写 `(A, B) => new class { … }`；开发直跑，发布由 `js-fira run` 脱糖为标准 `class` | 免去 `constructor` 与 `this.#x` 样板，开发保持零构建，生产消除每次实例化新建类与闭包的开销 |
-| `js-fira run` | 临时原地改写需脱糖的文件，命令结束（含失败与信号中断）后还原 | 不引入源码/产物双目录与构建缓存，保持仓库里始终是原生可运行源码 |
+| `args` 工厂类 | `const va‍rs = 'args'` 写 `(A, B) => new class { … }`；开发直跑，发布由 `fira-js run` 脱糖为标准 `class` | 免去 `constructor` 与 `this.#x` 样板，开发保持零构建，生产消除每次实例化新建类与闭包的开销 |
+| `fira-js run` | 临时原地改写需脱糖的文件，命令结束（含失败与信号中断）后还原 | 不引入源码/产物双目录与构建缓存，保持仓库里始终是原生可运行源码 |
 | 私有模块状态 | 非导出的 `init` / `init-mut` / `init-mut-subtree` 必须 `_` 前缀，由 `check` 拦截、不自动改名 | 在函数体内一眼区分模块级状态与局部变量，补足 `export { … }` 的可见性信号；豁免 `view`/`args`/`fn`/`fn-delayed`/`init-table` 避免污染 `{ flash, paneOf }` 门面对象简写与常量名 |
 | `fn-delayed` | 顶层 `async` 函数归入 `fn-delayed`；手写放进该类的返回 Promise 普通函数 `fmt` 保留不降级 | I/O 与异步边界视觉分离，`rg "rs = 'fn"` 搜全函数、`rg "rs = 'fn-delayed'"` 搜全部异步入口；避免强行 `async` 破坏 Promise 缓存去重 |
 | `imported:` 块 | 模块加载副作用统一收拢在文件尾部的 `imported: { … }` 或 `imported: await (async () => { … })()` | 声明区与执行区彻底分离，消除 `init*` 被裸语句切碎；标签语法天然免疫 ASI；`rg '^imported:'` 一键搜全仓加载副作用 |
@@ -105,7 +105,7 @@ imported: {
 }
 ```
 
-`node tools/js-fira fmt --write` 之后：
+`node tools/fira-js fmt --write` 之后：
 
 ```js
 import { app } from './store.js'
@@ -239,9 +239,9 @@ src/foo.js:52:0: 'load()' reads '_mounted' declared later at line 60 (TDZ risk)
 
 ---
 
-## `args` 类与构建期脱糖（`js-fira run`）
+## `args` 类与构建期脱糖（`fira-js run`）
 
-用闭包参数 + 匿名类表达式写出无样板的值对象 / 轻量类，开发期浏览器原生直跑，发布期由 `js-fira run <cmd>` 临时脱糖为标准顶层 `class` 再交由构建工具打包。
+用闭包参数 + 匿名类表达式写出无样板的值对象 / 轻量类，开发期浏览器原生直跑，发布期由 `fira-js run <cmd>` 临时脱糖为标准顶层 `class` 再交由构建工具打包。
 
 ### 写法与脱糖结果
 
@@ -265,7 +265,7 @@ const
   }
 ```
 
-`js-fira run vite build` 期间临时改写为：
+`fira-js run vite build` 期间临时改写为：
 
 ```js
 class _Pair {
@@ -304,7 +304,7 @@ const
    - 静态跟踪边界：跟踪直接由 `Name(…)` 初始化的绑定及显式可知来源（如同类方法返回）；无类型 JS 下跨动态别名/不透明对象的解绑无法 100% 静态穷举，作为规则契约禁止。
 3. **不依赖方法可枚举性**：dev 下箭头字段在实例自有属性上可枚举，prod 下原型方法不可枚举；禁止对 `args` 实例执行 `Object.keys` / `{ ...p }` / `JSON.stringify`。
 
-### `js-fira run <cmd>` 临时改写与还原
+### `fira-js run <cmd>` 临时改写与还原
 
 1. 扫描目标源码（如 `src/`），仅收集包含 `args` 段的待脱糖文件；若检测到上次异常中断残留的还原清单，先报错或按 `--recover` 还原，不叠加二次改写。
 2. 将待改写文件的原始字节写入临时备份清单（带路径与内容快照），原地写入脱糖结果。
@@ -370,7 +370,7 @@ const
 
 ## 演进优先级（Checklist）
 
-1. **补齐 `js-fira check` 门禁**
+1. **补齐 `fira-js check` 门禁**
    - 缺失导入（`unresolved`）与静态循环依赖（`cycles`）升级为门禁失败项。
    - 局部遮蔽顶层 `fn` / `fn-delayed` / `import` 的 `no-shadow`。
    - 私有模块状态（非导出 `init` / `init-mut` / `init-mut-subtree`）强制 `_` 前缀。
@@ -384,8 +384,8 @@ const
    - `'initial'` → `'init-mut'`；有变更调用的顶层名字移入 `'init-mut-subtree'`；非导出模块状态补 `_` 前缀；散落的顶层副作用语句（含 `src/store.js` 的顶层 `await` 与 `ns`）收拢进尾部 `imported:`；函数内有重绑定或变更调用的声明加 `mu‍t`；`refs` 与 4 处参数重绑定手改。此后只走显式声明。
 5. **先试点再推全仓**
    - 在 1–2 个文件实测 Claude 多轮编辑的撞墙率，再决定全仓推行与「属性赋值是否强制」。
-6. **`args` 门禁与 `js-fira run` 脱糖**
-   - `check` 拦截 `args` 方法内 `function` 与方法解绑；`js-fira run` 实现临时原地脱糖、子进程透传与 `finally`/信号级文件还原。
+6. **`args` 门禁与 `fira-js run` 脱糖**
+   - `check` 拦截 `args` 方法内 `function` 与方法解绑；`fira-js run` 实现临时原地脱糖、子进程透传与 `finally`/信号级文件还原。
    - fixture 覆盖 dev/prod 输出一致性、嵌套局部遮蔽、多行方法、`SIGINT` / 子进程失败后工作区字节级还原。
 7. **轻量模块契约 + 工具自测**
    - 核心状态模块顶部约定固定注释（如 `@typedef` / `// shape:`）并由 `outline` / `exports` 摘录，防跨文件字段漂移。

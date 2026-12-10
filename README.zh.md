@@ -88,10 +88,12 @@ python3 -m http.server 8765
 
 应用自身代码的离线缓存（`sw.js` 的 `CACHE`）由提交钩子改名，升级时旧缓存会被删除；文档、`index.json`、字体放在另一个不带版本号的缓存里，升级不丢。克隆后执行一次 `git config core.hooksPath .githooks`。
 
+**单文件版**：`./tools/pkg.sh` 生成 `chat/mdv.htm`（约 0.9 MB：全部代码、样式、西文字体、`*.tsv` 都内联，同时内嵌一份 `sw.js`），放到 `doc/` 旁边即可。离线缓存需要页面同目录有 `sw.js`：在设置（右键 `TLDR`）的「离线 sw.js」一行可看到网站与所打开文件夹里的 `sw.js` 是否为此版，点按钮即写入（打开站点目录即可）。katex、mermaid、中文字体、图标字体仍按需从 CDN 加载，版本锁定并带 SRI 校验。没有 WebGPU 时代码块改用 sugar-high 高亮（按 ```py / ```bash / ```yml 等语言名，未标注则猜测）。
+
 常用链接参数：
 
 - `#分类/标题`：直达指定文章
-- `?lang=en`：切换界面语言（默认跟随浏览器，读取根目录 `<lang>.tsv`）
+- `?lang=en`：切换界面语言（默认跟随浏览器，读取根目录 `<lang>.tsv`：表头 `key⇥disp⇥lit`，每行一条界面文字，以 `lit`（中文原文，`{}` 表示插值位）为键查找；`key` 只是 7 位哈希，用于多语对照；`node tools/fira-js tsv` 列出全部字面量并检查所有 `*.tsv`（有未翻译项则退出码为 1），`--write` 同步文件，`--watch` 在你编辑 `disp` 时自动修正 key、为新字面量补行；`fira-js check` 也会做同样的检查）
 - `?mdroot=doc-{}`：指定文档目录，`{}` 按当前语言依次尝试 `doc-en/` 等并回退到 `doc/`；`?mdroot=gh/user/repo[@ref]/doc-{}` 从 GitHub 读取（`<lang>.tsv` 取自 `gh/user/repo[@ref]/`）
 - `?chat=google/gemini-4-neon`：指定默认对话模型
 - `?chat=no`：不加载 Chat（代码和样式都不请求），只剩阅读器；手机上点 TLDR 直接切换折叠

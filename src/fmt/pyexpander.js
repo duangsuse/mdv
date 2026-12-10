@@ -2,6 +2,7 @@
 // answer to the link text; boxes nest. md.js only parses; it hands the click over through cfg.expand. The other expanders (a runnable python block, goal-pyassist.md) belong here too.
 import { cfg, fill, render, renderNow, reduced, glide } from './md.js'
 import { reEsc } from '../util.js'
+import { T } from '../store.js'
 import { reader } from '../kit.js'
 import { sh } from '../io/sh.js'
 import { save } from '../io/changes.js'
@@ -73,7 +74,7 @@ const
 
 // "写入脚注": the AI's answer to a bare `[:词]` becomes the document's own `[^词]: …` (noteOf finds it next time). Several paragraphs are joined with <br><br> because a blank line would end the definition, and quikdown shows what follows it.
 , saveNote = async (key, ref, md) => {
-  if (await sh.state() !== 'granted') throw new Error('没有打开文件夹 · >>set'.T)
+  if (await sh.state() !== 'granted') throw new Error(T`没有打开文件夹 · >>set`)
   const file = reader.root + key + '.md', before = await sh.read(file); if (before.text == null) throw new Error('not found: ' + key)
   const def = `[^${ref}]: ` + md.trim().replace(/\n\s*\n/g, '<br><br>\n').replace(/\n/g, '\n  '), re = defOf(ref)
   const next = re.test(before.text) ? before.text.replace(re, () => def) : before.text.replace(/\s*$/, '') + '\n\n' + def + '\n'      // saved before (or written by hand): that definition is replaced, not doubled
@@ -177,9 +178,9 @@ const
     if (!b) { b = box._save = Object.assign(document.createElement('button'), { className: 'nut-save', title: '[^' + ref + ']: …' })
       b.onclick = async () => { b.disabled = true
         try { await saveNote(box._key, ref, box._md)
-          b.textContent = '✓ ' + '已写入'.T } catch (e) { b.disabled = false; b.textContent = '⚠ ' + (e.message || e) } }
+          b.textContent = '✓ ' + T`已写入` } catch (e) { b.disabled = false; b.textContent = '⚠ ' + (e.message || e) } }
       box.append(b) }
-    b.disabled = false; b.textContent = '写入脚注'.T }
+    b.disabled = false; b.textContent = T`写入脚注` }
   const unwait = box._unwait = () => a.classList.remove('wait'), wait = () => a.classList.add('wait')                    // while the AI is asked the mark pulses
   function around() { const sib = k => { let e = blk[k]
       while (e?.classList?.contains('nut-box')) e = e[k];
@@ -191,7 +192,7 @@ const
   m.redraw()
   try { let md, gen = false
     if (ref != null) { md = noteOf(doc, ref)
-      if (md == null) { if (!cfg.gen) throw new Error('AI 未配置 · 右键 TLDR'.T)
+      if (md == null) { if (!cfg.gen) throw new Error(T`AI 未配置 · 右键 TLDR`)
         const lines = ctx, ask = async o => { const ctl = box._abort = new AbortController()
           wait()      // no such footnote: the AI is asked in the chat, the lines around the link beside it; the answer is remembered
           try { return await cfg.gen(ref, doc, t => { unwait(); show(renderNow(t, true)) }, ctl.signal, { key: box._key, around: lines, ...o }) } finally { unwait() } }
@@ -201,7 +202,7 @@ const
           const extra = await cfg.hint?.(ref, box._extra ?? ''); if (extra == null || !box.isConnected) return
           box._abort?.abort(); box._extra = extra
           try { box._md = await ask({ fresh: true, extra }); show(render(box._md), true); save() } catch (x) { fail(x) } }
-        const hint = Object.assign(document.createElement('small'), { className: 'nut-hint', textContent: '(右键重生成)'.T })
+        const hint = Object.assign(document.createElement('small'), { className: 'nut-hint', textContent: T`(右键重生成)` })
         a.append(hint)
         box._clean = () => hint.remove()      // the small print after the link
         a.oncontextmenu = box.oncontextmenu = again
@@ -224,6 +225,7 @@ const
 const
   va‍‍‍rs = 'init'
 , seen = new Set()   // :visited — what was opened this session (a term or a target, wherever it is linked); in memory only
+, boxes = new Set()
 
 const
   va‍‍‍‍rs = 'init-table'
@@ -234,14 +236,10 @@ const
 // (links in boxes: `show`). In the last paragraph (or the list ending it, every item) of each reply in the chat such a link is a quick reply instead (HOOK; the same selector styles it in pyexpander.css): a click sends its text as the reader's message.
 , HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)), :is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]'
 
-const
-  va‍‍‍‍‍rs = 'init'
-, boxes = new Set()
-
 cfg.mark = (dom, src) => markIn(dom, src)
 
 let
-  va‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍rs = 'initial'
 , auto = false   // the h key is opening links: those that would ask the AI stay shut
 // h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
 , pointer = null

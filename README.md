@@ -78,10 +78,12 @@ python3 -m http.server 8765
 
 The offline cache of the app's own code (`CACHE` in `sw.js`) is renamed by a commit hook, and the old one is deleted on upgrade; documents, `index.json` and fonts sit in a separate unversioned cache that survives upgrades. Run `git config core.hooksPath .githooks` once per clone.
 
+**Single file**: `./tools/pkg.sh` writes `chat/mdv.htm` (~0.9 MB: all code, styles, Latin fonts and `*.tsv` inline, plus a copy of `sw.js`); put it beside `doc/`. Offline caching needs `sw.js` next to the page: the settings' "Offline sw.js" row (right-click `TLDR`) shows whether the site's and the opened folder's `sw.js` are this version, and its button writes it (open the site's folder). katex, mermaid, the Chinese fonts and the icon font still load from the CDN on demand, pinned and SRI-checked. Without WebGPU, code blocks are coloured by sugar-high (from ```py / ```bash / ```yml…, guessed when untagged).
+
 Common URL parameters:
 
 - `#category/title`: open a specific article directly
-- `?lang=en`: switch UI language (follows browser language by default; reads `<lang>.tsv` from the root directory)
+- `?lang=en`: switch UI language (follows browser language by default; reads `<lang>.tsv` from the root directory: a `key⇥disp⇥lit` header, then one line per UI string, looked up by `lit` (the Chinese source text; `{}` marks a slot); `key` is only a 7-char hash for lining languages up; `node tools/fira-js tsv` lists the literals and checks every `*.tsv` (exit 1 on untranslated ones), `--write` syncs the files, `--watch` keeps keys right and adds rows for new literals while you edit `disp`; `fira-js check` runs the same check)
 - `?mdroot=doc-{}`: set the docs directory (`{}` tries language-specific folders such as `doc-en/` and falls back to `doc/`); `?mdroot=gh/user/repo[@ref]/doc-{}` reads it from GitHub (`<lang>.tsv` from `gh/user/repo[@ref]/`)
 - `?chat=google/gemini-4-neon`: set the default chat model
 - `?chat=no`: leave the chat out entirely (its code and stylesheet are not fetched), leaving just the reader; on phones a tap on TLDR then simply toggles it

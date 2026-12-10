@@ -1,6 +1,6 @@
 <!doctype html><meta charset=utf-8><title>mdv</title>
 <link rel=icon href=vendor/logo.svg type=image/svg+xml><link rel=manifest href=manifest.webmanifest><meta name=theme-color content="#1B4B58">
-<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; manifest-src 'self' data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/fmt/md.css><link rel=stylesheet href=src/fmt/pyexpander.css><link rel=stylesheet href=src/ui.css>
 <body><script src=vendor/mithril.min.js></script>
@@ -49,7 +49,7 @@ const Panes = {
     if (!app.left) return m('main.panes', m('p.empty', T`${root} 里没有文档`))
     const panes = narrow.matches ? [[app.right || app.left, 0]] : [[app.left, 0], app.right && [app.right, 1]].filter(Boolean)
     const chatting = chatDoc()
-    return m('main.panes', { style: { '--split': app.split * 100 + 'cqw' }, class: cx(!narrow.matches && !app.right && "solo", chatting && 'chatting'), 'data-hint': (slot.present ? (!slot.ready ? '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)\n右键TLDR配置AI, ?chat=no 禁用此组件' : '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)') : '悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定').T },
+    return m('main.panes', { style: { '--split': app.split * 100 + 'cqw' }, class: cx(!narrow.matches && !app.right && "solo", chatting && 'chatting'), 'data-hint': T`悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定` + (slot.present ? ' ' + T`(Chat 上文)` + (slot.ready ? '' : '\n' + T`右键TLDR配置AI, ?chat=no 禁用此组件`) : '') },
       panes.map(([doc, slot]) => m(Pane, { key: doc, doc, slot })), chatting && m(Host, { name: 'chat' })) } }
 
 cfg.docOf = id => docs.ids[id] && titleOf(docs.ids[id])             // for `#q:N` tags in md.js
@@ -69,7 +69,7 @@ app.load(Object.fromEntries(Object.entries(index).filter(([, v]) => Array.isArra
 docs.scan(app.docs).then(() => cfg.rev++)
 if (navigator.serviceWorker) {                             // offline cache (sw.js) — never on localhost, where it would hide edits
   if (/^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()))
-  else navigator.serviceWorker.register('sw.js') }
+  else navigator.serviceWorker.register('sw.js').catch(e => console.info('mdv: no service worker (sw.js beside the page?) —', e.message)) }   // the single-file build: settings write it
 
 addEventListener('hashchange', () => { const k = app.docs.find(k => k === hashDoc()); k && app.promote(k) })
 addEventListener('keydown', e => {
@@ -90,6 +90,6 @@ m.mount(document.body, { view: () => {
 // It loads after the reader's first paint and finds its Host divs when it arrives (kit.js: hostOf / the 'host' event).
 if (new URLSearchParams(location.search).get('chat') !== 'no') {
   const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'src/chat/chat.css' })
-  await new Promise(done => { css.onload = css.onerror = done; document.head.append(css) })      // before the first paint of its parts
+  if (!document.getElementById('chat-css')) await new Promise(done => { css.onload = css.onerror = done; document.head.append(css) })      // before the first paint of its parts (the single-file build has it inline: <style id=chat-css>)
   await import('./src/chat/chat-view.js').catch(e => console.error('chat: not loaded —', e)) }       // a missing or broken chat must not take the reader down
 </script>

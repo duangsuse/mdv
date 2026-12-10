@@ -17,7 +17,7 @@ const
   onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false           // Ctrl+click: no editing, just remember where this message is
     const el = e.currentTarget; chat.hold = { el, off: el.getBoundingClientRect().top - log().getBoundingClientRect().top }; ui.flash(el, 'copied', 500) },
   oncreate: v => v.dom.contentEditable = 'plaintext-only',   // not an attr: Mithril rewrites the html of a contenteditable vnode on every redraw (a click redraws), eating the edit
-  spellcheck: false, title: 'Enter 提交修改 · Esc / 离开 撤销 · 双击复制'.T,
+  spellcheck: false, title: T`Enter 提交修改 · Esc / 离开 撤销 · 双击复制`,
   ondblclick: e => { e.redraw = false
     const el = e.currentTarget
     if (el.textContent !== msg.text) return    // double click while typing is just selecting a word
@@ -41,19 +41,19 @@ const
   return m('.msg.c', { key: call.id, class: cx(ask && 'ask', res?.isError && 'err', shown && 'open'),
     onclick: () => { if (ask) coarse.matches ? document.querySelector('.chat .say')?.focus() : t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
     oncontextmenu: e => { if (ask && !coarse.matches) { e.preventDefault(); t.ask.ok(false) } } }, [
-    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? '点输入框选 >>y 全部批准 · >>n 全部拒绝' : '点击批准 · 右键拒绝 · >>y/n 全部').T)),
+    m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? T`点输入框选 ${YN()}` : T`点击批准 · 右键拒绝 · >>y/n 全部`))),
     shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
 
 , Think = msg => { const id = 'th' + msg.id, on = open.has(id), live = msg.live && !msg.text
   const sub = subtitleOf(msg.think), head = sub?.slice(0, msg.subShown == null ? Infinity : msg.sub === sub ? msg.subShown : 0)   // the newest **heading**, being typed out (chat-run.js)
   return m('blockquote.tgq.expandable.th', { key: 'think', class: on ? 'expanded' : '', onclick: () => { if (getSelection().isCollapsed) on ? open.delete(id) : open.add(id) } }, [
-    m('.q-title', '推理'.T + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (head ? ' · ' + head : '') + (live ? ' …' : '')),
+    m('.q-title', T`推理` + ' · ' + Math.round((msg.thinkMs || 0) / 1000) + 's' + (head ? ' · ' + head : '') + (live ? ' …' : '')),
     m('.q-body', { oncreate: v => slide(v.dom, !on), onupdate: v => slide(v.dom, !on) }, m('.q-in', msg.think.trim())),
     IcoChev()]) }
 
 // The context, one row per document (the open one first): its share of the context's text on the right, and its reading time. A click takes any but the open one out.
 , Context = doc => { const keys = shown(doc), len = k => (reader.text(k) || '').length, all = keys.reduce((n, k) => n + len(k), 0)
-  return m('.inj', { key: 'inj' }, m('.k', '上文'.T), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => drop(k) : null },
+  return m('.inj', { key: 'inj' }, m('.k', T`上文`), keys.map((k, i) => m('.c', { key: k, title: k, class: i ? 'x' : '', onclick: i ? () => drop(k) : null },
     m('span.t', k), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
 
 , Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
@@ -71,32 +71,32 @@ const
       showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
   return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
-, Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? '话题 · 未保存'.T : '话题'.T
+, Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? T`话题` + ' · ' + T`未保存` : T`话题`
   const shut = () => { chat.list = false; m.redraw() }
   // A mouse opens the list by resting on the title (inf.timing.HOVER_MS, like the pills) and closes it a moment after leaving the title and the list (the "+" is neither); touch / keyboard click toggles
   const rest = { onpointerenter: e => hover(e, true), onpointerleave: e => hover(e, false) }
-  return m('.ttlw', [m('button.ttl', { ...rest, title: t.good ? '最近话题 · Ctrl J 新建'.T : '最近话题 · 只有 >>good 才会存成文件'.T, 'aria-expanded': chat.list,
+  return m('.ttlw', [m('button.ttl', { ...rest, title: T`最近话题` + ' · ' + (t.good ? T`Ctrl J 新建` : T`只有 >>good 才会存成文件`), 'aria-expanded': chat.list,
       onclick: e => { if (e.pointerType === 'mouse') return; chat.list = !chat.list; topics.reset() }, onblur: () => { chat.list = false },
       onkeydown: e => { if (!chat.list) return;
         if (!topics.key(e, chat.recent, swap) && e.key === 'Escape') { e.stopPropagation(); chat.list = false } } },
       label, chat.recent.length > 0 && m('i.n', chat.recent.length)),
-    m('button.new', { title: '新建话题 (Ctrl+J)'.T, onclick: clearTopic }, '+'),
-    chat.list && topics.view({ ...rest, items: chat.recent, pick: swap, empty: m('.none', '还没有存档的话题 · Ctrl J 新建'.T),
+    m('button.new', { title: T`新建话题 (Ctrl+J)`, onclick: clearTopic }, '+'),
+    chat.list && topics.view({ ...rest, items: chat.recent, pick: swap, empty: m('.none', T`还没有存档的话题` + ' · ' + T`Ctrl J 新建`),
       row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) })]) }
 
 , Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
-  return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + '旧话题只读'.T),
-      m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, '(继续对话?)'.T)]),
+  return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + T`旧话题只读`),
+      m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, T`(继续对话?)`)]),
     ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x }))]) }
 
 , Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals(); if (!fs.length) return [null, null]
   const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))
-  return [m('button.chg', { title: '会话变更 · 点击查看'.T, class: chgOpen() ? 'on' : '', onclick: () => changes.open = !chgOpen() }, m('b.add', '+' + add), m('b.del', '−' + del)),
+  return [m('button.chg', { title: T`会话变更 · 点击查看`, class: chgOpen() ? 'on' : '', onclick: () => changes.open = !chgOpen() }, m('b.add', '+' + add), m('b.del', '−' + del)),
     chgOpen() && m('.chgs', [m('.list', fs.map(([f, c]) => m('.f', { key: f }, [
-        m('a.n', { title: f, onclick: () => reader.open(c.key) }, c.key, c.base == null && m('i.new', '新'.T)),
+        m('a.n', { title: f, onclick: () => reader.open(c.key) }, c.key, c.base == null && m('i.new', T`新`)),
         m('span.d', m('b.add', '+' + c.add), m('b.del', '−' + c.del)),
-        m('button.rv', { title: '撤回这一个'.T, onclick: () => undo(f) }, '↶')]))),
-      m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => say(T`撤回失败: ${e.message}`)) }, '全部撤回'.T)])])] }
+        m('button.rv', { title: T`撤回这一个`, onclick: () => undo(f) }, '↶')]))),
+      m('.all', [m('span', T`${fs.length} 个文件`), m('button', { onclick: () => revertAll().catch(e => say(T`撤回失败: ${e.message}`)) }, T`全部撤回`)])])] }
 
 , Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
   oncreate: v => { if (follow.on) stick(); else memo.hold(memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
@@ -123,24 +123,24 @@ const
       onpointerout: e => { e.redraw = false; if (e.target.closest('a[href^="#anchor:"]')) clearTimeout(pointAt.t) } }, [
       m('.head', [Topics(t),
         // the whole corner starts a new topic, except its changes button (it opens the list)
-        m('.hr', { title: '点击新建话题 (Ctrl+J)'.T, onclick: e => { if (!e.target.closest('.chg')) clearTopic() } }, [chip, m('span.mod', models().find(x => x.id === chat.model)?.short ?? chat.model),
-          chat.effortDefault && m('i.eff', { title: T`默认推理深度: ${chat.effortDefault}` }, inf.MOON[chat.effortDefault]),
+        m('.hr', { title: T`新建话题 (Ctrl+J)`, onclick: e => { if (!e.target.closest('.chg')) clearTopic() } }, [chip, m('span.mod', models().find(x => x.id === chat.model)?.short ?? chat.model),
+          chat.effortDefault && m('i.eff', { title: T`推理深度` + ': ' + chat.effortDefault + ' (' + T`默认` + ')' }, inf.MOON[chat.effortDefault]),
           chat.clock != null && m('span.clk', { class: t.busy ? 'on' : '' }, clockOf(chat.clock))])]),
       panel,
       m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
         arch,
         Context(doc),
-        !t.msgs.length && !arch && m('.hint', { key: 'hint' }, '问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文'.T),
+        !t.msgs.length && !arch && m('.hint', { key: 'hint' }, T`问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文`),
         rows,
         m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
       m('.foot', [
         chat.note && m('.note', chat.note),
         chat.nutAsk && m('.note', T`:${chat.nutAsk.note}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消`),
-        chat.effort && m('.stage', { title: chat.effort }, T`推理深度 · ${inf.MOON[chat.effort]}`),
-        (d || chat.editing) && m('textarea.draft', { oncreate: takeFocus, onupdate: takeFocus, value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: '待发送'.T, title: 'Ctrl+Enter 发送 · Esc 返回输入框'.T,
+        chat.effort && m('.stage', { title: chat.effort }, T`推理深度` + ' · ' + inf.MOON[chat.effort]),
+        (d || chat.editing) && m('textarea.draft', { oncreate: takeFocus, onupdate: takeFocus, value: d, rows: Math.min(8, d.split('\n').length), spellcheck: false, placeholder: T`待发送`, title: T`Ctrl+Enter 发送 · Esc 返回输入框`,
           oninput: e => { chat.draft = e.target.value }, onfocus: () => chat.editing = true, onblur: () => chat.editing = false,
           onkeydown: e => { if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('.say').focus() } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() } } }),
-        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: pending() ? '等待审批: >>y 全部批准 · >>n 全部拒绝'.T : '>> 命令 · Enter 发送 · [ ] j k 换着读'.T, name: 'say', autocomplete: 'off', spellcheck: false,
+        m('input.say', { value: chat.input, list: 'chat-opts', placeholder: pending() ? T`等待审批: ${YN()}` : T`>> 命令 · Enter 发送 · [ ] j k 换着读`, name: 'say', autocomplete: 'off', spellcheck: false,
           oninput: e => { chat.input = e.target.value
             if ((!e.inputType || e.inputType === 'insertReplacementText') && picks().includes(chat.input)) submit() },        // picked from the datalist
           onpaste: e => { const p = e.clipboardData?.getData('text') ?? ''
@@ -163,21 +163,22 @@ const
 , Setup = { oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.querySelector('.secret')?.focus() },
   view: () => m('.chat-setup', [
     m('label', 'token', m('input.secret', { type: 'text', name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,     // no <form>/password field: Chrome would offer to save a "password"
-      placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : 'OpenRouter / ZenMux token · Magpie本机'.T, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
-    m('.det', '话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md'.T),
-    m('.row.links', TRY.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon }), label.T]))),
+      placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : T`OpenRouter / ZenMux token · Magpie本机`, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
+    m('.det', T`话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md`),
+    m('.row.links', TRY.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon }), label()]))),
     m('.row', [
       m('button', { onclick: async () => { try { chat.folder = await api.pickFolder()
           form.err = ''
-          await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : '此浏览器不能打开文件夹(需要 Chromium)'.T } } },
-        chat.folder ? T`文件夹: ${chat.folder}` : '打开 chat 文件夹…'.T),
-      slot.ready ? m('button', { onclick: clearToken }, '清除 token'.T) : m('button', { onclick: () => { form.token = 'mock'; finish() } }, '用 mock 试试'.T)]),
-    form.docs.length > 0 && m('label', 'mdRoot(文档目录)'.T, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
+          await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : T`此浏览器不能打开文件夹(需要 Chromium)` } } },
+        chat.folder ? T`文件夹` + ': ' + chat.folder : T`打开 chat 文件夹…`),
+      slot.ready ? m('button', { onclick: clearToken }, T`清除 token`) : m('button', { onclick: () => { form.token = 'mock'; finish() } }, T`用 mock 试试`)]),
+    form.docs.length > 0 && m('label', T`mdRoot(文档目录)`, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
       form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
     form.err && m('.det', form.err) ]) }
 
 const
   va‍‍rs = 'fn'
+, YN = () => '>>y ' + T`全部批准` + ' · >>n ' + T`全部拒绝`
 , log = () => document.querySelector('.chat .log')
 
 , clockOf = ms => { const s = Math.floor(ms / 1000), z = n => String(n).padStart(2, '0')
@@ -259,9 +260,9 @@ const
   (chat.setup = false)
   form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
-  m.redraw(); if (tok && slot.ready) say(chat.provider === 'mock' ? 'mock 模式已就绪'.T : '已保存 token'.T) }
+  m.redraw(); if (tok && slot.ready) say(chat.provider === 'mock' ? T`mock 模式已就绪` : T`已保存 token`) }
 
-, clearToken = async () => { configure(await api.setup('')); form.token = ''; say('已清除 token'.T) }
+, clearToken = async () => { configure(await api.setup('')); form.token = ''; say(T`已清除 token`) }
 
 // ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
 , mountAt = (name, root) => { let at = null
@@ -291,8 +292,8 @@ const
 
 // The chat's part of the settings dialog (the reader's: settings.js renders the dialog and a Host for this); it is mounted while the dialog is open. 完成 arrives as the 'settings' 'done' event.
 // things to try, for reading (icon font classes · link · label · what it is)
-, TRY = [['fa-solid fa-moon', 'https://darkreader.org/', '全局暗色模式', 'Dark Reader: dark mode on every site'], ['fa-solid fa-highlighter', 'https://info-lens.app/', 'token信息高亮', 'Info Lens: highlights what a token or number means'],
-  ['fa-brands fa-telegram', 'https://instantview.telegram.org/', '多语言读者', 'Telegram Instant View: zero-friction reading of web media'], ['fa-solid fa-book-open', 'https://sspai.com/post/39491', '中文读者', 'sspai: reading Chinese web media without friction']]
+, TRY = [['fa-solid fa-moon', 'https://darkreader.org/', () => T`全局暗色模式`, 'Dark Reader: dark mode on every site'], ['fa-solid fa-highlighter', 'https://info-lens.app/', () => T`token信息高亮`, 'Info Lens: highlights what a token or number means'],
+  ['fa-brands fa-telegram', 'https://instantview.telegram.org/', () => T`多语言读者`, 'Telegram Instant View: zero-friction reading of web media'], ['fa-solid fa-book-open', 'https://sspai.com/post/39491', () => T`中文读者`, 'sspai: reading Chinese web media without friction']]
 on('settings', what => what === 'done' && finish())
 mountAt('chat', Chat);
 mountAt('chat-setup', Setup)

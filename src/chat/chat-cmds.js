@@ -33,12 +33,12 @@ const
   if (t.ask && (yes || no)) return t.ask.ok(yes, true)                                   // >>y / >>n (or plain y / n): approve / refuse all remaining prompts in this reply
   let rest = value
   if (cmd) {                                       // a command with nothing after it changes a setting; with a prompt after it, it applies to that message only
-    if (yes || no) return say('没有待审批的操作'.T)
+    if (yes || no) return say(T`没有待审批的操作`)
     const [w] = cmd.split(/\s+/), c = Object.values(CMDS).find(x => x.is?.test(w))
     if (c) { const out = c.run(cmd.slice(w.length).trim(), w, !!d.trim())
       if (!(out && 'rest' in out)) return;
       rest = out.rest }   // only { rest } goes on (good() returns a promise)
-    else if (!prefs.prompts.includes(cmd)) { prefs.prompts = [...prefs.prompts, cmd]; return say('已记住,点输入框即可复用'.T) }
+    else if (!prefs.prompts.includes(cmd)) { prefs.prompts = [...prefs.prompts, cmd]; return say(T`已记住,点输入框即可复用`) }
     else rest = cmd }
   if (t.busy) { const item = rest.trim()                                       // non-blocking: it joins the queue in the textarea
     if (item || d.trim()) { chat.draft = [d.trim(), item].filter(Boolean).join('\n---\n'); t.queued = true } return }
@@ -57,9 +57,9 @@ const
 //   typed  — its help row when it takes an argument ("…␠": picking it only fills the input) · sub(v) — the list of its own once you type `>>name`
 //   also   — values the datalist submits without listing them
 , CMDS = {
-  urgent: { taps: () => [...pending() ? [['>>y', T`全部批准 · ${pending()}`], ['>>n', T`全部拒绝 · ${pending()}`]] : [], ...session.busy ? [['>>stop', '停止当前生成'.T]] : []],   // always first
-    is: /^stop$/, run: () => { if (!session.busy) return say('没有在生成'.T); session.busy.abort(); session.queued = false; say('已停止生成'.T) } },
-  prompt: { taps: () => prefs.prompts.map(s => ['>>' + s, '您定义的任务'.T]) },
+  urgent: { taps: () => [...pending() ? [['>>y', T`全部批准` + ' · ' + pending()], ['>>n', T`全部拒绝` + ' · ' + pending()]] : [], ...session.busy ? [['>>stop', T`停止当前生成`]] : []],   // always first
+    is: /^stop$/, run: () => { if (!session.busy) return say(T`没有在生成`); session.busy.abort(); session.queued = false; say(T`已停止生成`) } },
+  prompt: { taps: () => prefs.prompts.map(s => ['>>' + s, T`您定义的任务`]) },
   sw: { is: /^sw$/, taps: () => models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`]), sub: () => models().map(x => ['>>sw ' + x.short, x.id]),   // each command is one help line; its arguments only show once you type it
     run: k => { if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
       const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt
@@ -68,24 +68,24 @@ const
           mod = pre } else { mod = { id: k, short: k.split('/').pop() }
           prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
       chat.model = prefs.model = mod.id; say(T`模型: ${mod.id}`) } },
-  good: { is: /^good$/, taps: () => [['>>good', '把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类'.T]], run: name => good(name) },
-  set: { is: /^set(up)?$/, taps: () => [['>>set', 'Chat 设置 (token / 文件夹 / mdRoot)'.T]], run: () => openSetup() },
-  N: { is: /^(10|\d)$/, taps: () => [['>>3', '0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档'.T]], also: ['>>0', '>>1', '>>2'],
+  good: { is: /^good$/, taps: () => [['>>good', T`把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类`]], run: name => good(name) },
+  set: { is: /^set(up)?$/, taps: () => [['>>set', T`Chat 设置 (token / 文件夹 / mdRoot)`]], run: () => openSetup() },
+  N: { is: /^(10|\d)$/, taps: () => [['>>3', T`0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档`]], also: ['>>0', '>>1', '>>2'],
     run: (arg, w, d) => { const keys = pick(+w)
       add(keys)                                       // like a pin: context at once (the 上文 line above the log; a click on it takes one out)
       if (keys.length) say(T`已加入上文 ${keys.length} 篇`); if (arg || d) return { rest: arg } } },
-  M: { is: /^[LMHXY]$/, taps: () => [['>>L', '低推理提速(默认) · 再输取消'.T]], typed: ['>>M ', 'L/M/H/X/Y = 推理 low/medium/high/xhigh/max'.T],
+  M: { is: /^[LMHXY]$/, taps: () => [['>>L', T`低推理提速(默认) · 再输取消`]], typed: ['>>M ', T`L/M/H/X/Y = 推理 low/medium/high/xhigh/max`],
     run: (arg, w, d) => { const e = inf.EFFORTS[w]
       if (arg || d) { chat.effort = e; return { rest: arg } }
       chat.effortDefault = chat.effortDefault === e ? null : e; chat.effortDefault ? localStorage['mdv.effort'] = e : localStorage.removeItem('mdv.effort')
-      if (chat.effortDefault) say(T`默认推理深度: ${e}`) } },
-  md: { is: /^md$/, typed: ['>>md ', '打开新文档时自动发送的提示词(基于当前上文)'.T],
+      if (chat.effortDefault) say(T`推理深度` + ': ' + e + ' (' + T`默认` + ')') } },
+  md: { is: /^md$/, typed: ['>>md ', T`打开新文档时自动发送的提示词(基于当前上文)`],
     run: prefix => { chat.prefix = prefix || null
       if (chat.prefix != null && session.msgs.length) session.autoed.add(here())          // a conversation is going on: it starts with the next document
-      say(chat.prefix == null ? '>>md 已关闭'.T : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」(刷新页面前有效)`) } },
-  rm: { is: /^rm$/, typed: ['>>rm ', '删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度'.T],
-    sub: () => [...prefs.prompts.map(s => ['>>rm ' + s, '删除'.T]), ...models().map(x => ['>>rm sw ' + x.short, '删除'.T + ' · ' + x.id])],
-    run: k => { if (!k) { reader.clearProgress(); return say('已清除阅读进度'.T) }          // a bare >>rm forgets how far each document was read (the pill / row tint)
+      say(chat.prefix == null ? T`>>md 已关闭` : T`>>md: 之后每打开一篇没发过的文档,自动发送「${chat.prefix}」(刷新页面前有效)`) } },
+  rm: { is: /^rm$/, typed: ['>>rm ', T`删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度`],
+    sub: () => [...prefs.prompts.map(s => ['>>rm ' + s, T`删除`]), ...models().map(x => ['>>rm sw ' + x.short, T`删除` + ' · ' + x.id])],
+    run: k => { if (!k) { reader.clearProgress(); return say(T`已清除阅读进度`) }          // a bare >>rm forgets how far each document was read (the pill / row tint)
       const name = /^sw\s+(.*)$/s.exec(k)?.[1].trim()                                   // ">>rm sw 名" is a model (presets too), ">>rm 文字" a prompt
       if (name == null && prefs.prompts.includes(k)) return void (prefs.prompts = prefs.prompts.filter(s => s !== k))
       const mod = models().find(y => y.short === (name ?? k) || y.id === (name ?? k)); if (!mod) return

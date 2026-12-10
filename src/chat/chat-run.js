@@ -100,7 +100,7 @@ const
         else if (e.type === 'message_end' && e.message.role === 'assistant') {             // the turn's calls, all before their results
           for (const c of e.message.content.filter(c => c.type === 'toolCall')) add(gap() + fence('tool', { id: c.id, name: c.name, args: c.arguments, ...c.thoughtSignature && { sig: c.thoughtSignature } }))   // sig: Gemini 3+ rejects a later request whose calls lost it
           if (e.message.stopReason === 'error') note(e.message.errorMessage || 'error')
-          else if (e.message.stopReason === 'length') note('已达长度上限 · 回复被截断'.T) }
+          else if (e.message.stopReason === 'length') note(T`已达长度上限 · 回复被截断`) }
         else if (e.type === 'tool_execution_end') add(fence('result', { id: e.toolCallId, name: e.toolName, ...e.isError && { isError: true }, text: e.result.content.map(c => c.text ?? '').join('') })) } })
     if (turns >= inf.ROUNDS) add(gap() + T`⚠ 已到 ${inf.ROUNDS} 轮上限 · 说「继续」接着做`) }
   catch (e) { if (e.name !== 'AbortError') note(e.message) }
@@ -151,7 +151,7 @@ const
       m.redraw()
       setTimeout(() => document.querySelector('.chat .say')?.focus(), 50) }) }
   cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '', around = '' } = {}) => {      // fresh: skip the kept answer and replace it · extra: the reader's hint · around: the quoted lines
-    if (!slot.ready) throw new Error('AI 未配置 · 右键 TLDR'.T)
+    if (!slot.ready) throw new Error(T`AI 未配置 · 右键 TLDR`)
     const kept = nutKey(note, doc), hit = !fresh && await kv.get(kept); if (hit) return hit
     const stop = () => new DOMException('aborted', 'AbortError')
     while (session.busy) { if (signal.aborted) throw stop(); await new Promise(r => setTimeout(r, 300)) }

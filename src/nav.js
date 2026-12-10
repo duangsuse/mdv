@@ -1,6 +1,6 @@
 // Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
 import { cx, titleOf, narrow } from './util.js'
-import { app } from './store.js'
+import { app, T } from './store.js'
 import { docItem, readLabel, inf } from './kit.js'
 
 export const
@@ -13,7 +13,7 @@ export const
     const n = narrow.matches ? bar.children.length : [...bar.children].filter(p => { const r = p.getBoundingClientRect()
       return r.top < box.top + 4 && r.right <= box.right + 1 }).length
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
-  view: () => m('nav.bar', { 'aria-label': '最近与固定'.T, ...peek }, app.barDocs.map((k, i) =>
+  view: () => m('nav.bar', { 'aria-label': T`最近与固定`, ...peek }, app.barDocs.map((k, i) =>
     m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }
 
 , Drawer = {
@@ -28,9 +28,9 @@ export const
           m('.ch', cat, titles.length > rows &&               // how many this column doesn't show
             m('button.hid', { onclick: () => app.rows = titles.length }, '+' + (titles.length - rows))),
           titles.slice(0, rows).map(t => { const k = cat + '/' + t
-            return m('button.it', { key: t, ...docItem(k, { pick: () => { app.promote(k); close() } }) }, [m('span.nm', t), m('span.rd', { title: '预期阅读耗时'.T }, readLabel(k))]) }),
+            return m('button.it', { key: t, ...docItem(k, { pick: () => { app.promote(k); close() } }) }, [m('span.nm', t), m('span.rd', { title: T`预期阅读耗时` }, readLabel(k))]) }),
         ]))),
-        m('.grip', { title: '拖动: 裁剪行数 · 双击: 4 行'.T, ondblclick: () => app.rows = 4,
+        m('.grip', { title: T`拖动: 裁剪行数 · 双击: 4 行`, ondblclick: () => app.rows = 4,
           ...dragSteps(ROW * gridRows, d => app.rows = Math.max(1, Math.min(app.mostRows, rows + d))) }),
       ]))] } }
 

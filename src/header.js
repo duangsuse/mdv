@@ -9,7 +9,7 @@ import { nutCount, nutClose } from './fmt/pyexpander.js'
 export const
   va‍rs = 'view'
 , Tldr = { view: () =>
-  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: '隐去长段:折叠的长块变透明 · 右键:设置'.T,
+  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: T`隐去长段:折叠的长块变透明` + ' · ' + T`右键:设置`,
     onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : toggle() },
     oncontextmenu: e => { if (coarse.matches) return; e.preventDefault(); app.settings = true },
     onpointerdown: e => { held = false
@@ -21,8 +21,8 @@ export const
     `TLDR:${foldedCount()}`) }
 
 , More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
-  m('button.more', { title: '展开全部分类'.T, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
-    app.drawer ? '收起'.T : T`余下${app.hiddenCount}项`) }
+  m('button.more', { title: T`展开全部分类`, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
+    app.drawer ? T`收起` : T`余下${app.hiddenCount}项`) }
 
 , Search = () => {
   let focused = false
@@ -37,7 +37,7 @@ export const
   const xref = h => /^##xref\s/i.test(app.q) && docs.quotedBy(h.k).length
   const row = (h, at) => h.cat
     ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.what === 'pinned' ? T`已固定 ${h.n} 篇` : h.what === 'quoted' ? T`被引用` : h.what === 'updated' ? T`有更新时间` : h.what === 'sections' ? T`章节标题` : h.n)))
-    : m('button.res', { key: h.k, title: 'Ctrl+悬停:固定 / 选为上文'.T,
+    : m('button.res', { key: h.k, title: T`Ctrl+悬停:固定 / 选为上文`,
         ...docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }) },
       [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))),
         xref(h) ? m('.rs.by', docs.quotedBy(h.k).map(k => m('span', { key: k, title: k, onclick: e => { e.stopPropagation(); go({ k }) } }, '← ' + titleOf(k)))) : h.snip && m('.rs', h.w ? mark(h) : h.snip)])   // ##xref: who quotes it, one per line (each opens that document)
@@ -45,14 +45,14 @@ export const
     const q = app.q, shownQ = q.trim() ? q : '##', found = focused ? docs.lookup(shownQ) : {}      // an empty focused box shows the categories (##) to pick from              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
     const hits = found.cats ?? found.hits ?? []
     return m('.searchbox', [
-      m('input.search', { type: 'search', value: q, placeholder: focused ? '搜索时移到这下滚'.T : 'Ctrl K #本站'.T, autocomplete: 'off', name: 'q',
+      m('input.search', { type: 'search', value: q, placeholder: focused ? T`搜索时移到这下滚` : T`Ctrl K #本站`, autocomplete: 'off', name: 'q',
         onwheel: scrollPreview,                                                          // wheel on the box = wheel on the preview
         oninput: e => { const v = e.target.value, edit = () => { app.q = v; list.reset() }   // (read now: a redraw before the transition's callback would reset the box)
           focused && !!v.trim() !== !!app.q.trim() ? transition(edit) : edit() },
         onfocus: () => { focused = true; app.docs.forEach(docs.text) },
         onblur: close,
         onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
-      focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', '无结果'.T) }) ]) } } }
+      focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', T`无结果`) }) ]) } } }
 
 // NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
 // While a Nutshell (md.js) is open the first logo is "collapse all" instead (the only one when there are no logos)

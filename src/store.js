@@ -3,9 +3,11 @@
 // The documents' text and search are docs.js's `docs`; gesture state, reusable view pieces, scroll areas and the seam to the chat are in kit.js.
 // Persisted fields are accessors (assign to save), so nothing has to remember to call save().
 // ?lang= (default: the browser's language) picks <lang>.tsv (next to the page, or in the repo root for a gh/ mdroot), then its short form (en-US → en); Chinese is the source language.
-// i18n: `"中文".T` / T`余下${n}项` look the text up there ("key⇥value" per line; {} marks a ${} slot); a missing file or key shows the literal.
+// i18n: T`余下${n}项` looks the text up there ({} marks a ${} slot); a missing file, key or empty translation shows the literal.
+// A line is key⇥disp⇥lit under that header: the lookup is by lit (the source text), key is a hash of it (tools/lib/tsv.cjs) that only lines the languages up; \\ \n \t escape. `fira-js tsv` lists and checks the literals.
+// T runs when a view draws, never while modules load (the dictionary arrives later): a label held in a top-level table is a function, () => T`…`.
 import { sh, kv } from './io/sh.js'
-import { WORK, narrow, emit } from './util.js'
+import { WORK, narrow, emit, embedded } from './util.js'
 
 export const
   va‍rs = 'view'
@@ -37,8 +39,8 @@ export const
 
 const
   va‍‍‍rs = 'fn'
-, loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv')
-    if (tsv) { tsv.split('\n').map(r => r.split('\t')).forEach(([k, v]) => v && dict.set(k, v))
+, loadLang = async () => { for (const l of langs) { const tsv = await sh.cat(base + l + '.tsv') ?? (base ? null : embedded(l + '.tsv'))   // the single-file build carries them
+    if (tsv) { tsv.split('\n').slice(1).map(r => r.split('\t').map(c => c.replace(/\\([\\nt])/g, (_, x) => x === 'n' ? '\n' : x === 't' ? '\t' : '\\'))).forEach(([, disp, lit]) => disp && lit && dict.set(lit, disp))
       document.documentElement.lang = l
       break } } }
 
@@ -71,7 +73,6 @@ const
 , base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''   // where <lang>.tsv lives
 , tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 , ls = localStorage
-Object.defineProperty(String.prototype, 'T', { get() { return dict.get(String(this)) ?? String(this) } })
 
 export let
   va‍‍‍‍‍‍‍rs = 'initial'

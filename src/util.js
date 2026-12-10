@@ -10,6 +10,11 @@ export const
 // The reader ↔ chat events (kit.js: the chat seam): DOM CustomEvents "mdv:<type>" on window.
 , emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
 , on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
+// A file the page carries itself (tools/pkg.sh embeds sw.js and the *.tsv as <script type=text/plain data-file=…>): its text; null in the unbundled app
+, embedded = name => document.querySelector(`script[type="text/plain"][data-file="${CSS.escape(name)}"]`)?.textContent ?? null
+// CDN pieces pinned by exact version and checked by hash (SRI, integrity = sha384 of the file): a stylesheet added once · a classic script, loaded once per call site (its promise)
+, sheet = (href, integrity) => { if (!document.querySelector(`link[href="${CSS.escape(href)}"]`)) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href, integrity, crossOrigin: 'anonymous' })) }
+, script = (src, integrity) => new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), { src, integrity, crossOrigin: 'anonymous', onload: ok, onerror: () => no(new Error('not loaded (network or SRI): ' + src)) })))
 
 export const
   va‍‍rs = 'init-table'

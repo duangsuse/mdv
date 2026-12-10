@@ -1,8 +1,9 @@
 // MdView — Mithril component rendering markdown via quikdown.
 //   m(MdView, {src})
 // Extras on top of GFM:
-//   * code blocks are coloured by gpu-lexer (WebGPU, language-agnostic)
-//   * ```mermaid / ```katex (math, tex, latex), `$$tex$$` on one line -> diagram / formula, the library is imported from the CDN the first time a document has one (until then: the source as a code block)
+//   * code blocks: a language sugar-high knows (the fence's, or guessed when untagged: js/ts/py/sh/md/yaml/json/html/diff…) is coloured by it; the rest by gpu-lexer (WebGPU, language-agnostic) when there is
+//     WebGPU; ```tool / ```result (a saved topic's tool calls), ```text / log / output stay plain
+//   * ```mermaid / ```katex (math, tex, latex), `$$tex$$` on one line -> diagram / formula, the library is loaded from the CDN (pinned + SRI) the first time a document has one (until then: the source as a code block)
 //   * <details>…</details>  -> TDesktop-style quote; expandable (chevron) only if it overflows the 4-line clamp.
 //                              Expanding adds ≤3 lines → open by default; more → folded (TLDR toggle hides it).
 //                              `<summary>` becomes the quote title.
@@ -12,6 +13,8 @@
 //   * Nutshell (ncase.me/nutshell): `[:词](分类/文.md#标题)` expands that section under the paragraph (recursively; `#标题` = this document) · `[:词]` expands the footnote `[^词]: …`, or when
 //     there is none, the AI's answer to 词 (cfg.gen, cached) · `[:: 词]` is reserved for runnable embeds (shown as \(ツ)> 词, does nothing yet)
 import quikdown from '../../vendor/quikdown.esm.min.js'
+import { sheet, script } from '../util.js'
+import { T } from '../store.js'
 
 export const
   va‍rs = 'view'
@@ -84,7 +87,7 @@ export const
 
 , fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent)
     if (h) { el.innerHTML = h; el.classList.add('done') } })
-  if (navigator.gpu) v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
+  v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
 
 , renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
   try { return sanitize(unparkTex(docs(tags(unpark(qd(md)))))) } finally { live = false } }
@@ -109,7 +112,7 @@ const
       .replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
       const id = /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`
-        : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : '未收录'.T}"`
+        : q ? ` data-q="${q}" title="${to ? to.replace(/"/g, '&quot;') : T`未收录`}"`
         : t.includes(':') ? '' : ` data-find="${t}"`                  // plain #tag: click = full-text search for it
       return `${a}<a class="tag${q ? ' q' + (to ? '' : ' miss') : ''}"${attr}>#${t}</a>`
     }))
@@ -126,7 +129,7 @@ const
   .replace(/ class="quikdown-[\w-]+"/g, '')   // external links open a tab; quikdown's own classes are not used (md.css styles the tags)
 
 , esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
-, katex = () => (make.k ??= Promise.all([import(LIB + 'katex@0.16/dist/katex.mjs'), document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: LIB + 'katex@0.16/dist/katex.min.css' }))]).then(([k]) => k.default))
+, katex = () => (make.k ??= (sheet(...CDN.katexCss), script(...CDN.katex).then(() => window.katex)))
 
 , fig = (kind, code, tag = 'div') => {
   const key = kind + '\0' + code
@@ -143,14 +146,42 @@ const
   if (kind) return fig(kind, code);
   if (live) return `<pre><code class="hl">${esc(code)}</code></pre>` }   // live: a block still being typed is left plain (`hl` = done)
 
-, lex = code => { code.classList.add('hl'); const src = code.textContent
-  lq = lq.then(async () => { const { parse } = await (lexer ??= import('../../vendor/gpu-lexer.js')), spans = await parse(src)   // one at a time: the first call sets up the GPU device; apart from `queue` so a stuck GPU never holds a diagram back
-    if (code.textContent === src) code.replaceChildren(...spans.map(x => { const t = src.slice(x.start, x.end)
+, lex = code => { code.classList.add('hl'); const src = code.textContent, name = /\blanguage-(\S+)/.exec(code.className)?.[1]
+  lq = lq.then(async () => { const spans = PLAIN.test(name ?? '') ? null : await sugar(src, name) ?? await gpu(src)   // one at a time: the first call sets up the GPU device; apart from `queue` so a stuck GPU never holds a diagram back
+    if (spans && code.textContent === src) code.replaceChildren(...spans.map(x => { const t = src.slice(x.start, x.end)
       if (x.type == 'plain') return t;
       const e = document.createElement('span')
       e.className = 'tk-' + x.type
       e.textContent = t
       return e })) }).catch(() => {}) }
+
+// gpu-lexer (vendor/gpu-lexer.js, WebGPU): [{start, end, type}] for what sugar-high cannot name · null without WebGPU; a failure (no adapter, no shader-f16, the file left out) turns it off for the page
+, gpu = async src => { if (!navigator.gpu || noGpu) return null
+  try { const { parse } = await (lexer ??= import('../../vendor/gpu-lexer.js')); return await parse(src) } catch (e) { noGpu = true; console.info('gpu-lexer off —', e?.message ?? e); return null } }
+
+// sugar-high (vendor/sugar-high.js, plain JS): the same spans, from the fence's language (```py, ```bash, ```yml… through its aliases) or, untagged, a guess; null = not a language it knows
+, sugar = async (src, name) => { const s = await (sh ??= import('../../vendor/sugar-high.js')), id = name ? s.lang(name) : guess(src)
+  if (!id || id == 'plaintext') return null
+  const out = []; let at = 0
+  for (const [k, t] of s.tokenize(src, s.configFor(id))) { const type = SH[k] == 'type' && /^[\d.]/.test(t) ? 'number' : SH[k] ?? 'plain'
+    out.push({ start: at, end: at += t.length, type }) }
+  if (id == 'diff') { let p = 0; for (const l of src.split('\n')) { const type = l[0] == '+' ? 'string' : l[0] == '-' ? 'keyword' : l[0] == '@' ? 'type' : ''   // whole lines: added / removed / hunk header
+    if (type && !/^(\+\+\+|---) /.test(l)) for (const x of out) if (x.start >= p && x.end <= p + l.length) x.type = type
+    p += l.length + 1 } }
+  return out }
+
+// an untagged block: a cheap look at its first lines
+, guess = src => { const s = src.slice(0, 600)
+  return /^#!.*\b(ba|z)?sh\b|^\s*\$ \w/m.test(s) ? 'shell'
+    : /^(diff --git|@@ .* @@|--- \S|\+\+\+ \S)/m.test(s) ? 'diff'
+    : /^\s*(def |class \w+(\(|:)|from \w+ import |import \w+$)|print\(|^\s*elif /m.test(s) ? 'python'
+    : /^\s*[{[]/.test(s) && /^\s*"[^"]*"\s*:/m.test(s) ? 'json'
+    : /^\s*<(!doctype|\w+[\s>])/i.test(s) ? 'html'
+    : /\b(const|let|var|function|import|export|return)\b|=>|;\s*$/m.test(s) ? 'typescript'
+    : /^#{1,6} \S|^\s*[-*] \[?|^```/m.test(s) ? 'markdown'
+    : /^[\w.-]+:( |$)/m.test(s) ? 'yaml'
+    : /^\s*\[[\w.]+\]\s*$/m.test(s) ? 'toml'
+    : null }
 
 , qd = md => post(quikdown(park(md), { allow_unsafe_html: true, footnotes: true, fence_plugin: { render: fence } }))
 
@@ -229,15 +260,23 @@ const
 // the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
 , KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
 , ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']   // + every data-* (the tag pills' data-find / data-q)
+
 // ```mermaid / ```katex and `$$tex$$` on one line: a placeholder (the source as text) is parsed in; when the library has rendered it, `fill` swaps the result in after the sanitizer
 // (it would strip the svg / MathML; both libraries sanitize their own output). figs: kind + source → html, null while loading. Kinds: katex = display, katexi = inline.
-, LIB = 'https://cdn.jsdelivr.net/npm/'
+, CDN = { // pinned versions + SRI (sha384 of the very file the CDN serves): bump the version and the hash together (curl -sL URL | openssl dgst -sha384 -binary | base64)
+  katex: ['https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.js', 'sha384-CwjPRVHTvLiMBFjEoij+QZViMV5rhTOIp7CJzl24JEqpRDA1sJFHVXXLURktbYYp'],
+  katexCss: ['https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css', 'sha384-nH0MfJ44wi1dd7w6jinlyBgljjS8EJAh2JBoRad8a3VDw2K69vfaaqm4WnR+gXtA'],
+  mermaid: ['https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js', 'sha384-EOXBFmc3gx5mb+vn0vPvvGqACToJD24hhacX5Yx+8NUUQrHIle/Qi5Bg9o3zKwW2'] }
+
+// sugar-high's token kinds (its TokenTypes order: identifier keyword string class property entity jsxliterals sign comment break space) → gpu-lexer's tk-* classes (md.css)
+, SH = [, 'keyword', 'string', 'type', 'constant', 'function', , 'operator', 'comment']
+, PLAIN = /^(tool|result|text|txt|plain|plaintext|log|output|console)$/i   // fences never coloured
 , KIND = { mermaid: 'mermaid', katex: 'katex', math: 'katex', tex: 'katex', latex: 'katex' }
 
 , make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
   async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
   async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
-  async mermaid(src) { const mm = await (make.m ??= import(LIB + 'mermaid@11/dist/mermaid.esm.min.mjs').then(x => { const d = x.default
+  async mermaid(src) { const mm = await (make.m ??= script(...CDN.mermaid).then(() => { const d = window.mermaid
       d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' })
       return d }))
     const id = 'mmd' + ++make.n                                      // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
@@ -264,8 +303,10 @@ let
   va‍‍‍‍‍‍‍‍rs = 'initial'
 , live = false
 , queue = Promise.resolve()
-// Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU — without it blocks stay plain): language-agnostic spans, classes tk-<type> (md.css).
+// Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU) or else sugar-high (vendor/sugar-high.js): spans, classes tk-<type> (md.css).
 , lexer
+, sh
+, noGpu = false
 , lq = Promise.resolve()
 
 export const

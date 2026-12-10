@@ -3,18 +3,21 @@
 // Files may be directories (searched for .js .mjs .cjs, skipping node_modules, dot folders and *.min.js; `deps` and `exports` also take .html, reading its inline <script>s).
 // Exit code: 0 fine · 1 a problem was found (printed as file:line:col: message) · 2 a wrong command line.
 const fs = require('fs'), path = require('path')
-const { format } = require('./lib/layout.cjs'), q = require('./lib/query.cjs')
+const { format } = require('./lib/layout.cjs'), q = require('./lib/query.cjs'), { tsv } = require('./lib/tsv.cjs')
 
-const USAGE = `usage: node tools/js-fira <command> [options] <files or folders>   (folders: .js .mjs .cjs, no node_modules / dot dirs / *.min.js)
+const USAGE = `usage: node tools/fira-js <command> [options] <files or folders>   (folders: .js .mjs .cjs, no node_modules / dot dirs / *.min.js)
   fmt [--write]       top-level layout: const / let runs grouped by class (view, fn, init-table, init, initial) one comma-first statement each, views and functions first, init-must-inline expanded. Without --write: lists the files it would change (exit 1).
                       Nothing is written if any file fails (parse error, or a rewrite that would lose a comment).
   check [--forbid-import=<regex>]
-                      parse errors, stray invisible characters in identifiers, imports whose text matches the regex
+                      parse errors, stray invisible characters in identifiers, imports whose text matches the regex; and the tsv comparison (when the project has *.tsv files)
   outline             top-level groups per file as fmt leaves them: from-to, class, names; for a repeated class whether it can join the earlier group (up@L / down@L / stays@L)
   size [--top=N]      longest files and top-level declarations (lines, branches): where to look for modules worth splitting
   exports             per file: exported names, kind, which given files import each
   deps [--who-imports=<file>] [--cycles] [--unused]
                       import graph (.html inline scripts too): imports per file, unused / re-export-only names, cycles, files nobody imports, missing targets
+  tsv [--lang=a.tsv,b.tsv] [--todo] [--write | --watch]
+                      T-tagged template literals as key⇥lit⇥file:line, compared with every *.tsv (header key⇥disp⇥lit): untranslated, unused/<file>, slots/<file>, stale keys → exit 1 (also part of check).
+                      --todo: untranslated only · --write: fix keys, add rows, drop unused · --watch: do that on every save
 --json: same result as compact JSON. Exit: 0 ok, 1 problem found, 2 bad command line. Problems: file:line:col msg.`
 const [cmd, ...rest] = process.argv.slice(2), o = {}, args = []
 for (const a of rest) { const m = /^--([\w-]+)(?:=(.*))?$/.exec(a); m ? o[m[1]] = m[2] ?? true : args.push(a) }
@@ -33,10 +36,16 @@ const fmt = files => { const res = files.map(file => ({ file, src: fs.readFileSy
     text: [q.problemsText(problems), names.length ? `${o.write && !problems.length ? 'formatted' : 'would change'}: ${names.join(' ')}` : ''].filter(Boolean).join('\n'),
     fail: problems.length > 0 || !o.write && names.length > 0 } }
 
-const commands = { fmt, check: q.check, outline: q.outline, size: q.size, exports: q.exports, deps: q.deps }
+const commands = { fmt, check: q.check, outline: q.outline, size: q.size, exports: q.exports, deps: q.deps, tsv }
 if (!commands[cmd]) die(USAGE, cmd && cmd !== '--help' && cmd !== 'help' ? 2 : 0)
-const files = expand(args, cmd === 'deps' || cmd === 'exports')
+const projectFiles = () => { let tracked = ''; try { tracked = require('child_process').execSync('git ls-files -co --exclude-standard', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }) } catch {}   // in a git work tree: the files git sees (not ignored output); else "."
+  const list = tracked.split('\n').filter(f => /\.(tsv|c?m?js|html)$/.test(f) && !/\.min\.js$/.test(f) && fs.existsSync(f)); return list.length ? list : ['.'] }
+if (cmd === 'tsv' && !args.length) args.push(...projectFiles())
+const files = expand(args, cmd === 'deps' || cmd === 'exports' || cmd === 'tsv')
 if (!files.length) die(`${cmd}: no files given\n\n${USAGE}`)
-const r = commands[cmd](files, o)
+if (cmd === 'tsv' && o.watch) return require('./lib/tsv.cjs').watch(() => ({ files: expand(args, true) }), o, args)
+let r = commands[cmd](files, o, args)
+if (cmd === 'check') { const pa = projectFiles(), pf = expand(pa, true), t = require('./lib/tsv.cjs')
+  if (t.findLangs(pa).length) { const x = t.tsv(pf, { todo: true }, pa); r = { data: { check: r.data, tsv: x.data }, text: [r.text, x.text].filter(Boolean).join('\n'), fail: r.fail || x.fail } } }
 if (o.json) console.log(JSON.stringify(r.data)); else console.log(r.text || 'ok')
 process.exit(r.fail ? 1 : 0)

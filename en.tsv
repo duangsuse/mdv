@@ -1,122 +1,125 @@
-隐去长段:折叠的长块变透明 · 右键:设置	TLDR: fade folded quotes · Right-click: Settings
-展开全部分类	Show all categories
-收起	Close
-余下{}项	{} more
-搜索时移到这下滚	Wheel here to scroll preview
-Ctrl K #本站	Ctrl+K Find
-无结果	No results
-拖动: 裁剪行数 · 双击: 4 行	Drag to resize rows · Double-click for 4 rows
-{} 里没有文档	No documents in {}
-悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)	Hover to preview · Click to open on left · Ctrl+hover to pin (Chat context)
-未收录	Not in collection
-Ctrl+悬停:固定 / 选为上文	Ctrl+hover: pin / add to Chat context
-已固定 {} 篇	{} pinned
-话题已清空	Topic cleared
-还没有内容可存	Nothing to save yet
-删除	Delete
-L/M/H/X/Y = 推理 low/medium/high/xhigh/max	L/M/H/X/Y = reasoning effort (low / medium / high / xhigh / max)
-0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档	0–10 = inject top N search results · or Ctrl+hover a doc
-删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度	Delete a saved prompt or model (>>rm sw name) · alone: forget reading progress
-已清除阅读进度	Reading progress cleared
-预期阅读耗时	Expected reading time
-打开新文档时自动发送的提示词(基于当前上文)	Auto-send prompt on each new doc (uses open doc context)
-把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类	Save topic to chat/category/doc.md · >>good name: into the all category of the docs
-您定义的任务	Saved prompt
->>md 已关闭	>>md off
-已记住,点输入框即可复用	Saved · Pick from input suggestions
-Enter 提交修改 · Esc / 离开 撤销 · 双击复制	Enter: resubmit · Esc / click away: cancel · Double-click: copy
-点击批准 · 右键拒绝 · >>y/n 全部	Click to approve · Right-click to deny · >>y/n all
-旧话题只读	Saved topic (read-only)
-(继续对话?)	Continue?
-会话变更 · 点击查看	Session changes · Click to view
-新	new
-撤回这一个	Revert file
-全部撤回	Revert all
-只有 >>good 才会存成文件	Use >>good to save to a file
-话题 · 未保存	Topic · unsaved
-话题	Topic
-、	, 
-问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文	Ask anything. Type >>L for faster low reasoning · Double-press Ctrl+C on selection to quote · Ctrl+hover to add context
-注入 · 下次发送时带上	Queued context · Sent with next message
-待发送	Draft
-Ctrl+Enter 发送 · Esc 返回输入框	Ctrl+Enter: send · Esc: return to input
->> 命令 · Enter 发送 · [ ] j k 换着读	>> commands · Enter: send · [ ] j k: Navigate
-mock 模式已就绪	Mock mode ready
-已保存 token	Token saved
-设置	Settings
-话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md	Topics save only via >>good to chat/<category>/<name>.md
-此浏览器不能打开文件夹(需要 Chromium)	Folder access requires a Chromium browser
-打开 chat 文件夹…	Open local folder…
-用 mock 试试	Try mock mode
-mdRoot(文档目录)	Docs folder (mdRoot)
-取消	Cancel
-完成	Done
-上文 · {} 篇,下次发送时带上 · 点预览(↩️)	Context: {} doc(s) queued for next message · Click preview (↩️)
-话题已清空 · {} 个文件的变更已保留	Topic cleared · Changes to {} file(s) kept
-已存为 chat/{}.md	Saved as chat/{}.md
-保存失败: {}	Save failed: {}
-继续对话 · chat/{}.md	Continuing · chat/{}.md
-问问 {}	Switch to {}
-模型: {}	Model: {}
-当前: {} · 可选: {}	Current: {} · Available: {}
->>md: 之后每打开一篇没发过的文档,自动发送「{}」(刷新页面前有效)	>>md: auto-send "{}" whenever you open a new doc (until reload)
-将注入 {} 篇,点预览可撤回	Queued {} doc(s) · Click preview to remove
-默认推理深度: {}	Default reasoning effort: {}
-撤回失败: {}	Revert failed: {}
-{} 个文件	{} file(s)
-上文 · {}	Context · {}
-上文	Context
-推理深度 · {}	Reasoning effort · {}
-文件夹: {}	Folder: {}
-最近与固定	Pins and recent
-被引用	quoted
-OpenRouter / ZenMux token · Magpie本机	OpenRouter / ZenMux token · local Magpie (sk-magpie-…)
-推理	Thinking
-⚠ 已到 {} 轮上限 · 说「继续」接着做	⚠ Reached the {}-round limit · say "continue" to go on
-已删除模型: {}	Removed model: {}
-话题已存档 · 点左上角切回	Topic filed away · click the title (top left) to switch back
-还没有存档的话题 · Ctrl J 新建	No filed topics yet · Ctrl+J starts a new one
-最近话题 · Ctrl J 新建	Recent topics · Ctrl+J for a new one
-最近话题 · 只有 >>good 才会存成文件	Recent topics · only >>good makes a file
-切到话题 · {}	Switched to topic · {}
-已存为 {}	Saved as {}
-已有同名文档: {}	A document of that name exists: {}
-新建话题 (Ctrl+J)	New topic (Ctrl+J)
-点击新建话题 (Ctrl+J)	click for a new topic (Ctrl+J)
-已配置 ({}) · 留空保持不变	Configured ({}) · leave blank to keep
-清除 token	Clear token
-已清除 token	Token cleared
-等待审批: >>y 全部批准 · >>n 全部拒绝	Approval needed: >>y approve all · >>n deny all
-点输入框选 >>y 全部批准 · >>n 全部拒绝	Use the input: >>y approve all · >>n deny all
-全部批准 · {}	Approve all · {}
-全部拒绝 · {}	Deny all · {}
-Chat 设置 (token / 文件夹 / mdRoot)	Chat setup (token / folder / mdRoot)
-停止当前生成	Stop generating
-已停止生成	Stopped
-没有在生成	Nothing is generating
-没有待审批的操作	Nothing awaiting approval
-会话未能持久化	Session could not be saved
-隐去长段:折叠的长块变透明	TLDR: fade folded quotes
-已达长度上限 · 回复被截断	Hit the length limit · reply cut off
-悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定	Hover to preview · Click to open on left · Ctrl+hover to pin
-阅读字体(英文)	Reading font (Latin)
-阅读字体(中文)	Reading font (Chinese)
-跟随系统	System
-跟随系统 (苹方 / 微软雅黑 / Noto Sans CJK)	System (PingFang / YaHei / Noto Sans CJK)
-栏宽	Column width
-字号	Text size
-有更新时间	has update time
-全局暗色模式	Dark mode everywhere
-token信息高亮	Token info highlight
-多语言读者	Multilingual reader
-中文读者	Chinese reader
-低推理提速(默认) · 再输取消	Low reasoning for speed (default) · repeat to clear
-悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定(Chat 上文)\n右键TLDR配置AI, ?chat=no 禁用此组件	Hover to preview · Click to open on left · Ctrl+hover to pin (Chat context)\nRight-click TLDR to configure AI, ?chat=no to disable
-折叠全部展开 ({})	Collapse all expanded notes ({})
-AI 未配置 · 右键 TLDR	AI not set up · right-click TLDR
-章节标题	Heading names
-写入脚注	Save as footnote
-已写入	saved
-没有打开文件夹 · >>set	No folder opened · >>set
-(右键重生成)	(right-click: regenerate)
-:{}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消	:{}❓ · extra hint (optional) · Enter to regenerate · Esc to cancel
+key	disp	lit
+0h4ybzf	Show all categories	展开全部分类
+0gk08uy	Close	收起
+0tegpa4	{} more	余下{}项
+0k91qb6	Wheel here to scroll preview	搜索时移到这下滚
+0jjukhv	Ctrl+K Find	Ctrl K #本站
+1ljonuw	No results	无结果
+0owrxay	Drag to resize rows · Double-click for 4 rows	拖动: 裁剪行数 · 双击: 4 行
+0ufq8zh	No documents in {}	{} 里没有文档
+169lmbw	Not in collection	未收录
+0yu499w	Ctrl+hover: pin / add to Chat context	Ctrl+悬停:固定 / 选为上文
+1l27sca	{} pinned	已固定 {} 篇
+0pjf36h	Topic cleared	话题已清空
+16vflgo	Nothing to save yet	还没有内容可存
+1t2vi4h	Delete	删除
+1wu3pcp	L/M/H/X/Y = reasoning effort (low / medium / high / xhigh / max)	L/M/H/X/Y = 推理 low/medium/high/xhigh/max
+00rwqkp	0–10 = inject top N search results · or Ctrl+hover a doc	0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档
+0klprgf	Delete a saved prompt or model (>>rm sw name) · alone: forget reading progress	删除记住的 prompt 或模型(>>rm sw 名) · 单独输入: 清除阅读进度
+0eikwrp	Reading progress cleared	已清除阅读进度
+0xiqkq9	Expected reading time	预期阅读耗时
+0g1w0mt	Auto-send prompt on each new doc (uses open doc context)	打开新文档时自动发送的提示词(基于当前上文)
+1rjau20	Save topic to chat/category/doc.md · >>good name: into the all category of the docs	把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类
+1xdosxi	Saved prompt	您定义的任务
+0uxg7nu	>>md off	>>md 已关闭
+0zly9wc	Saved · Pick from input suggestions	已记住,点输入框即可复用
+1fnwi9b	Enter: resubmit · Esc / click away: cancel · Double-click: copy	Enter 提交修改 · Esc / 离开 撤销 · 双击复制
+03jp6ha	Click to approve · Right-click to deny · >>y/n all	点击批准 · 右键拒绝 · >>y/n 全部
+1ik17m0	Saved topic (read-only)	旧话题只读
+0r3g4kl	Continue?	(继续对话?)
+0u6vhrz	Session changes · Click to view	会话变更 · 点击查看
+1ee0enj	new	新
+1vo7poc	Revert file	撤回这一个
+13libvz	Revert all	全部撤回
+0i7lcn9	Use >>good to save to a file	只有 >>good 才会存成文件
+16w71f4	Topic	话题
+1piawx1	Ask anything. Type >>L for faster low reasoning · Double-press Ctrl+C on selection to quote · Ctrl+hover to add context	问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文
+0yvyzqe	Draft	待发送
+08yndmd	Ctrl+Enter: send · Esc: return to input	Ctrl+Enter 发送 · Esc 返回输入框
+1rjb2ce	>> commands · Enter: send · [ ] j k: Navigate	>> 命令 · Enter 发送 · [ ] j k 换着读
+0m1u2ai	Mock mode ready	mock 模式已就绪
+1xvdf3p	Token saved	已保存 token
+1vmubx9	Settings	设置
+0e4ldaa	Topics save only via >>good to chat/<category>/<name>.md	话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md
+1shq75p	Folder access requires a Chromium browser	此浏览器不能打开文件夹(需要 Chromium)
+0due8f2	Open local folder…	打开 chat 文件夹…
+12pbnrf	Try mock mode	用 mock 试试
+1jcuec2	Docs folder (mdRoot)	mdRoot(文档目录)
+1589w37	Cancel	取消
+08cfjmp	Done	完成
+1ti8xws	Save failed: {}	保存失败: {}
+1onlqz8	Continuing · chat/{}.md	继续对话 · chat/{}.md
+15y3tff	Switch to {}	问问 {}
+1a77tdn	Model: {}	模型: {}
+0fvn28g	Current: {} · Available: {}	当前: {} · 可选: {}
+1dlt5gl	>>md: auto-send "{}" whenever you open a new doc (until reload)	>>md: 之后每打开一篇没发过的文档,自动发送「{}」(刷新页面前有效)
+0vu9aff	Revert failed: {}	撤回失败: {}
+17k50qy	{} file(s)	{} 个文件
+13w2h0u	Context	上文
+1n8a688	Pins and recent	最近与固定
+1ddp49r	quoted	被引用
+0yvj5b7	OpenRouter / ZenMux token · local Magpie (sk-magpie-…)	OpenRouter / ZenMux token · Magpie本机
+1tdwyf7	Thinking	推理
+1q42lsk	⚠ Reached the {}-round limit · say "continue" to go on	⚠ 已到 {} 轮上限 · 说「继续」接着做
+01vc55r	Removed model: {}	已删除模型: {}
+0fmarj0	Topic filed away · click the title (top left) to switch back	话题已存档 · 点左上角切回
+0x441ai	Switched to topic · {}	切到话题 · {}
+0rkb9lh	Saved as {}	已存为 {}
+1aszv5b	A document of that name exists: {}	已有同名文档: {}
+0ihneth	New topic (Ctrl+J)	新建话题 (Ctrl+J)
+0hko0y8	Configured ({}) · leave blank to keep	已配置 ({}) · 留空保持不变
+10aev35	Clear token	清除 token
+0xy0e4x	Token cleared	已清除 token
+0kvzw5a	Chat setup (token / folder / mdRoot)	Chat 设置 (token / 文件夹 / mdRoot)
+0awrqbk	Stop generating	停止当前生成
+05up0ro	Stopped	已停止生成
+1ge0wne	Nothing is generating	没有在生成
+0iw8trd	Nothing awaiting approval	没有待审批的操作
+1u3s9fn	Session could not be saved	会话未能持久化
+0xycvsx	TLDR: fade folded quotes	隐去长段:折叠的长块变透明
+15rlpfs	Hit the length limit · reply cut off	已达长度上限 · 回复被截断
+14jaik2	Hover to preview · Click to open on left · Ctrl+hover to pin	悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定
+1q7iays	Reading font (Latin)	阅读字体(英文)
+0qr77pc	Reading font (Chinese)	阅读字体(中文)
+1e3rp8l	System	跟随系统
+1u3wrjt	Column width	栏宽
+0d9xdkj	Text size	字号
+15yuawy	has update time	有更新时间
+14ozgns	Dark mode everywhere	全局暗色模式
+0jeyv9s	Token info highlight	token信息高亮
+0qu87fu	Low reasoning for speed (default) · repeat to clear	低推理提速(默认) · 再输取消
+0otw753	Collapse all expanded notes ({})	折叠全部展开 ({})
+17ofp3u	AI not set up · right-click TLDR	AI 未配置 · 右键 TLDR
+0opl77s	Heading names	章节标题
+1e6e33d	Save as footnote	写入脚注
+1csfa4z	saved	已写入
+1rfoe6h	No folder opened · >>set	没有打开文件夹 · >>set
+1lmg4md	(right-click: regenerate)	(右键重生成)
+08ywj7q	:{}❓ · extra hint (optional) · Enter to regenerate · Esc to cancel	:{}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消
+1rj7pcg	Offline sw.js	离线 sw.js
+186b8lb	Site	网站
+0un97hn	Folder	文件夹
+08jbqoy	this version	已是此版
+026ycei	older	旧版
+0s6w75r	missing	无
+0x0eevr	Written to the root of the opened folder (beside mdv.htm)	写到所打开文件夹的根目录（与 mdv.htm 同目录）
+081ch9g	Rewrite sw.js	重写 sw.js
+1xndvv8	Write sw.js	写入 sw.js
+1ia059r	(Chat context)	(Chat 上文)
+0lry8sz	Right-click TLDR to configure AI, ?chat=no to disable	右键TLDR配置AI, ?chat=no 禁用此组件
+0ygr0km	Right-click: Settings	右键:设置
+0w5wkw5	PingFang / YaHei / Noto Sans CJK	苹方 / 微软雅黑 / Noto Sans CJK
+17jikbs	unsaved	未保存
+13ktp07	Recent topics	最近话题
+1fjucwp	No filed topics yet	还没有存档的话题
+0jbx2mw	Ctrl+J for a new one	Ctrl J 新建
+1sdlo6o	Reasoning effort	推理深度
+1ybnnw9	default	默认
+1dcms5a	Changes to {} file(s) kept	{} 个文件的变更已保留
+18t62a6	Approve all	全部批准
+11pli8g	Deny all	全部拒绝
+14l8xnj	Use the input: {}	点输入框选 {}
+1tty3ab	Approval needed: {}	等待审批: {}
+1glyda6	Added {} doc(s) to context	已加入上文 {} 篇
+1rwn3yk	Multilingual reader	多语言读者
+11488it	Chinese reader	中文读者

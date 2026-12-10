@@ -19,7 +19,7 @@ const
 , say = (t, ms = 4500) => { chat.note = t; clearTimeout(say.t); say.t = setTimeout(() => { chat.note = ''; m.redraw() }, ms); m.redraw() }
 // Where the chat is on screen: chatDoc() (kit.js) — the reader renders the Host by it; quoting, anchors, Ctrl+J and >>md all go by it.
 , here = () => chatDoc() || reader.left   // the document beside the chat
-, keep = () => api.keep(session.msgs.length ? session : null).then(ok => { if (!ok && !warned) { warned = true; say('会话未能持久化'.T) } })
+, keep = () => api.keep(session.msgs.length ? session : null).then(ok => { if (!ok && !warned) { warned = true; say(T`会话未能持久化`) } })
 
 , keepSoon = () => { clearTimeout(keptT)
   const wait = keptAt + 2000 - Date.now()
@@ -54,7 +54,7 @@ const
   chat.draft = ''; chat.clock = null; chat.list = false; return n }
 
 , clearTopic = () => { const saved = stash(), n = reset(); keep()
-  say(n ? T`话题已清空 · ${n} 个文件的变更已保留` : saved ? '话题已存档 · 点左上角切回'.T : '话题已清空'.T); m.redraw() }
+  say(n ? T`话题已清空` + ' · ' + T`${n} 个文件的变更已保留` : saved ? T`话题已存档 · 点左上角切回` : T`话题已清空`); m.redraw() }
 
 , swap = s => transition(() => { chat.recent = chat.recent.filter(x => x !== s)
   stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
@@ -62,7 +62,7 @@ const
   api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
 
 // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
-, good = async name => { const t = session; if (!t.msgs.length) return say('还没有内容可存'.T)
+, good = async name => { const t = session; if (!t.msgs.length) return say(T`还没有内容可存`)
   try { name = name?.replace(/^\/+|\.md$/g, '')
     if (name || t.good.startsWith('/')) {                                       // with a name: a document in the docs root's "all" category (t.good "/all/名"), readable in the drawer
       const nm = (name ?? t.good.slice(5)).replace(/\//g, '-'), key = 'all/' + nm
@@ -73,10 +73,10 @@ const
       reader.addDoc(key, md)
       t.good = '/' + key
       keep()
-      say(T`已存为 ${reader.root + key}.md`) }
+      say(T`已存为 ${reader.root + key + '.md'}`) }
     else { const base = t.msgs[0].doc || here(); let path = t.good || base
       if (!t.good) for (let n = 2; await api.exists(path); n++) path = base + '-' + n
-      await api.save(path, t); t.good = path; archives.clear(); keep(); say(T`已存为 chat/${path}.md`) } }
+      await api.save(path, t); t.good = path; archives.clear(); keep(); say(T`已存为 ${'chat/' + path + '.md'}`) } }
   catch (e) { say(T`保存失败: ${e.message}`) } m.redraw() }
 
 , archiveOf = doc => { if (!archives.has(doc)) { archives.set(doc, null)
