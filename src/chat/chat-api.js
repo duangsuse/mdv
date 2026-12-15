@@ -134,11 +134,16 @@ export const
   setRecents: list => kv.set('sessions:' + reader.root, list),
   // >>good: the session becomes a markdown file in the folder (chat/<path>.md). Until then it only lives in this page (and the autosave below)
   async save(path, t) { await sh.set('chat/' + path + '.md', toMd(t)) },
+  // Saved topics are read from the opened folder's chat/ first, then from the chat/ beside the docs root (on a site: next to doc/, where the topics committed with the documents are).
+  // A site cannot be listed, so its topics are probed one by one (文.md, 文-2.md, … as >>good numbers them, no gaps) up to the first one that is missing.
   async find(doc) {                                                     // the newest saved session about a document: chat/分类/文.md, or the highest 文-N.md
-    const i = doc.indexOf('/'), cat = doc.slice(0, i), re = new RegExp('^' + reEsc(doc.slice(i + 1)) + '(?:-(\\d+))?\\.md$')
+    const i = doc.indexOf('/'), cat = doc.slice(0, i), name = doc.slice(i + 1), re = new RegExp('^' + reEsc(name) + '(?:-(\\d+))?\\.md$')
     const best = (await sh.ls('chat/' + cat, false)).map(n => [n, re.exec(n)]).filter(x => x[1]).sort((a, b) => (+(b[1][1] || 1)) - (+(a[1][1] || 1)))[0]
-    if (!best) return null
-    const path = cat + '/' + best[0].slice(0, -3), r = await sh.read('chat/' + path + '.md'); return r.text == null ? null : { path, ...fromMd(r.text) } },
+    if (best) { const path = cat + '/' + best[0].slice(0, -3), r = await sh.read('chat/' + path + '.md'); if (r.text != null) return { path, ...fromMd(r.text) } }
+    const above = reader.root.replace(/[^/]+\/$/, '') + 'chat/'
+    let found = null
+    for (let n = 1; n < 50; n++) { const path = cat + '/' + name + (n > 1 ? '-' + n : ''), text = await sh.site(above + path + '.md'); if (text == null) break; found = { path, text } }
+    try { return found && { path: found.path, ...fromMd(found.text) } } catch { return null } },
   exists: async path => (await sh.read('chat/' + path + '.md')).text != null,
   // the live session survives a reload, in IndexedDB (localStorage's 5 MB filled up silently; an old localStorage copy moves over once). Not a file; nothing else reads it.
   // keep → true when it was stored for real

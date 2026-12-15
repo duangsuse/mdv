@@ -4,6 +4,7 @@
 //   sh.cat(path)        → text | null — the folder wins over the web (the folder is laid over the web)
 //   sh.read(path)       → {text, from: 'folder' | 'web' | null}
 //   sh.set(path, text)  → creates folders and the file when missing; throws when no folder is available
+//   sh.site(path)       → text | null — what the site serves at that path, whatever the folder holds
 //   sh.ls(path)         → [name…] — a trailing "/" marks a folder
 //   sh.find(path)       → every file under the folder, at any depth, as paths relative to it (folder only)
 //   sh.mkdir / sh.mv(folder, to) / sh.rm(path, recursive) — folder only
@@ -82,6 +83,7 @@ export const
       if (h.kind === 'directory') await copy(h, await b.getDirectoryHandle(n, { create: true }))
       else { const w = await (await b.getFileHandle(n, { create: true })).createWritable(); await w.write(await h.getFile()); await w.close() } } }
     await copy(dir, await walk(split(to), true)); await src.removeEntry(name, { recursive: true }) },
+  site: path => web.cat(path),                              // → text | null: the web copy only (sh.read keeps saved topics, chat/…, to the folder)
   get folder() { return handle() },
   state: () => permission(),                                // none | prompt | granted | denied
   async pick() { const h = await showDirectoryPicker({ id: 'mdv-chat', mode: 'readwrite' }); await kv.set('dir', h); dir = h; perm = 'granted'; return h.name },

@@ -62,13 +62,13 @@ const
   let left = msg.shown ?? Infinity
   const typing = left !== Infinity    // the typewriter (chat-run.js): how many more characters of prose may show; a tool block comes out once the prose before it has
   const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
-    const shown = s.text.slice(0, Math.max(0, left)); left -= s.text.length
+    const shown = s.text.slice(0, Math.max(0, left)), done = typing && left >= s.text.length && i < ps.length - 1; left -= s.text.length   // done: all of it is out and a tool call follows, so it is final while the run goes on
     return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget, sel = narrowed()
       if (sel) { e.preventDefault()
         getSelection().removeAllRanges()
         return askSelection(sel) }
       copyAll(e, s.text.trim())
-      showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing })))] : [] })   // data-doc: where its anchors point
+      showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing && !done })))] : [] })   // data-doc: where its anchors point
   return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
 , Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? T`话题` + ' · ' + T`未保存` : T`话题`

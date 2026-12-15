@@ -46,7 +46,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
 
 ## AI Companion & Editing
 
-Continue a single topic across multiple articles. Press `Ctrl+J` to file the topic away and start fresh: the 8 most recent topics wait under the title (top left of the chat) and can be switched back to. `>>good` saves the topic as a file (`chat/…`); `>>good <name>` makes it a document `all/<name>` in the docs.
+Continue a single topic across multiple articles. Press `Ctrl+J` to file the topic away and start fresh: the 8 most recent topics wait under the title (top left of the chat) and can be switched back to. `>>good` saves the topic as a file (`chat/…`); `>>good <name>` makes it a document `all/<name>` in the docs. A document's saved topic is looked up in the opened folder's `chat/` first, then in the `chat/` beside the docs root (next to `doc/` on the site).
 
 On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Settings (reading fonts, column width and text size; below them the Chat part): enter an API token (OpenRouter `sk-or-…`, ZenMux `sk-payg-…`/`sk-subs-…`, or the Magpie app on this machine `sk-magpie-…`, which listens on `127.0.0.1:3425`) to enable, or click **Try mock mode** for zero-config testing.
 
@@ -54,7 +54,7 @@ On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Settings (rea
 
 - **Safe edits & revert**: Before overwriting existing articles or reorganizing folders, the AI shows a confirmation bar (left-click to approve, right-click to deny). All session changes are summarized in `+a −b` at the top right of the chat pane — click to inspect per file, revert a single file, or revert all.
 - **Passage quotes & bidirectional anchors**:
-  - Select body text and double-press `Ctrl+C`: sends directly to the AI for explanation with a line anchor appended if the input is empty; appends to the draft if the input already has text.
+  - Select body text and double-press `Ctrl+C`: if the input is empty the passage (with its line anchor) is sent at once, exactly as if you had pasted it and pressed Enter — no extra instruction, nothing limits the reply; if the input already has text, it is appended to the draft.
   - Click `[L12-L18]` anchors in replies to jump back and highlight the matching passage in the left pane (opens the article automatically when referencing another doc).
   - Right-click any paragraph in the body (with no text selected) to flash the matching reference in the chat pane; right-click again to cycle to the next occurrence.
 - **Input & controls**: `Enter` sends, `Shift+Enter` enters the multiline draft area; sending while generating automatically queues your next message.

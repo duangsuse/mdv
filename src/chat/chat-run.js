@@ -31,9 +31,9 @@ const
     else if (s.kind === 'result') res.push(piMsg('toolResult', [{ type: 'text', text: s.json.text ?? '' }], { toolCallId: s.json.id, toolName: s.json.name, isError: !!s.json.isError })) }
   flush(); return out })
 
-, system = (doc, writable, anchor, nut) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
+, system = (doc, writable, nut) => { add(reader.pins)                       // (a pin made while the chat was not ready, or before this topic began)
   return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO) + `\nState: ${reader.docs.length} documents; glossary: ${nutWords().size} terms`, ...[...session.injected, ...session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
-    `# OPEN ${doc}`, ...anchor ? [inf.ANCHOR] : [], ...nut ? [inf.NUT] : []].join('\n\n') }
+    `# OPEN ${doc}`, ...nut ? [inf.NUT] : []].join('\n\n') }
 
 // md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词. It is asked in this chat, where the reader can watch it: a message ":词❓" with the lines around the link (pyexpander.js) goes into the talk,
 // the box streams the reply as it comes, and when it is back both messages leave the talk (nothing of it stays in the conversation) and the answer is kept in IndexedDB (per docs root, note and article) so the next click is free.
@@ -73,7 +73,7 @@ const
     if (typingSub) reply.subShown = upTo(sub, reply.subShown, 1)
     m.redraw() }, 30) }
 
-, run = async ({ anchor = false, effort = null, at, nut = false } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
+, run = async ({ effort = null, at, nut = false } = {}) => {              // answer msgs[at] (default: the last one); a reply after it is regenerated in place
   const t = session; t.busy?.abort()                                              // stop the running reply before its message may be reused
   const ctl = new AbortController(), i = at ?? t.msgs.length - 1, doc = t.msgs[i].doc || here(); let reply = t.msgs[i + 1]
   if (at != null && reply?.role === 'assistant') Object.assign(reply, { text: '', doc }); else t.msgs.splice(i + 1, 0, reply = { role: 'assistant', text: '', id: nextId(), doc })
@@ -86,7 +86,7 @@ const
   let turns = 0, batch = null                                                     // batch (true | false): >>y / >>n applies to the rest of this reply (finish-dirs still asks unless it was the pending call)
   const ask = (c, sig) => batch != null && !(batch && c.name === 'finish-dirs') ? Promise.resolve(batch) : askOne(c, sig, v => batch = v)
   try { const writable = await sh.state() === 'granted'
-    await api.run({ system: system(doc, writable, anchor, nut), messages: wire(t.msgs.slice(0, i + 1).filter((x, k) => !x.nut || k === i), doc),   // (a Nutshell question is no part of the conversation: only its own run sees it)
+    await api.run({ system: system(doc, writable, nut), messages: wire(t.msgs.slice(0, i + 1).filter((x, k) => !x.nut || k === i), doc),   // (a Nutshell question is no part of the conversation: only its own run sees it)
       tools: nut ? agentTools(false, ask).filter(x => ['ls', 'grep', 'read'].includes(x.name)) : agentTools(writable, ask), model: chat.model, effort, signal: ctl.signal,   // (a Nutshell question may only look things up: ls, grep, read)
       stop: () => ctl.signal.aborted || ++turns >= inf.ROUNDS,                         // stopped (Esc, a newer run): no further turn
       on: e => { if (!mine()) return
@@ -113,9 +113,9 @@ const
   if (performance.now() - t0 >= 5000) ui.flash(document.querySelector('.chat'), 'bulb');
   pump() }   // the clock stopped after a long wait (5 s+): one soft flicker
 
-, send = (content, { anchor = false, effort = null } = {}) => {
+, send = (content, { effort = null } = {}) => {
   const t = session
-  t.msgs.push({ role: 'user', text: content, id: nextId(), doc: here() }); keep(); stick(); return run({ anchor, effort }) }
+  t.msgs.push({ role: 'user', text: content, id: nextId(), doc: here() }); keep(); stick(); return run({ effort }) }
 
 , sendNext = content => {                                                   // consumes the one-shot effort
   const effort = chat.effort ?? chat.effortDefault
@@ -175,7 +175,7 @@ const
     const now = Date.now(); if (now - lastCopy > 500) return void (lastCopy = now)
     lastCopy = 0; const sel = s.toString().trim(), ln = ui.linesOf(doc, sel)
     const quote = (ln ? `[[L${ln[0]}-L${ln[1]}]]\n` : '') + sel.split('\n').map(l => '> ' + l).join('\n')
-    offer(quote, q => send(q, { anchor: true })) }) }   // nothing typed: sent at once, asking for one anchor
+    offer(quote) }) }   // nothing typed: sent at once, exactly as if it had been pasted and Enter pressed (the same prompt, the same effort: nothing here limits the reply)
 
 const
   va‍‍rs = 'init'

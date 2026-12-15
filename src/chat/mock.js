@@ -78,6 +78,7 @@ const
   [/代码|code/i, () => '```js\nconst answer = 42 // mock\nconsole.log(answer)\n```\n\n这是一段字典里的代码。'],
   [/慢|slow/i, () => Array.from({ length: 6 }, (_, i) => `第 ${i + 1} 段(慢):这一段在随机的时间点一次性出现,整条回复大约 5 秒吐完。`).join('\n\n'), 'slow'],
   [/长|long/i, () => Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:这是一段较长的 mock 输出,用来试 Ctrl 折叠动画和双击复制全文。`).join('\n\n')],
+  [/展开|nut/i, (q, L) => `[^梯度]: 损失函数下降最快的方向。\n[^噪声]: 随机、不可预测的扰动。\n\n先说结论 [[L${lineNo(L, 0)}-L${lineNo(L, 2)}]]:这里有个术语 [:梯度] 和一个 [:噪声],打字时也该能点开;还有一个没有注解的 [:熵],它带着 ❓。\n\n${Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:边打字边悬停行号胶囊、点开术语,都不该闪烁,也不该被下一帧收回 [[L${lineNo(L, i + 2)}-L${lineNo(L, i + 3)}]]。`).join('\n\n')}`],
   [/上文|context|注入/i, (q, L, ctx) => ctx.length ? `当前上下文里有 ${ctx.length} 篇额外文档:\n\n${ctx.map(c => '- ' + c).join('\n')}` : '没有额外注入的文档。试试输入 `>>2` 回车,再提问。'],
 ]
 
@@ -101,15 +102,15 @@ const
   [/编辑|\bedit\b/i, [() => [['read', { path: 'my.草稿/笔记一.md' }]], () => [['edit', { path: 'my.草稿/笔记一.md', oldText: 'mock', newText: '已编辑的' }]], r => `编辑结果(mock): ${r.at(-1)}`]]]
 
 // The mock model: async-iterates text deltas (strings), thinking deltas ({think}) and tool calls ({id, name, args}) for pi's context.
-// The system prompt carries the documents as sections: "# DOC 分类/文" (hashline-numbered), "# OPEN 分类/文" (which of them is open on screen), "# ANCHOR".
+// The system prompt carries the documents as sections: "# DOC 分类/文" (hashline-numbered), "# OPEN 分类/文" (which of them is open on screen).
 async function* mockReply({ systemPrompt: sys = '', messages, tools = [] }, { effort, signal }) {
   const lastUser = messages.findLastIndex(x => x.role === 'user'), q = strOf(messages[lastUser] ?? { content: '' })
   const results = messages.slice(lastUser + 1).filter(x => x.role === 'toolResult').map(x => strOf(x))
-  const parts = sys.split(/\n\n(?=# (?:DOC|OPEN|ANCHOR)\b)/), open = parts.find(x => x.startsWith('# OPEN '))?.slice(7), docs = parts.filter(x => x.startsWith('# DOC ')), doc = docs.find(x => x.startsWith('# DOC ' + open + '\n')) ?? ''
+  const parts = sys.split(/\n\n(?=# (?:DOC|OPEN)\b)/), open = parts.find(x => x.startsWith('# OPEN '))?.slice(7), docs = parts.filter(x => x.startsWith('# DOC ')), doc = docs.find(x => x.startsWith('# DOC ' + open + '\n')) ?? ''
   const L = [...doc.matchAll(/^(\d+)\| (.*)$/gm)].filter(x => x[2].trim()).map(x => ({ n: +x[1], t: x[2] }))
   const ctx = docs.filter(x => x !== doc).map(x => x.slice(6, x.indexOf('\n')))
   const anchors = [...q.matchAll(/\[\[L\d+(?:-L?\d+)?\]\]/g)].map(x => x[0])
-  const only = parts.some(x => x.startsWith('# ANCHOR')), allowed = new Set(tools.map(t => t.name))
+  const allowed = new Set(tools.map(t => t.name))
   const script = !anchors.length && SCRIPTS.find(([re]) => re.test(q))?.[1]
   const type = async function* (s) { for (let i = 0; i < s.length; i += 4) { yield s.slice(i, i + 4); await sleep(18, signal) } }
   if (script) {                                                         // tool-calling scripts: step by step, one round per model call
@@ -124,8 +125,7 @@ async function* mockReply({ systemPrompt: sys = '', messages, tools = [] }, { ef
   let slow = false, out = ''
   const think = reasoningOf(effort)
   if (think) for (const w of think.match(/.{1,12}/gs)) { yield { think: w }; await sleep(40, signal) }      // the reasoning stream (own deltas, not part of the text)
-  if (only && anchors.length) out += `这是对所选原文的解读(mock):它在讲上面引用的这一段。\n\n${anchors.at(-1)}`
-  else if (anchors.length) out += `你引用了原文的 ${anchors.join('、')}。(mock)这一段的大意是:先提出观点,再给例子。\n\n${anchors.at(-1)}`
+  if (anchors.length) out += `你引用了原文的 ${anchors.join('、')}。(mock)这一段的大意是:先提出观点,再给例子。\n\n${anchors.at(-1)}`
   else { const hit = DICT.find(([re]) => re.test(q))
     slow = hit?.[2] === 'slow'
     out += hit ? hit[1](q, L, ctx) : `${human(q)}\n\n(mock · 说「你好」看我会什么 · 文章开头 [[L${lineNo(L, 0)}-L${lineNo(L, 1)}]])` }

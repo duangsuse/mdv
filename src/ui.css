@@ -166,11 +166,17 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 .lb img{max-width:94vw;max-height:86dvh;object-fit:contain;border-radius:8px;box-shadow:0 12px 40px #0006}
 .lb .cap{position:fixed;left:0;right:0;bottom:.9rem;padding:0 1rem;text-align:center;font:12px var(--mono);color:var(--dim)}
 .lb .n{opacity:.8}
+.lb .step{display:none;position:fixed;bottom:0;width:28vw;max-width:10rem;height:4.5rem;padding:0 1.1rem;border:0;background:none;color:var(--dim);align-items:center;cursor:pointer;-webkit-tap-highlight-color:transparent}   /* touch: the bottom corners step (kit.js Lightbox) */
+.lb .step.prev{left:0;justify-content:flex-start}.lb .step.next{right:0;justify-content:flex-end}
+.lb .step svg{width:2.4rem;height:2.4rem;padding:.5rem;border-radius:50%;background:color-mix(in srgb,var(--bg) 70%,transparent);border:1px solid var(--line);fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.lb .step:active svg{color:var(--accent);border-color:var(--accent)}
+@media (pointer:coarse){.lb .step{display:flex}}
 .lb .pz{transition:transform .12s ease-out;touch-action:none}.lb .pz.z{cursor:grab}.lb .pz.drag{transition:none;cursor:grabbing}
 .lb .pz svg{display:block;box-sizing:content-box;width:min(94vw,1200px);max-width:none!important;height:auto;max-height:86dvh;padding:1rem;border-radius:8px;background:var(--bg);box-shadow:0 12px 40px #0006}
 /* a mermaid diagram (in the text and in the lightbox): the piece under the pointer stays, its peers step back (kit.js spot) */
 .md .fig.mermaid svg *,.lb .pz svg *{transition:opacity .15s}
 .mmd-dim{opacity:.3}
+@media (pointer:coarse){.md .fig.mermaid svg,.lb .pz svg{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}   /* a held finger lights a piece (kit.js): no text selection / callout meanwhile */
 
 /* ---- print: the open article alone, on paper colours, every folded quote open ---- */
 @media print{

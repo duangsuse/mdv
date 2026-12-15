@@ -26,7 +26,7 @@ export const
     oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
     onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
-      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !v.attrs.live) cfg.expand?.(nut, v.attrs.src, e); return }
+      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src, e); return }
       const go = e.target.closest('a[data-go]')
       if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`)
         if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' })
@@ -44,7 +44,7 @@ export const
       if (cfg.docOf(id)) cfg.openq?.(id)
     },
   }, (v.attrs.live ? segmentsOf : segments)(v.attrs.src).map(s =>      // live: a reply still being typed, every frame a new string: not worth remembering
-    s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr, live: v.attrs.live }) : m(Html, { html: v.attrs.live ? renderNow(s.md, true) : render(s.md) }))),
+    s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr, live: v.attrs.live }) : m(Html, { html: v.attrs.live ? renderNow(s.md, true) : render(s.md), live: v.attrs.live }))),
 }
 
 const
@@ -53,7 +53,7 @@ const
   m('path', { d: 'M6 17h3l2-4V7H5v6h3zm8 0h3l2-4V7h-6v6h3z' }))
 
 , Quote = {
-  oninit(v) { v.state.expanded = !!v.attrs.open; v.state.overflow = v.state.long = false },
+  oninit(v) { v.state.expanded = !!v.attrs.open; v.state.overflow = v.state.long = false},
   oncreate(v) {
     measure(v)
     let w = v.dom.clientWidth
@@ -75,6 +75,11 @@ const
     ])
   },
 }
+
+, Html = { oninit: v => { v.state.morph = !!v.attrs.live },
+   oncreate: v => { patch(v); fill(v) }, onupdate: v => { patch(v); fill(v) },
+   onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html && !v.state.morph) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced (a patched chunk keeps them)
+   view: v => m('div.md-chunk', v.state.morph ? null : m.trust(v.attrs.html)) }
 
 export const
   va‍‍‍rs = 'fn'
@@ -217,6 +222,38 @@ const
   return out.filter(s => s.quote || s.md.trim())
 }
 
+// A reply that is being typed has new html every frame. Replacing it whole would also replace what the reader is pointing at (a hovered link loses its :hover and flickers, a selection is gone, an
+// open Nutshell box is dropped), so such a chunk (state.morph, kept for the rest of its life) patches its DOM instead: what did not change stays the very same node. What pyexpander.js made of it
+// (a paragraph cut by an open box: .nut-head, its box and the rest of it, the marks on its links) is left as it is: the text a link may be opened in is already complete (see typed).
+, patch = v => { const s = v.state, html = v.attrs.html
+  if (!s.morph || s.html === html) return
+  s.html = html; const box = document.createElement('div'); box.innerHTML = html; sync(v.dom, box) }
+
+, sync = (a, b) => { let x = a.firstChild
+  for (let y = b.firstChild, next; y; y = next) { next = y.nextSibling
+    while (x?.matches?.('.nut-box, .nut-rest')) x = x.nextSibling
+    if (!x) { a.append(y); continue }
+    const after = x.nextSibling
+    if (x.matches?.('.nut-head') || same(x, y) || x.isEqualNode(y)) { }
+    else if (x.nodeType === 3 && y.nodeType === 3) x.data = y.data
+    else if (x.nodeType === 1 && y.nodeType === 1 && x.nodeName === y.nodeName) { attrsOf(x, y); sync(x, y) }
+    else a.replaceChild(y, x)
+    x = after }
+  while (x) { const after = x.nextSibling; if (!x.matches?.('.nut-box, .nut-rest')) x.remove(); x = after } }
+
+, same = (x, y) => x.matches?.('a.nut') && y.matches?.('a.nut') && x.dataset.ref === y.dataset.ref && x.dataset.nut === y.dataset.nut && x.firstChild?.data === y.textContent   // a link pyexpander has marked (❓ ❗ open seen) is the same link
+
+, attrsOf = (x, y) => { for (const n of x.getAttributeNames()) if (!y.hasAttribute(n)) x.removeAttribute(n)
+  for (const n of y.getAttributeNames()) if (x.getAttribute(n) !== y.getAttribute(n)) x.setAttribute(n, y.getAttribute(n)) }
+
+// Is this link in the text still being typed? Its block is the last one of the reply (a list item: the last of the last list …), so what follows it is yet to come. Only a link past that point opens
+// (a paragraph cut under the typewriter's hand could not follow it), and one in a quote never does: the quote's html is replaced whole each frame.
+, typed = a => { if (a.closest('.nut-box')) return false           // (an open box's own text is complete)
+  if (a.closest('.tgq')) return true
+  let e = a.closest('p,li,td,th,h1,h2,h3,h4,h5,h6')
+  for (; e && !e.matches('.md-chunk'); e = e.parentElement) if (e.nextElementSibling) return false
+  return !e?.nextElementSibling }
+
 , dropBox = b => { b._abort?.abort(); b._unsplit?.(); b.remove() }   // a Nutshell box (pyexpander.js) is a foreign node: gone before the html around it is replaced
 
 , fold = s => { // s.folded mirrors membership in `folded`
@@ -316,8 +353,3 @@ export const
 // flip, via redraw.sync), then a single compositor-friendly WAAPI height animation runs on .q-body only.
 // Overflow is measured once on create and when the width changes (ResizeObserver) — never per redraw.
 , reduced = matchMedia('(prefers-reduced-motion: reduce)')
-
-const
-  va‍‍‍‍‍‍‍‍‍‍rs = 'view'
-, Html = { oncreate: fill, onupdate: fill, onbeforeupdate: (v, old) => { if (v.attrs.html !== old.attrs.html) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },   // the boxes (inside a list item too) are foreign nodes: gone before the html is replaced
-   view: v => m('div.md-chunk', m.trust(v.attrs.html)) }

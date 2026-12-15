@@ -2,7 +2,7 @@
 // Nothing here keeps app state; the only state is per-gesture (pinAt) or per-popup (the selected row), plus `slot` (what the chat tells the reader).
 //
 // 功能点索引（按文件里出现的顺序；括号里是导出名）
-//   参数表      inf — 所有「定值」：聊天（轮数 / 重试 / 工具结果压缩 / read 上限 / 推理档位）、给模型的提示（SYS · SYS_EDIT · SYS_RO · NUT · ANCHOR）、字体、模型预设、
+//   参数表      inf — 所有「定值」：聊天（轮数 / 重试 / 工具结果压缩 / read 上限 / 推理档位）、给模型的提示（SYS · SYS_EDIT · SYS_RO · NUT）、字体、模型预设、
 //               服务商识别、会话与变更账本的存储键、锚点吸附与配色，以及 timing（悬停 / 离开 / 长按 / 滚动保存 / 阅读速度等毫秒数）
 //   阅读时长    readSecs / readLabel — 文档的预计阅读秒数，和抽屉行右侧的 `<2m` / `N′` 标签
 //   原文 ↔ 页面  select / paneOf / scrollToRange · locate（搜索预览：滚到命中处并选中整行）· rangeFor（源码行号 → 页面 Range）·
@@ -45,7 +45,9 @@ export const
         if (Math.hypot(e.clientX - cx, e.clientY - cy) > 4) pz.moved = true
         if (pz.moved) { pz.x = x + e.clientX - cx; pz.y = y + e.clientY - cy; pzPut(e.currentTarget) } },
       onpointerup: e => { e.redraw = false; pz.from = null; e.currentTarget.classList.remove('drag') } }, html ? m.trust(html) : m('img', { src, alt })),
-    m('.cap', [alt, list.length > 1 && m('span.n', ` ${at + 1} / ${list.length}${coarse.matches ? '' : ' · ← →'}`)]) ]) })() }
+    m('.cap', [alt, list.length > 1 && m('span.n', ` ${at + 1} / ${list.length}${coarse.matches ? '' : ' · ← →'}`)]),
+    list.length > 1 && [-1, 1].map(d => m('button.step', { key: d, class: d < 0 ? 'prev' : 'next', 'aria-label': d < 0 ? '←' : '→', onclick: e => { e.stopPropagation(); step(d) } },   // touch: the bottom corners step (ui.css shows them only there)
+      m('svg', { viewBox: '0 0 24 24' }, m('path', { d: d < 0 ? 'M15 5l-7 7 7 7' : 'M9 5l7 7-7 7' }))))]) })() }
 
 export const
   va‍‍rs = 'fn'
@@ -283,6 +285,7 @@ const
   pz.x = px - (px - pz.x) * f; pz.y = py - (py - pz.y) * f; pz.k = k; pzPut(el) }
 
 , pzHome = () => { Object.assign(pz, { k: 1, x: 0, y: 0, from: null, moved: false }); document.querySelector('.lb .pz')?.style.removeProperty('transform') }
+, finger = e => e.pointerType === 'touch' || e.pointerType === 'pen'
 
 const
   va‍‍‍‍rs = 'init'
@@ -306,6 +309,9 @@ const
 const
   va‍‍‍‍‍rs = 'init-table'
 , ptr = [0, 0]
+// touch has no hover: a tap on a diagram lights the piece under the finger (what the mouse's hover does), and a long press opens it in the lightbox (a mouse clicks to open).
+// t: the long-press timer · at: where the finger went down · swallow: the click that ends a long press is eaten (it would close the lightbox that just opened)
+, press = { at: [0, 0], t: 0, swallow: false }
 // lightbox pan / zoom: the wheel zooms around the pointer (1–8×), a drag pans while zoomed (the picture's edge stops at the screen's), 0 resets. shortcut: no pinch on touch, no double click (a click closes)
 , pz = { k: 1, x: 0, y: 0, from: null, moved: false }
 , CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g
@@ -360,7 +366,6 @@ Translating (\`/en.分类\`): keep prose tight; put cultural or domain-specific 
 Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's line 1 (or prepend a tag line above a block) with edit (pass line:1 if line 1 repeats). Run 2–4 targeted greps, pick top candidates from snippets, read with limit=1 (do not full-read many docs), then edit; skip if B has no #id.`,
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable (reader can open one via >>set or right-clicking TLDR).`,
   NUT: '# NUT\nThe reader clicked ":词❓" in the quoted passage below (prev / current / next line; an optional reader hint follows). Answer strictly for this passage, in the reader\'s language, as one short self-contained markdown note (up to 120 words, single paragraph when possible; no headings, no preamble, no Nutshell links, no [[L...]] anchors): define a term as used here, or answer a question directly. Use read-only tools only if a lookup is needed.',
-  ANCHOR: '# ANCHOR\nThe reader quoted a passage without a question. Explain it briefly and end with exactly one anchor [[Lx-Ly]] pointing back at it.',
   // reading fonts (picked in the settings dialog, set as --read in md.css): FONTS.EN = Latin faces shipped in vendor/fonts (@font-face in md.css) [family, what it is] · FONTS.CJK = Chinese faces loaded from a CDN on first pick [label, family, [[stylesheet, SRI]…]]
   FONTS: { EN: [['Lexend', 'sans · easy reading'], ['Literata', 'serif'], ['Atkinson Hyperlegible Next', 'sans · high legibility'], ['Nunito', 'rounded sans']],
     CJK: [['思源宋体', 'Noto Serif SC', [['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/400.css', 'sha384-UefTnjb2Zzhl5b+PHyEiGvZNneiO8tMBoAbo03a/MB3cqypVc4/ecnKMw2SdAfeA'],   // split by unicode-range: only the pieces a page uses are fetched
@@ -423,7 +428,7 @@ let
 // `cls` / `enter` / `pick` let a container add its own class and hooks (the menu's selected row).
 , pinAt   // where the last Ctrl+hover toggled: the bar reorders under a still pointer, which is no new hover
 // The image lightbox: a click on an image in an article or a reply (md.js, through cfg.zoom) shows it large in a native modal <dialog>, in the settings dialog's manner
-// (same backdrop, same pop). A click anywhere or Esc closes it; ← → step through the article's images (a counter says where). On a touch screen: tap the picture's left / right half to step, the background to close.
+// (same backdrop, same pop). A click anywhere or Esc closes it; ← → step through the article's images (a counter says where). On a touch screen: tap the picture's left / right half, or the arrows in the bottom corners, to step; the background (or a long press on a diagram) closes.
 , list = []
 , at = -1
 document.addEventListener('scroll', e => { if (veil && (e.target === document || e.target.matches?.('.pane,.scroll'))) unveil() }, true)
@@ -454,5 +459,20 @@ export const
 , ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 
 cfg.zoom = (imgs, i) => { list = imgs; at = i; pzHome() }
-addEventListener('pointermove', e => { ptr[0] = e.clientX; ptr[1] = e.clientY }, true)
+addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { ptr[0] = e.clientX; ptr[1] = e.clientY } }, true)   // (a finger is not hovering: a lightbox opened by a press lights nothing)
 addEventListener('pointerover', e => { if (e.pointerType === 'mouse') spot(e.target) }, true)
+// Touch / pen on a diagram (in the text, or in the lightbox): a tap lights the piece under it, a tap elsewhere lets go; holding still (inf.timing.LONG_PRESS_MS) opens it in the lightbox, or closes it there.
+// A press that moves first is a scroll (or a pan) and is left alone.
+addEventListener('pointerdown', e => { clearTimeout(press.t); press.swallow = false
+  if (!finger(e)) return
+  if (!e.target.closest?.('.fig.mermaid, .lb .pz svg') && dimmed.size) spot(null)
+  const lit = e.target.closest?.('.lb .pz svg'), svg = lit ?? e.target.closest?.('.fig.mermaid')?.querySelector('svg'); if (!svg) return
+  press.at = [e.clientX, e.clientY]
+  press.t = setTimeout(() => { press.swallow = true; spot(null); lit ? close() : cfg.zoom([{ html: svg.outerHTML, alt: '' }], 0); m.redraw() }, inf.timing.LONG_PRESS_MS) }, true)
+addEventListener('pointermove', e => { if (finger(e) && Math.hypot(e.clientX - press.at[0], e.clientY - press.at[1]) > 10) clearTimeout(press.t) }, true)
+addEventListener('pointerup', e => { if (finger(e)) clearTimeout(press.t) }, true)
+addEventListener('pointercancel', () => clearTimeout(press.t), true)
+addEventListener('click', e => { if (press.swallow) { press.swallow = false; e.preventDefault(); return e.stopPropagation() }
+  if (!finger(e) || pz.moved || !e.target.closest?.('.fig.mermaid, .lb .pz svg')) return   // (a click made by the keyboard, or the end of a pan, goes its way)
+  e.stopPropagation(); spot(e.target.closest('svg') ? e.target : null) }, true)   // (the text's click would open the lightbox, the lightbox's close it)
+addEventListener('contextmenu', e => { if (press.swallow) e.preventDefault() }, true)

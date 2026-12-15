@@ -43,6 +43,18 @@ t('总结, double click: the veil draws the anchors', async () => { await send('
   await until(() => d.querySelectorAll('.chat .msg.a a[href^="#anchor:"]').length >= 3, 'the typed-out anchors')   // the typewriter is still revealing the reply when mdv:done comes
   d.querySelector('.chat .msg.a').dispatchEvent(new fr.contentWindow.MouseEvent('dblclick', { bubbles: true, cancelable: true }))
   await until(() => d.querySelector('svg.veil'), 'the veil') })
+t('展开: a reply being typed is patched, not replaced: no anchor is ever made twice', async () => { const d = fr.contentDocument, seen = new WeakSet(); let made = 0
+  let marked = null, flips = 0
+  const look = () => { d.querySelectorAll('.chat .msg.a a[href^="#anchor:"]').forEach(a => seen.has(a) || (seen.add(a), made++))
+    const k = d.querySelector('.chat .msg.a a.nut[data-ref="熵"]'); if (k) { const has = !!k.querySelector('.nut-mark'); if (marked !== null && has !== marked) flips++; marked = has } }   // the ❓ on a term with no note must not blink off and on
+  new fr.contentWindow.MutationObserver(look).observe(d.querySelector('.chat'), { subtree: true, childList: true, attributes: true })   // so a hovered capsule keeps its :hover
+  await send('展开'); await until(() => d.querySelectorAll('.chat .msg.a a[href^="#anchor:"]').length >= 9 && !d.querySelector('.chat .msg.a.writing'), 'the typed-out reply'); look()
+  same([made, flips <= 1], [9, true]) })
+t('展开: a term opens while the reply is still typed (once its paragraph is past), and the text is whole after', async () => { const d = fr.contentDocument, done = send('展开')
+  await until(() => d.querySelectorAll('.chat .msg.a.writing .md-chunk > p').length >= 4, 'four paragraphs out'); d.querySelector('.chat a.nut').click()
+  await until(() => d.querySelector('.chat .nut-box'), 'the box'); await done
+  await until(() => !d.querySelector('.chat .msg.a.writing') && d.querySelectorAll('.chat .msg.a .md-chunk p').length >= 10, 'the typed-out reply')
+  same([d.querySelectorAll('.chat .nut-box').length, (d.querySelector('.chat .msg.a article.md').textContent.match(/第 \d 段/g) || []).length], [1, 8]) })
 t('翻译', async () => has(await send('翻译'), 'Translation (mock)'))
 t('代码: a fenced block', async () => has(await send('代码'), '```js'))
 t('长: eight paragraphs', async () => assert((await send('长')).match(/第 \d 段/g).length === 8, 'eight'))
