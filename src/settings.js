@@ -10,7 +10,7 @@ import { sh } from './io/sh.js'
 export const
   va‍rs = 'view'
 , Settings = { view: () => app.settings &&
-  m('dialog.setup', { class: live ? 'live' : '', oncreate: v => { v.dom.showModal(); live = false }, oncancel: e => { e.preventDefault(); close() }, onclick: e => outside(e) && close(),
+  m('dialog.setup', { class: live ? 'live' : '', oncreate: v => { v.dom.showModal(); live = false }, oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (outside(e)) close() },
     onbeforeremove: v => { v.dom.classList.add('out')
       return new Promise(r => setTimeout(r, 80)) } }, [   // a native modal: the top layer, the focus trap, the inert page and Esc come with it
     m('h3', T`设置`),

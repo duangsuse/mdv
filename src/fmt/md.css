@@ -57,6 +57,8 @@
 code.doc{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}   /* `xx.md` that is a document: click opens it */
 code.doc:hover{color:var(--accent)}
 .md div.fig,.md span.fig.katex{display:block;margin:1em 0;text-align:center;overflow-x:auto}   /* ```mermaid / ```katex once rendered (md.js fill) */
+.md span.fig.katex{overflow-y:hidden;padding:.4em 0;margin:calc(1em - .4em) 0}   /* overflow-x:auto makes y clip too: MathML taller than its line (fractions, limits) needs the padding, taken back from the margin */
+.md span.fig.katexi{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle;padding:.35em 0;margin:-.35em 0}   /* an inline formula is one unbreakable MathML line: a long one scrolls inside its own box, it does not widen the pane */
 .md .fig.done svg{max-width:100%;height:auto}
 .md .fig:not(.done) pre{text-align:left}
 .md .fig .err{text-align:left;color:var(--danger,#e5534b)}

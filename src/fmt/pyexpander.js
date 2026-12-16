@@ -1,9 +1,9 @@
 // Nutshell (ncase.me/nutshell) for the reader: a `.nut` link (md.js writes it for `[:词](…)` / `[:词]`) opens a `.nut-box` under the block it is in — a section of a document, a footnote, or the AI's
 // answer to the link text; boxes nest. md.js only parses; it hands the click over through cfg.expand. The other expanders (a runnable python block, goal-pyassist.md) belong here too.
 import { cfg, fill, render, renderNow, reduced, glide } from './md.js'
-import { reEsc } from '../util.js'
+import { reEsc, pointer } from '../util.js'
 import { T } from '../store.js'
-import { reader } from '../kit.js'
+import { reader, inf, ui } from '../kit.js'
 import { sh } from '../io/sh.js'
 import { save } from '../io/changes.js'
 
@@ -11,9 +11,22 @@ export const
   va‍rs = 'fn'
 , nutCount = () => { for (const b of boxes) if (!b.isConnected) boxes.delete(b); return boxes.size }
 
-, nutClose = () => { for (const b of [...boxes]) fly(b);
+, nutClose = () => { for (const b of [...boxes]) shut(b);
   document.querySelectorAll('a.nut.open').forEach(a => a.classList.remove('open'))
   m.redraw() }
+
+// The h key's job on one pane: any open → fold those; none → open them all (Ctrl-click's way; the ones that would ask the AI stay shut). onScreen: only the links in view (h) · else every one of the document (the header's NUSH button)
+, sweep = (pane, onScreen) => { const pr = pane.getBoundingClientRect()
+  const seen = [...pane.querySelectorAll('.md a.nut:not(.emb)')].filter(a => { if (!onScreen) return true; const r = a.getBoundingClientRect()
+    return r.width && r.bottom > pr.top && r.top < pr.bottom && r.bottom > 0 && r.top < innerHeight })
+  if (!seen.length) return false
+  const open = seen.filter(a => a.classList.contains('open'))
+  auto = true
+  try { for (const a of open.length ? open : seen) a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })) } finally { auto = false }
+  return true }
+
+, nutSweep = () => { const p = document.querySelector('.pane:not(.out)'); if (p) sweep(p, false) }
+, nutLinks = () => [...document.querySelector('.pane:not(.out)')?.querySelectorAll('.md a.nut:not(.emb)') ?? []].filter(a => !a.closest('.nut-box')).length   // the document's own links (those inside an opened box are not counted)
 
 , secOf = (src, title) => { const L = src.split('\n'), r = /^L(\d+)(?:-L?(\d+))?$/.exec(title.trim())
   let lv = 0, a = -1, fenced = false     // the lines under the heading `title`, up to the next heading of its level or above — or, for `L12-L20` / `L12` (the line numbers of "# DOC"), exactly those lines
@@ -57,6 +70,7 @@ const
   if (![...boxes].some(o => o !== b && o._head === h && o._rest)) h.classList.remove('nut-head') }
 
 , fly = b => { boxes.delete(b)
+  b._pin?.()
   b._abort?.abort()
   b._unwait?.()
   b._clean?.()
@@ -104,13 +118,34 @@ const
     if (a.dataset.ask) continue
     setMark(a, '?'); cfg.cached?.(a.dataset.ref, doc).then(hit => { if (hit && a.isConnected && a.dataset.ask === '?') setMark(a, '!') }) } }
 
+// Hover previews footnotes and glossary entries only. At the end of a chat the log would follow the growing box and move the link out from under the pointer.
+, peek = (a, src) => {
+  if (a._box?.isConnected) return
+  const timer = setTimeout(() => {
+    if (!a.isConnected || a._box?.isConnected) return
+    const log = a.closest('.chat .log')
+    if (log && ui.atBottom(log)) return
+    nutOpen(a, src, { peek: true, ctrlKey: true }) }, inf.timing.PEEK_MS)
+  a.addEventListener('pointerleave', () => clearTimeout(timer), { once: true }) }
+
+// Allow crossing the gap to the box. Clicking the link keeps this same box.
+, transient = (a, box) => {
+  const life = new AbortController(), opts = { signal: life.signal }
+  let timer
+  const stay = () => clearTimeout(timer), leave = () => { stay(); timer = setTimeout(() => {
+    if (box.isConnected && a._box === box) { shut(box); m.redraw() } }, inf.timing.LEAVE_MS) }
+  for (const el of [a, box]) { el.addEventListener('pointerenter', stay, opts); el.addEventListener('pointerleave', leave, opts) }
+  box._pin = () => { stay(); life.abort(); box._pin = null } }
+
 , nutOpen = async (a, src, ev) => {
+  if (!auto && a._box?._pin) return a._box._pin()
   if (a._box?.isConnected) { shut(a._box); return m.redraw() }
   const up = a.closest('.nut-box'), chain = []; for (let b = up; b; b = b.parentElement?.closest('.nut-box')) chain.push(b.dataset.id)
   const ref = a.dataset.ref, [path, frag = ''] = (a.dataset.nut ?? '').split(/#(.*)/s), id = ref != null ? '^' + ref : path + '#' + frag
   if (chain.length >= NUT_DEPTH || chain.includes(id)) return
-  if (auto && ref != null && noteOf(up ? up._doc : src, ref) == null) return
-  if (cfg.send && a.matches(HOOK)) return cfg.send(a.dataset.ref)
+  if (ev?.peek && (ref == null || a.matches(HOOK))) return
+  if ((auto || ev?.peek) && ref != null && noteOf(up ? up._doc : src, ref) == null) return
+  if (cfg.send && a.matches(HOOK)) return cfg.send(a.dataset.ref, a)
   seen.add(key(a)); markSeen(document)                       // a quick reply: it is the reader's next message, nothing opens
   const host = a.closest('.md-chunk,.nut-body,.q-body'); if (!host) return
   const top = () => { const b = a.parentElement?.closest('p,li,.nut-rest')                                      // the paragraph / list item the link is in (the piece of one a cut left); else the top-level block
@@ -154,6 +189,7 @@ const
     rest.removeAttribute('id'); rest.className = 'nut-rest'; blk._group = rest._group = box._group; blk.classList.add('nut-head')
     rest.append(recap, tail.extractContents()); box._head = blk; box._rest = rest; put(); box.after(rest) }
   else put()
+  if (ev?.peek) transient(a, box)
   boxes.add(box); a._box = box; a.classList.add('open'); host.closest('.tgq')?.classList.add('nut-open')
   const reveal = () => { if (!box.hidden) return; box.hidden = false
     if (!reduced.matches) box.animate({ opacity: [0, 1], transform: ['translateY(-6px)', 'none'] }, { duration: 200, easing: 'ease-out' })
@@ -241,17 +277,10 @@ cfg.mark = (dom, src) => markIn(dom, src)
 let
   va‍‍‍‍‍rs = 'initial'
 , auto = false   // the h key is opening links: those that would ask the AI stay shut
-// h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
-, pointer = null
 
+cfg.peek = peek
 cfg.expand = nutOpen
 
-addEventListener('pointermove', e => pointer = e.target, { capture: true, passive: true })
+// h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
 addEventListener('keydown', e => { if (e.key !== 'h' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return
-  const pane = paneOf(document.activeElement) ?? paneOf(pointer) ?? document.querySelector('.pane.l'); if (!pane) return
-  const pr = pane.getBoundingClientRect(), seen = [...pane.querySelectorAll('.md a.nut:not(.emb)')].filter(a => { const r = a.getBoundingClientRect()
-    return r.width && r.bottom > pr.top && r.top < pr.bottom && r.bottom > 0 && r.top < innerHeight })
-  if (!seen.length) return
-  e.preventDefault(); const open = seen.filter(a => a.classList.contains('open'))
-  auto = true
-  try { for (const a of open.length ? open : seen) a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })) } finally { auto = false } })
+  const pane = paneOf(document.activeElement) ?? paneOf(pointer) ?? document.querySelector('.pane:not(.out)'); if (pane && sweep(pane, true)) e.preventDefault() })

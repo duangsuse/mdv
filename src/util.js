@@ -9,7 +9,7 @@ export const
 , transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
 // The reader ↔ chat events (kit.js: the chat seam): DOM CustomEvents "mdv:<type>" on window.
 , emit = (type, detail) => dispatchEvent(new CustomEvent('mdv:' + type, { detail }))
-, on = (type, fn) => addEventListener('mdv:' + type, e => fn(e.detail))
+, on = (type, fn, opts) => addEventListener('mdv:' + type, e => fn(e.detail), opts)
 // A file the page carries itself (tools/pkg.sh embeds sw.js and the *.tsv as <script type=text/plain data-file=…>): its text; null in the unbundled app
 , embedded = name => document.querySelector(`script[type="text/plain"][data-file="${CSS.escape(name)}"]`)?.textContent ?? null
 // CDN pieces pinned by exact version and checked by hash (SRI, integrity = sha384 of the file): a stylesheet added once · a classic script, loaded once per call site (its promise)
@@ -26,6 +26,11 @@ export const
 , coarse = matchMedia('(pointer: coarse)')   // touch: no hover, long press instead of right click
 narrow.onchange = () => m.redraw()
 
+export let
+  va‍‍‍‍rs = 'initial'
+, pointer = null   // the element the pointer last rested on (the h key and the first Tab: which pane is "here")
+addEventListener('pointermove', e => pointer = e.target, { capture: true, passive: true })
+
 const
-  va‍‍‍‍rs = 'init'
+  va‍‍‍‍‍rs = 'init'
 , calm = matchMedia('(prefers-reduced-motion: reduce)')

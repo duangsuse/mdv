@@ -11,7 +11,7 @@
 //   滚动区      bounce（弹性过冲）· scrollArea（所有滚动容器：弹性 + 位置记忆，首次布局稳定后才恢复）
 //   遮罩        showVeil / unveil — 整屏 SVG，画出一条回复的锚点各指向正文的哪里（样式在 chat.css）
 //   文档条目    docItem — 药丸 / 抽屉行 / 搜索命中共用的手势（悬停预览、Ctrl+悬停固定、点击替换左栏）和状态类（on · pv · pin · 阅读进度）
-//   补全弹窗    menu — 搜索框下的补全菜单（聊天输入框用原生 <datalist>，安卓键盘会当成建议）
+//   下拉菜单    menu — 搜索框补全、站点链接和最近话题
 //   聊天接缝    Host / hostOf（聊天挂载点）· slot（聊天告诉阅读器的状态）· chatDoc（聊天坐在哪篇文档旁）·
 //               reader（聊天眼中的阅读器：当前文档、分类、固定、打开、搜索，并带上 docs.js 对文档集的改动）· ui（聊天用的 DOM 小工具合集）
 //   灯箱        Lightbox（md.js 经 cfg.zoom 调用：图片，或 mermaid 图）— 滚轮缩放 · 拖动平移 · 0 复位（pzAt / pzPut / pzHome）·
@@ -95,7 +95,7 @@ export const
 
 // wheel over a pill / the search box / a list that does not scroll itself: scrolls the preview (or the only pane) instead
 , scrollPreview = e => { e.preventDefault(); e.redraw = false
-  ;(document.querySelector('.pane.r') || document.querySelector('.pane'))?.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 16 : 1)) }
+  ;(document.querySelector('.pane.r:not(.out)') || document.querySelector('.pane:not(.out)'))?.scrollBy(0, e.deltaY * (e.deltaMode === 1 ? 16 : 1)) }
 
 // replay a one-shot CSS animation class (bulb flicker, copied…)
 , flash = (el, cls, ms = 1000) => { if (!el) return
@@ -188,11 +188,11 @@ export const
     if (box && box.scrollHeight > box.clientHeight) e.redraw = false; else scrollPreview(e) },
   onclick: () => { app.unhover(); pick ? pick() : app.promote(k) } })
 
-// ---- completion popup, owned by an input ----
+// ---- shared menu, owned by an input or a button ----
 // ↑↓ move the selection, Enter picks it, hovering a row selects it, a click picks it. Pressing on the list never takes the focus
 // from the input, so it stays open (its scrollbar included). `first`: the selection after every change of the input
 // (0: Enter takes the top row · −1: nothing selected, Enter belongs to the input until ↑↓).
-, menu = (first = 0) => { const s = { sel: first, dom: null,
+, menu = (first = 0) => { const s = { sel: first, dom: null, open: false,
   reset() { s.sel = first },
   key(e, items, pick) {                                  // true = handled
     const n = items.length; if (!n) return false
@@ -201,6 +201,13 @@ export const
       setTimeout(() => s.dom?.querySelector('.sel')?.scrollIntoView({ block: 'nearest' })); return true }
     if (e.key === 'Enter' && items[s.sel]) { e.preventDefault(); pick(items[s.sel]); return true }
     return false },
+  // Button dropdown. Enter clicks the actual row so anchors keep their native navigation.
+  dropdown({ title, label, items, pick, hover, ...opts }) {
+    const rest = hover && { onpointerenter: e => hover(e, true), onpointerleave: e => hover(e, false) }
+    return [m('button.ttl', { ...rest, title, 'aria-expanded': s.open,
+      onclick: e => { if (hover && e.pointerType === 'mouse') return; e.currentTarget.focus(); s.open = !s.open; s.reset() }, onblur: () => { s.open = false },
+      onkeydown: e => { if (s.open && !s.key(e, items, () => s.dom?.children[s.sel]?.click()) && e.key === 'Escape') { e.stopPropagation(); s.open = false } } }, label),
+    s.open && s.view({ ...rest, ...opts, items, pick: x => { s.open = false; pick(x) } })] },
   // row(item, attrs, i): attrs = {class, onpointerenter, onclick} to spread on the row (or hand to docItem as cls / enter / pick)
   view: ({ items, pick, row, empty, ...attrs }) => m('.menu', { 'data-scrolls': '', ...attrs,
     onmousedown: e => { e.preventDefault(); e.redraw = false }, oncreate: v => s.dom = v.dom, onremove: () => s.dom = null },
@@ -399,7 +406,7 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
     FADE_MS: 280,                        // a pane's exit animation
     HOVER_MS: 170,                       // a pointer rests this long on a pill / row / hit before it previews
     LEAVE_MS: 450,                       // …and a preview it opened closes this long after the pointer left the item without entering the preview
-    PEEK_MS: 100,                        // the pointer rests on the bar's empty end this long: the drawer pulls down
+    PEEK_MS: 100,                        // rest on the end of the bar to open the drawer, or on a Nutshell link to peek
     LONG_PRESS_MS: 450,                  // touch / pen: a press this long on TLDR is the toggle
     SAVE_SCROLL_MS: 250,                 // a document's scroll position is stored this long after it stopped moving
     RETRY_MS: 3000,                      // a document that failed to load is asked for again on the draw after this (a really gone one: every RETRY_MS while it is open)
@@ -410,7 +417,25 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
     READ_CJK_PER_MIN: 400, READ_WORDS_PER_MIN: 220, READ_MIN_SECS: 5 } }   // expected reading time: never under 5 s (a hover must not count as reading)
 
 // slot: set by the guest — ready (configured: the chat takes the empty right column) · full (phones: it covers the document)
-, slot = { present: false, ready: false, full: false }
+, slot = { present: false, ready: false, full: false,
+  set left(v) { app.leftChat = v; app.unhover(); app.closePreview() } }
+
+// reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
+, reader = {
+  get left() { return app.left },                                             // the document open in the left pane
+  get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
+  get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
+  get settings() { return app.settings }, set settings(v) { app.settings = v },   // the settings dialog (settings.js) is open: the chat's part of it is its own Host
+  get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins }, togglePin: k => app.togglePin(k),
+  titleOf, catOf,
+  progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
+  open: k => app.promote(k), openMany: ks => app.openMany(ks),
+  candidates: () => { const q = app.q.trim() || app.lastQ
+    return q ? docs.search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
+  ...docs }   // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
+
+// the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
+, ui = { atBottom: el => el.scrollHeight - el.clientHeight - el.scrollTop < 8, flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
   for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 
@@ -437,26 +462,7 @@ for (const t of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener
 addEventListener('resize', unveil)
 addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
 
-// reader: everything the guest may read or do in the reader. Documents are keys "分类/文"; cats / docs / pins are the reader's own lists (read, never write them).
 docs.retryMs = inf.timing.RETRY_MS
-
-export const
-  va‍‍‍‍‍‍‍‍rs = 'init-table'
-, reader = {
-  get left() { return app.left },                                             // the document open in the left pane
-  get root() { return root },                                                 // the docs root ("doc/"), files are <root>分类/文.md
-  get site() { return Object.fromEntries(Object.entries(index).filter(([, v]) => !Array.isArray(v))) },   // index.json's settings (TI, T_ME, NAV_LOGOS)
-  get settings() { return app.settings }, set settings(v) { app.settings = v },   // the settings dialog (settings.js) is open: the chat's part of it is its own Host
-  get cats() { return app.idx }, get docs() { return app.docs }, get pins() { return app.pins }, togglePin: k => app.togglePin(k),
-  titleOf, catOf,
-  progress: k => app.read[k] || 0, clearProgress: () => { app.read = {} },   // how far each document was read, in %
-  open: k => app.promote(k), openMany: ks => app.openMany(ks),
-  candidates: () => { const q = app.q.trim() || app.lastQ
-    return q ? docs.search(q).map(h => h.k) : [...app.searched, ...app.history] },   // the search box's results (or its last query's), else what was opened from search, then history
-  ...docs }   // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
-
-// the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
-, ui = { flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 
 cfg.zoom = (imgs, i) => { list = imgs; at = i; pzHome() }
 addEventListener('pointermove', e => { if (e.pointerType === 'mouse') { ptr[0] = e.clientX; ptr[1] = e.clientY } }, true)   // (a finger is not hovering: a lightbox opened by a press lights nothing)

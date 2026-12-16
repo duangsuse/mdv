@@ -67,7 +67,7 @@ const
 - \`>>sw 名\`:换模型(没见过的 id 会被记住,像 \`>>文字\` 一样) · \`>>md 前缀\`:之后每打开一篇新文档,自动发送该提示词(基于当前上文)
 - \`>>good [名]\`:把会话存成文件(带名字的进文集的 all 分类) · \`>>文字\`:记住一个 prompt · \`>>rm 文字\` / \`>>rm sw 名\`:删掉它(预置的模型也行)
 
-**手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 按住 Ctrl 折叠回复
+**手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 按住 Shift 折叠回复
 
 别的话我只会学舌。`
 
@@ -77,7 +77,7 @@ const
   [/翻译|translate/i, () => 'Translation (mock): *the quick brown fox jumps over the lazy dog.*'],
   [/代码|code/i, () => '```js\nconst answer = 42 // mock\nconsole.log(answer)\n```\n\n这是一段字典里的代码。'],
   [/慢|slow/i, () => Array.from({ length: 6 }, (_, i) => `第 ${i + 1} 段(慢):这一段在随机的时间点一次性出现,整条回复大约 5 秒吐完。`).join('\n\n'), 'slow'],
-  [/长|long/i, () => Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:这是一段较长的 mock 输出,用来试 Ctrl 折叠动画和双击复制全文。`).join('\n\n')],
+  [/长|long/i, () => Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:这是一段较长的 mock 输出,用来试 Shift 折叠动画和双击复制全文。`).join('\n\n')],
   [/展开|nut/i, (q, L) => `[^梯度]: 损失函数下降最快的方向。\n[^噪声]: 随机、不可预测的扰动。\n\n先说结论 [[L${lineNo(L, 0)}-L${lineNo(L, 2)}]]:这里有个术语 [:梯度] 和一个 [:噪声],打字时也该能点开;还有一个没有注解的 [:熵],它带着 ❓。\n\n${Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 段:边打字边悬停行号胶囊、点开术语,都不该闪烁,也不该被下一帧收回 [[L${lineNo(L, i + 2)}-L${lineNo(L, i + 3)}]]。`).join('\n\n')}`],
   [/上文|context|注入/i, (q, L, ctx) => ctx.length ? `当前上下文里有 ${ctx.length} 篇额外文档:\n\n${ctx.map(c => '- ' + c).join('\n')}` : '没有额外注入的文档。试试输入 `>>2` 回车,再提问。'],
 ]

@@ -4,10 +4,12 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 28%,var(--bg)) transparent}
 body{display:flex;flex-direction:column;height:100dvh;box-sizing:border-box;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}   /* standalone: clear of the notch / gesture bar (index.html: viewport-fit=cover) */
 header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:flex-start;padding:calc(.6rem + env(safe-area-inset-top)) 1rem .6rem;background:var(--bg);border-bottom:1px solid var(--line)}
-.logos{display:flex;gap:.7rem;margin-right:.6rem;align-items:center;font-size:16px}
-.logos a{color:var(--dim);text-decoration:none;transition:color .2s}
-.logos a:hover{color:var(--accent)}
-.side{flex:none;display:flex;gap:.5rem;align-items:center;height:var(--ctl)}
+.ttl{display:block;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.logos .ttl{display:grid;place-items:center;width:var(--ctl);height:var(--ctl);color:var(--dim);font-size:16px}
+.logos .menu{right:0;top:calc(100% + 8px);width:100%;box-sizing:border-box}
+.logos .res{text-decoration:none;overflow-wrap:anywhere}
+.ttl:hover,.ttl[aria-expanded=true],.logos .res.sel .rt{color:var(--accent)}
+.side{position:relative;flex:none;display:flex;gap:.5rem;align-items:center;height:var(--ctl)}
 
 /* ---- bulb: elastic flicker-on, for the colour-mode switch (whole page) and the TLDR toggle ---- */
 @keyframes bulb{0%{filter:brightness(.2)}9%{filter:brightness(1.35)}17%{filter:brightness(.4)}29%{filter:brightness(1.22)}54%{filter:brightness(1.1)}72%{filter:brightness(.95)}100%{filter:none}}
@@ -20,9 +22,12 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 .pill:hover,.more:hover{color:var(--accent);border-color:var(--accent)}
 .pill.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 .pill.pv{color:var(--accent);border-color:var(--accent);border-style:dashed;font-style:italic}      /* temporary right pane */
-.pill.pin::before{content:"";width:5px;height:5px;margin-right:.6em;border-radius:50%;background:currentColor}
-.pill.sep{margin-left:.6rem}
+.pill.pin{position:relative}
+.pill.pin::before{content:"";position:absolute;left:.3em;width:5px;height:5px;border-radius:50%;background:currentColor}
 .tldr{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.tldr .lq{display:inline-block;font:.78em/1 var(--mono);padding:.04em .16em;margin:0 .08em;border-radius:2px;border:1px solid var(--accent);color:var(--accent);transition:background .15s,color .15s}   /* the L of TLDR: the chat's anchor chip, tighter */
+.tldr:hover .lq{background:var(--accent);color:var(--bg)}
+.tldr.on .lq{background:var(--bg);border-color:var(--bg);color:var(--danger,#ff5d52)}   /* on: the L is a ; — a red mark on a dark chip, or it would blend into the lit button */
 /* reading progress (--p set by docItem): a tint that fills the pill / row from the left */
 .pill[style*="--p"]{background:linear-gradient(90deg,color-mix(in srgb,var(--accent) 22%,transparent) var(--p),transparent 0)}
 .pill.on[style*="--p"]{background:linear-gradient(90deg,var(--accent) var(--p),color-mix(in srgb,var(--accent) 72%,var(--bg)) 0)}
@@ -66,7 +71,7 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 .theme:hover{color:var(--accent);border-color:var(--accent)}
 .theme svg{width:1.15rem;height:1.15rem;fill:currentColor}
 .theme select{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;font:inherit;background:var(--bg);color:var(--fg)}
-/* .menu: the completion popup (kit.js) — under the search box, above the chat input; .res = one row, .rt title, .rc count, .rs snippet */
+/* .menu: shared dropdown (kit.js) — search, site links and chat topics; .res = one row, .rt title, .rc count, .rs snippet */
 .menu{animation:vt-pop .11s both;position:absolute;max-height:60dvh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
 .searchbox .menu{left:0;top:calc(100% + 8px);width:min(36rem,92vw);view-transition-name:results}
 .res{display:block;width:100%;box-sizing:border-box;padding:.5rem .9rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);text-align:left;cursor:pointer;font:14px var(--sans)}

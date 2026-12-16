@@ -6,7 +6,7 @@
 <body><script src=vendor/mithril.min.js></script>
 <script type=module>
 // Wiring: load the index, the panes, keyboard, mount. The chat is a guest (src/chat.js, src/chat-view.js): it shares only the Host divs, the files and events with the reader (src/kit.js: the chat seam).
-import { titleOf, catOf, cx, narrow } from './src/util.js'
+import { titleOf, catOf, cx, narrow, pointer } from './src/util.js'
 import { app, index, T, root, hashDoc } from './src/store.js'
 import { docs } from './src/io/docs.js'
 import { cfg, setTme, MdView } from './src/fmt/md.js'
@@ -47,8 +47,8 @@ const Pane = {
 const Panes = {
   view() {
     if (!app.left) return m('main.panes', m('p.empty', T`${root} 里没有文档`))
-    const panes = narrow.matches ? [[app.right || app.left, 0]] : [[app.left, 0], app.right && [app.right, 1]].filter(Boolean)
-    const chatting = chatDoc()
+    const panes = narrow.matches ? [[app.right || app.left, 0]] : [!app.dual && [app.left, 0], app.right && [app.right, 1]].filter(Boolean)
+    const chatting = app.dual || chatDoc()
     return m('main.panes', { style: { '--split': app.split * 100 + 'cqw' }, class: cx(!narrow.matches && !app.right && "solo", chatting && 'chatting'), 'data-hint': T`悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定` + (slot.present ? ' ' + T`(Chat 上文)` + (slot.ready ? '' : '\n' + T`右键TLDR配置AI, ?chat=no 禁用此组件`) : '') },
       panes.map(([doc, slot]) => m(Pane, { key: doc, doc, slot })), chatting && m(Host, { name: 'chat' })) } }
 
@@ -58,10 +58,10 @@ cfg.openq = id => app.follow(docs.ids[id])
 cfg.keyOf = t => { let k = t.trim().replace(/^\/+/, '').replace(/\.md$/, ''); if (k.startsWith(root)) k = k.slice(root.length)   // `分类/文.md`, `doc/分类/文.md`, or `文.md` when that title is unique
   if (app.docs.includes(k)) return k
   const same = app.docs.filter(d => titleOf(d) === k); return same.length === 1 ? same[0] : undefined }
-cfg.open = k => app.promote(k)                              // …opened in the left pane
+cfg.open = k => app.promote(k)                              // …select it as the current document
 cfg.find = focusSearch                                     // a #tag in a document → full-text search
 
-// <root>index.json: {TI:"网站标题", T_ME:"https://t.me/dsuse/1", NAV_LOGOS:"[:weibo:](链接) …", 分类:[书名…]} — strings are config, arrays are categories
+// <root>index.json: {TI:"网站标题", T_ME:"https://t.me/dsuse/1", NAV_LOGOS:"[:weibo: 微博 - 动态](链接) …", 分类:[书名…]} — strings are config, arrays are categories
 setTme(new URLSearchParams(location.search).get('T_ME') || index.T_ME)
 app.site = { title: index.TI, logos: index.NAV_LOGOS }
 if (/\[:/.test(index.NAV_LOGOS)) iconfont()                 // icon font, only when used
@@ -72,8 +72,20 @@ if (navigator.serviceWorker) {                             // offline cache (sw.
   else navigator.serviceWorker.register('sw.js').catch(e => console.info('mdv: no service worker (sw.js beside the page?) —', e.message)) }   // the single-file build: settings write it
 
 addEventListener('hashchange', () => { const k = app.docs.find(k => k === hashDoc()); k && app.promote(k) })
+// The first Tab (nothing focused) walks the inputs: the pane under the pointer first (chat → its input, else the search box), a second Tab to the other pane, a third opens every category.
+let tabs = 0, lap = []   // tabs: how far this walk has got · lap: its inputs, fixed when it starts (the pointer may move meanwhile)
+const tabWalk = () => { const at = document.activeElement
+  if (tabs && at !== lap[tabs - 1]) tabs = 0                    // the focus went elsewhere: the walk is over
+  if (!tabs) { if (at && at !== document.body) return false     // something has the focus: Tab is the browser's
+    const chat = (pointer?.closest?.('.chat') || document).querySelector('.chat .say'), find = document.querySelector('.search')
+    lap = (pointer?.closest?.('.chat') ? [chat, find] : [find, chat]).filter(Boolean); if (!lap.length) return false }
+  if (tabs < lap.length) lap[tabs++].focus(); else { tabs = 0; app.expandAll(); m.redraw() }
+  return true }
 addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch() }
+  const tab = e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('dialog[open]')
+  if (tab && app.drawer) { app.drawer = false; e.preventDefault(); m.redraw() }   // the open nav: Tab only folds it away
+  else if (tab && tabWalk()) e.preventDefault()
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch() }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && !(narrow.matches && slot.full) && !document.querySelector('dialog') && !e.target.closest('input,textarea,select,[contenteditable]')) {   // not under a dialog or the phone's fullscreen chat · [ ] = previous / next of the bar (pins, then recents) · j k = previous / next in the category
     const step = (list, d) => { const i = list.indexOf(app.left); if (i >= 0 && list.length > 1) { app.promote(list[(i + d + list.length) % list.length]); e.preventDefault() } }
     if (e.key === '[') step(app.barDocs, -1); else if (e.key === ']') step(app.barDocs, 1)

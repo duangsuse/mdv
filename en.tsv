@@ -33,10 +33,10 @@ key	disp	lit
 13libvz	Revert all	全部撤回
 0i7lcn9	Use >>good to save to a file	只有 >>good 才会存成文件
 16w71f4	Topic	话题
-1piawx1	Ask anything. Type >>L for faster low reasoning · Double-press Ctrl+C on selection to quote · Ctrl+hover to add context	问点什么。输入 >>L 低推理提速 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文
+0y1fm8m	Ask anything. Press Tab three times to open navigation · Double-press Ctrl+C on selection to quote · Ctrl+hover to add context	问点什么。三击Tab拉开导航 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文
 0yvyzqe	Draft	待发送
 08yndmd	Ctrl+Enter: send · Esc: return to input	Ctrl+Enter 发送 · Esc 返回输入框
-1rjb2ce	>> commands · Enter: send · [ ] j k: Navigate	>> 命令 · Enter 发送 · [ ] j k 换着读
+1j5bfjz	>> commands · Shift-C: copy · [ ] j k: Navigate	>> 命令 · Shift-C 转记录 · [ ] j k 换着读
 0m1u2ai	Mock mode ready	mock 模式已就绪
 1xvdf3p	Token saved	已保存 token
 1vmubx9	Settings	设置
@@ -69,6 +69,7 @@ key	disp	lit
 0ihneth	New topic (Ctrl+J)	新建话题 (Ctrl+J)
 0hko0y8	Configured ({}) · leave blank to keep	已配置 ({}) · 留空保持不变
 10aev35	Clear token	清除 token
+1apt4xp	Toggle left chat	切换左栏Chat
 0xy0e4x	Token cleared	已清除 token
 0kvzw5a	Chat setup (token / folder / mdRoot)	Chat 设置 (token / 文件夹 / mdRoot)
 0awrqbk	Stop generating	停止当前生成
@@ -87,7 +88,6 @@ key	disp	lit
 15yuawy	has update time	有更新时间
 14ozgns	Dark mode everywhere	全局暗色模式
 0jeyv9s	Token info highlight	token信息高亮
-0qu87fu	Low reasoning for speed (default) · repeat to clear	低推理提速(默认) · 再输取消
 0otw753	Collapse all expanded notes ({})	折叠全部展开 ({})
 17ofp3u	AI not set up · right-click TLDR	AI 未配置 · 右键 TLDR
 0opl77s	Heading names	章节标题
@@ -123,3 +123,6 @@ key	disp	lit
 1glyda6	Added {} doc(s) to context	已加入上文 {} 篇
 1rwn3yk	Multilingual reader	多语言读者
 11488it	Chinese reader	中文读者
+0g6s4qf	NUSH: open / fold every Nutshell word in the document (h key)	展开 / 折叠全篇的 Nutshell 词 (h 键)
+1umvmjg	Jump to the picked one · none picked: copy all my messages	跳到点选的那条 · 没点选则复制我的全部消息
+1amutlw	Fold replies · then tap one of your messages	折叠回复 · 再点一条自己的消息

@@ -51,18 +51,15 @@ const
 , lastN = (o, n) => Object.fromEntries(Object.entries(o).slice(-n))   // the newest n entries of a record (insertion order)
 
 const
-  va‍‍‍‍rs = 'init'
-, params = new URLSearchParams(location.search)
-, want = params.get('lang') || navigator.language
-
-const
-  va‍‍‍‍‍rs = 'init-table'
-, names = [...new Set([want, want.split('-')[0]])]   // zh-CN, zh
+  va‍‍‍‍rs = 'init-table'
 , scrolling = {}
 , HOME = ['all/home', 'all/about']   // the documents a root may have for a new reader: opened first, and the recent bar's start
 
 const
-  va‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍rs = 'init'
+, params = new URLSearchParams(location.search)
+, want = params.get('lang') || navigator.language
+, names = Array.from(new Set([want, want.split('-')[0]]))   // zh-CN, zh
 , langs = want.split('-')[0] === 'zh' ? [] : names
 , dict = new Map()
 // The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
@@ -75,7 +72,7 @@ const
 , ls = localStorage
 
 export let
-  va‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍rs = 'initial'
 , root = tried.at(-1)
 , index = {}   // index: the parsed <root>index.json
 // pending: a folder is remembered but not readable yet (after a reload Chrome asks again). Its documents are missing from the index for now,
@@ -84,18 +81,20 @@ export let
 await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
 
 export const
-  va‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍rs = 'init'
 , ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
 
 export const
-  va‍‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍‍rs = 'init-table'
 , lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
 , LIGHT = ['rose-pine', 'rustbook', 'github']
 , THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
 
 , app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
-  left: hashDoc(), right: null,             // left = pinned doc, right = temporary preview (not in the URL)
+  left: hashDoc(), right: null,             // left = current document, right = temporary preview (not in the URL)
+  leftChat: false,                         // two chats: the current document is the right chat's context, not a visible pane
+  get dual() { return this.leftChat && !narrow.matches },
   drawer: false, sticky: false,             // sticky: opened by click (a hover-opened drawer closes when the pointer leaves)
   barCount: 0, q: '', lastQ: '',             // q: the search box text (a #tag in a document fills it) · lastQ: the last query the box was left with (chat >>N)
   site: {},                                 // {title, logos} from index.json (TI, NAV_LOGOS)
@@ -103,15 +102,15 @@ export const
   vt: false,                                // vt: a view transition is animating (leaving panes needn't wait)
 
   get docs() { return Object.entries(this.idx).flatMap(([c, ts]) => ts.map(t => c + '/' + t)) },
-  get barDocs() { const d = new Set(this.docs)                // pins, then recents (only those present: some may wait for the folder, see `pending`)
-    return [...this.pins, ...this.history.filter(k => !this.pins.includes(k))].filter(k => d.has(k)) },
+  get barDocs() { const d = new Set(this.docs)                // keep recent articles in place when pinned; prepend only pins not already in the bar
+    return [...this.pins.filter(k => !this.history.includes(k)), ...this.history].filter(k => d.has(k)) },
   get mostRows() { return Math.max(1, ...Object.values(this.idx).map(ts => ts.length)) },   // rows that show every item of every column
   get hiddenCount() { return this.docs.length - this.barCount },
 
-  // preview: temporary right pane · promote: k becomes the left pane, the old left (and the preview) close
-  preview(k) { if (k !== this.left && k !== this.right) this.show(this.left, k, false) },     // no view transition: hover must stay light
-  follow(k) { narrow.matches ? this.promote(k) : this.preview(k) },                           // a link inside a doc
-  promote(k) { if (k !== this.left || this.right) this.show(k) },
+  // Hover previews on the right. Selecting a document closes the preview and updates the main chat context.
+  preview(k) { if (k !== this.right && (this.dual || k !== this.left)) this.show(this.left, k, false) },     // no view transition: hover must stay light
+  follow(k) { narrow.matches || this.dual ? this.promote(k) : this.preview(k) },                           // a link inside a doc
+  promote(k) { if (k !== this.left || this.right) this.show(k, null, !this.dual) },
   hover(k, after, ms) { clearTimeout(this.hovering)
     clearTimeout(this.leaving)
     this.hovering = setTimeout(() => { const r = this.right
@@ -122,7 +121,7 @@ export const
   keepPreview() { clearTimeout(this.leaving) },
   leave(ms) { clearTimeout(this.leaving)
     if (this.right && this.byHover) this.leaving = setTimeout(() => { if (this.byHover) { this.closePreview(); m.redraw() } }, ms) },     // the pointer left an item / the preview pane
-  closePreview() { if (this.right) this.show(this.left) },
+  closePreview() { if (this.right) this.show(this.left, null, !this.dual) },
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
     emit('pin', { k, on }) },                        // a pinned doc is chat context: the chat appends / drops it (kit.js: the chat seam)
   markRead(k) { if ((this.read[k] || 0) < 100) this.read = lastN({ ...this.read, [k]: 100 }, 200) },     // read without scrolling: it fits one screen and stayed open for its expected reading time
@@ -159,12 +158,12 @@ export const
 }
 
 let
-  va‍‍‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍rs = 'initial'
 , mounted = false
 
 index = merge(index, await overlay() ?? {})
 
 Object.defineProperties(app, stored({ rows: 4, tldr: false, theme: THEMES[0], split: .5 }, lsKey))
-Object.defineProperties(app, stored({ pins: [], history: [], searched: [], scroll: {}, read: {} }, ns || lsKey))   // these name docs by "分类/文": they belong to one doc root
+Object.defineProperties(app, stored({ lastLogo: null, pins: [], history: [], searched: [], scroll: {}, read: {} }, ns || lsKey))   // site links and document keys belong to one doc root
 if (!THEMES.includes(app.theme)) app.theme = THEMES[0]
 app.tldr = app.tldr === true   // older versions stored "1"/"0"

@@ -13,11 +13,12 @@ const OPFS = await navigator.storage.getDirectory()
 // ---- one fresh app per case: empty folder + autosave, the mock token, the document open ----
 let fr
 const until = async (f, what, ms = 10000) => { for (const t = Date.now(); Date.now() - t < ms; await new Promise(r => setTimeout(r, 50))) { const v = f(); if (v) return v } throw new Error('timeout: ' + what) }
-const boot = async ({ rw = true, hash = DOC, token = 'mock' } = {}) => {
+const boot = async ({ rw = true, hash = DOC, token = 'mock', article } = {}) => {
   localStorage.clear(); fr?.remove()
   for (const k of ['mdv.session', 'changes']) await kv.set(k, null)
   await kv.set('token', token)
   if (rw) { await kv.set('dir', OPFS); for (const n of await sh.ls('')) await sh.rm(n.replace(/\/$/, ''), true) } else await kv.set('dir', null)
+  if (article) await sh.set(P, article)
   fr = Object.assign(document.createElement('iframe'), { src: 'index.html#' + encodeURIComponent(hash).replace(/%2F/g, '/'), style: 'width:900px;height:500px' }); document.body.append(fr)
   await until(() => (!token || fr.contentDocument?.querySelector('input.say')) && fr.contentDocument?.querySelector('.pane .doc')?.textContent.length > 100, 'the chat and the document') }
 // send a line, wait for the reply. `answer` ('>>y' / '>>n'): sent every 200 ms meanwhile, for a write that waits for the reader (no approval pending: it does nothing)
@@ -33,6 +34,52 @@ const assert = (ok, msg) => { if (!ok) throw new Error(msg) }
 const has = (r, ...s) => s.forEach(x => assert(r.includes(x), `missing "${x}" in:\n${r.slice(0, 400)}`))
 const same = (a, b) => assert(JSON.stringify(a) === JSON.stringify(b), `${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`)
 const cases = [], t = (name, opts, fn) => cases.push([name, fn ? opts : {}, fn ?? opts])
+
+t('setup: links navigate; left chat is independent and temporary', async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s)
+  const setup = () => { $('.tldr').dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+    return until(() => $('.chat-setup button[aria-pressed]'), 'left chat toggle') }
+  const toggle = await setup(), links = [...d.querySelectorAll('.setup .links a')]
+  same(links.length, 4)
+  for (const a of links) { let allowed
+    w.addEventListener('click', e => { allowed = !e.defaultPrevented; e.preventDefault() }, { once: true })
+    a.click(); assert(allowed && a.target === '_blank', a.href) }
+  toggle.click(); await until(() => !$('.setup') && $('.chat.left .say'), 'second input')
+  assert(!$('.left .inj .c') && $('.main .inj .c'), 'only main includes the current document')
+  const enter = text => { const i = $('.left .say'); i.value = text; i.dispatchEvent(new w.InputEvent('input', { inputType: 'insertText' }))
+    i.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', cancelable: true, bubbles: true })) }
+  enter('>>sw test/other'); await until(() => $('.left .mod').textContent === 'other', 'left model')
+  enter('>>H'); await until(() => $('.left .eff'), 'left effort')
+  assert(!$('.main .eff') && !localStorage['mdv.effort'] && !localStorage['mdv.model'], 'temporary settings only')
+  enter('你好'); await send('总结'); await until(() => $('.left .msg.a'), 'left reply')
+  same($('.main .msg.u').textContent, '总结'); same($('.left .msg.u').textContent, '你好')
+  const input = $('.left .say'), pill = $(`.pill[title="${DOC}"]`), right = () => $('.pane.r:not(.out)')?.dataset.doc
+  const hover = el => el.dispatchEvent(new w.PointerEvent('pointerenter', { pointerType: 'mouse' }))
+  const leave = el => el.dispatchEvent(new w.PointerEvent('pointerleave', { pointerType: 'mouse' }))
+  hover(pill); await until(() => right() === DOC, 'preview even the previously open document')
+  assert(input === $('.left .say') && !$('.main .say'), 'only the right chat is replaced by a preview')
+  leave(pill); await until(() => $('.main .say'), 'hover returns to right chat')
+  const context = () => $('.main .inj .c')?.title
+  w.location.hash = '#' + DOC2; await until(() => context() === DOC2, 'navigate changes the right chat context')
+  hover(pill); await until(() => right() === DOC, 'hover before click'); pill.click(); leave(pill)
+  await until(() => !right() && context() === DOC, 'click returns to right chat with the selected context')
+  assert(input === $('.left .say') && !$('.left .inj .c') && !$('.pane.l'), 'left chat stays independent')
+  same($('.main .msg.u').textContent, '总结')
+  ;(await setup()).click(); await until(() => !$('.setup') && !$('.chat.left'), 'close second chat')
+  ;(await setup()).click(); await until(() => $('.chat.left'), 'fresh chat')
+  assert(!$('.left .msg.u') && !$('.left .eff') && $('.main .msg.u').textContent === '总结', 'only the left session was discarded') })
+
+t('Nutshell: a footnote peeks but a section does not; click to keep', { article: '[:peek] and [:section](#L1-L2) ' + 'more '.repeat(25) + '\n\n[^peek]: a note' }, async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, section = d.querySelector('.pane a.nut[data-nut]')
+  const link = d.querySelector('.pane a.nut[data-ref]'), box = () => d.querySelector('.nut-box:not(.folding)')
+  const point = (el, type) => el.dispatchEvent(new w.PointerEvent(type, { pointerType: 'mouse', bubbles: type === 'pointerover' }))
+  const pause = ms => new Promise(r => setTimeout(r, ms)), over = () => point(link, 'pointerover'), leave = () => point(link, 'pointerleave')
+  point(section, 'pointerover'); await pause(200); assert(!box(), 'sections require a click'); point(section, 'pointerleave')
+  over(); leave(); await pause(200); assert(!box(), 'a quick pass does not open')
+  over(); await until(box, 'hover preview'); leave(); point(box(), 'pointerenter'); await pause(600)
+  assert(box(), 'moving into the box keeps it'); point(box(), 'pointerleave'); await until(() => !d.querySelector('.nut-box'), 'fold on leave')
+  over(); const preview = await until(box, 'preview again'); link.click(); leave(); await pause(600)
+  assert(box() === preview, 'click keeps the same preview'); link.click(); await until(() => !box(), 'second click closes') })
 
 // ---- the dictionary: canned answers, no tools ----
 t('你好: the help text', async () => { const r = await send('你好'); has(r, '**mock**', '蒸馏', '>>sw'); same(names(r), []) })

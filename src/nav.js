@@ -1,4 +1,4 @@
-// Header nav: a one-row pill bar (pins, then history in the remaining space) and the pull-down drawer.
+// Header nav: a one-row pill bar (recent articles and pins) and the pull-down drawer.
 import { cx, titleOf, narrow } from './util.js'
 import { app, T } from './store.js'
 import { docItem, readLabel, inf } from './kit.js'
@@ -13,8 +13,8 @@ export const
     const n = narrow.matches ? bar.children.length : [...bar.children].filter(p => { const r = p.getBoundingClientRect()
       return r.top < box.top + 4 && r.right <= box.right + 1 }).length
     if (n !== app.barCount) { app.barCount = n; m.redraw() } },
-  view: () => m('nav.bar', { 'aria-label': T`最近与固定`, ...peek }, app.barDocs.map((k, i) =>
-    m('button.pill', { key: k, title: k, ...docItem(k, { cls: i && i === app.pins.length && 'sep' }) }, titleOf(k)))) }
+  view: () => m('nav.bar', { 'aria-label': T`最近与固定`, ...peek }, app.barDocs.map(k =>
+    m('button.pill', { key: k, title: k, ...docItem(k) }, titleOf(k)))) }
 
 , Drawer = {
   view() {

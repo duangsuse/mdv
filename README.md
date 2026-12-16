@@ -17,8 +17,8 @@ A dual-pane reader built for long-form essays and note collections: instant hove
   - `##xref`: the articles other articles quote with `#q:ID`, most quoted first, with who quotes them; `##xref term` searches among them, and the term may also name a quoting article (reverse lookup)
   - `##dt`: the articles whose first line carries `#dt:YYYYMMDD` (updated that day), newest first; `##dt term` searches among them
   - `#tag` pills in the body are clickable; `#q:ID` points to the quoted article in the collection (dimmed if not collected); `#id` opens the source link resolved via `?T_ME=…`
-- **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinned articles stay on the left of the top bar and are automatically added to the AI chat context.
-- **Keyboard & progress**: `[` `]` step through the bar (pins, then recents), `j` `k` the previous / next article of the current category (not while typing). Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
+- **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinning keeps articles already in the bar in place and adds others on the left. Pinned articles are automatically added to the AI chat context.
+- **Keyboard & progress**: `[` `]` step through the bar in display order, `j` `k` the previous / next article of the current category (not while typing). Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
 - **TLDR skim**: Long quote blocks collapse to 4 lines by default; click to expand or fold. Click `TLDR:N` in the top bar (long-press on mobile) to fade out all folded long blocks and skim the main text.
 - **Themes**: Click the moon icon (top right) to switch between 4 dark themes (`ristretto`, `tokyo-night`, `gruvbox`, `osaka-jade`) and 3 light themes (`rose-pine`, `rustbook`, `github`); your choice is saved automatically.
 
@@ -54,11 +54,11 @@ On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Settings (rea
 
 - **Safe edits & revert**: Before overwriting existing articles or reorganizing folders, the AI shows a confirmation bar (left-click to approve, right-click to deny). All session changes are summarized in `+a −b` at the top right of the chat pane — click to inspect per file, revert a single file, or revert all.
 - **Passage quotes & bidirectional anchors**:
-  - Select body text and double-press `Ctrl+C`: if the input is empty the passage (with its line anchor) is sent at once, exactly as if you had pasted it and pressed Enter — no extra instruction, nothing limits the reply; if the input already has text, it is appended to the draft.
+  - Select body text and double-press `Ctrl+C`: the passage (with its line anchor; also works on a selection inside a chat reply) is only put into the draft box — nothing is sent until you press Ctrl+Enter.
   - Click `[L12-L18]` anchors in replies to jump back and highlight the matching passage in the left pane (opens the article automatically when referencing another doc).
   - Right-click any paragraph in the body (with no text selected) to flash the matching reference in the chat pane; right-click again to cycle to the next occurrence.
 - **Input & controls**: `Enter` sends, `Shift+Enter` enters the multiline draft area; sending while generating automatically queues your next message.
-- Double-click a message to copy (for a reply with anchors, a colour-coded overlay shows where each anchor points in the document until you scroll); click your own sent message to edit and resubmit; hold `Ctrl` to temporarily fold AI replies and tool calls for easier review of your prompts.
+- Double-click a message to copy (for a reply with anchors, a colour-coded overlay shows where each anchor points in the document until you scroll); click your own sent message to edit and resubmit; hold `Shift` to temporarily fold AI replies and tool calls for easier review of your prompts (click one of yours to keep its place; `Shift+C` copies all your messages). On touch, `>>fold` does the same: run it to fold, tap one of your messages, run it again to jump there — with none picked it copies all your messages.
 - **Common `>>` commands** (type `>>` in the input box to pick directly):
   - `>>L` / `>>M` / `>>H` / `>>X` / `>>Y`: set reasoning effort (append a question for one turn; send alone to set as default, send again to clear)
   - `>>sw <name>`: switch model (`neon`, `astra`, `haiku`, `dpsc`); an id it has not seen (`>>sw vendor/model`) is remembered like a prompt, and `>>rm sw <name>` removes any model, presets included
@@ -119,15 +119,13 @@ Press **Ctrl+C** when finished collecting; the script automatically regenerates 
 {
   "TI": "My Collection",
   "T_ME": "https://t.me/dsuse/0",
-  "NAV_LOGOS": "[:telegram:](https://t.me/dsuse) [:!rss:](https://example.com/rss.xml)",
+  "NAV_LOGOS": "[:telegram: TG - Community](https://t.me/dsuse) [:!rss: RSS - Subscribe](https://example.com/rss.xml)",
   "Essays": ["Article One", "Article Two"]
 }
 ```
 
 - `TI`: webpage title suffix.
 - `T_ME`: any Telegram link, used to resolve `#id:N` and uncollected `#q:N` links.
-- `NAV_LOGOS`: external links on the right side of the top bar, using Markdown link syntax.
+- `NAV_LOGOS`: the top bar shows only the last icon you chose (initially the first). Click it to show the list, then select a link to open it in a new tab.
 
-Icon syntax is `[:icon-name:]` (brand icon picker: [Font Awesome Brands](https://icones.js.org/collection/fa-brands)).
-
-Prefix with `!` such as `[:!rss:]` for a solid icon; outline is used by default.
+Write each link as `[:icon-name: Name - Description](url)`. The description is optional. A bare icon uses its icon name as the label. Icons default to [Font Awesome Brands](https://icones.js.org/collection/fa-brands); prefix the name with `!` for a solid icon, e.g. `[:!rss: RSS - Subscribe]`.

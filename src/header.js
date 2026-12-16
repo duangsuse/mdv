@@ -4,21 +4,22 @@ import { app, T, THEMES, LIGHT } from './store.js'
 import { docs } from './io/docs.js'
 import { docItem, menu, locate, scrollPreview, flash, slot, inf } from './kit.js'
 import { foldedCount } from './fmt/md.js'
-import { nutCount, nutClose } from './fmt/pyexpander.js'
+import { nutCount, nutClose, nutWords, nutSweep, nutLinks } from './fmt/pyexpander.js'
 
 export const
   va‍rs = 'view'
-, Tldr = { view: () =>
-  m('button.pill.tldr', { class: app.tldr ? 'on' : '', title: T`隐去长段:折叠的长块变透明` + ' · ' + T`右键:设置`,
-    onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : toggle() },
+, Tldr = { view: () => { const nush = nutWords().size > 0
+  return m('button.pill.tldr', { class: (nush ? nutCount() > 0 : app.tldr) ? 'on' : '', title: (nush ? T`展开 / 折叠全篇的 Nutshell 词 (h 键)` : T`隐去长段:折叠的长块变透明`) + ' · ' + T`右键:设置`,
+    oncreate: nutSeen, onupdate: nutSeen,
+    onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : act() },
     oncontextmenu: e => { if (coarse.matches) return; e.preventDefault(); app.settings = true },
     onpointerdown: e => { held = false
       clearTimeout(hold)
       if (e.pointerType !== 'mouse') hold = setTimeout(() => { held = true
-        slot.present ? toggle() : app.settings = true
+        slot.present ? act() : app.settings = true
         m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press (no chat: a tap is the toggle, so the long press opens the settings)
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
-    `TLDR:${foldedCount()}`) }
+    nush ? `NUSH:${seen}` : ['T', m('span.lq', app.tldr ? ';' : 'L'), `DR:${foldedCount()}`]) } }   // the L is a tiny anchor chip (chat.css: a[href^="#anchor:"]) — an easter egg (on: it turns into a ;)
 
 , More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
   m('button.more', { title: T`展开全部分类`, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },
@@ -54,16 +55,18 @@ export const
         onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
       focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', T`无结果`) }) ]) } } }
 
-// NAV_LOGOS: markdown links whose text may be a Font Awesome icon — [:weibo:](url) is a brand icon, [:!rss:](url) a solid one
-// While a Nutshell (md.js) is open the first logo is "collapse all" instead (the only one when there are no logos)
-, Logos = { view: () => { const n = nutCount(), ls = app.site.logos ? [...app.site.logos.matchAll(/\[([^\]]*)\]\(([^)]*)\)/g)] : []
-  if (!n && !ls.length) return null
-  const links = ls.map(([, label, href]) => { const icon = /^:(!?)([\w-]+):$/.exec(label)
-    return m('a', { href: /^(https?:|[^:]*$)/i.test(href) ? href || null : null, target: '_blank', rel: 'noopener', title: icon ? icon[2] : label },
-      icon ? m('i', { class: `fa-${icon[1] ? 'solid' : 'brands'} fa-${icon[2]}` }) : label) })
-  if (n) links.splice(0, 1, m('a.nut-all', { href: '#', title: T`折叠全部展开 (${n})`, onclick: e => { e.preventDefault(); nutClose() } },
-    m('img', { src: 'vendor/nutshell.png', width: 18, height: 18, alt: '' })))
-  return m('nav.logos', links) } }
+// NAV_LOGOS: [:telegram: TG - 即时小窝](url)
+, Logos = () => {
+  const list = menu(), links = Array.from((app.site.logos || '').matchAll(/\[(?::(!?)([\w-]+):\s*)?([^\]]*)\]\(([^)]+)\)/g), ([, solid, icon, text, href]) => {
+    const [title, note] = (text || icon || href).split(/\s+-\s+(.+)/)
+    return { href, title, note, logo: () => icon ? m('i', { class: `fa-${solid ? 'solid' : 'brands'} fa-${icon}` }) : title[0] }
+  }).filter(x => /^(https?:|[^:]*$)/i.test(x.href))
+  return { view() {
+    const n = nutCount(), items = n ? [...links, { title: T`折叠全部展开 (${n})`, logo: () => m('img', { src: 'vendor/nutshell.png', width: 18, alt: '' }) }] : links
+    const current = links.find(x => x.href === app.lastLogo) || items[0]
+    return current && m('nav.logos', list.dropdown({ items, title: current.title, label: current.logo(), pick: x => x.href ? app.lastLogo = x.href : nutClose(),
+      row: (x, at) => m(x.href ? 'a.res' : 'button.res.nut-all', { ...at, tabindex: -1, ...(x.href && { href: x.href, target: '_blank', rel: 'noopener' }) },
+        m('.rt', m('span', x.logo(), ' ', x.title), x.note && m('span.rc', x.note))) })) } } }
 
 , Theme = { view: () => m('label.theme', { title: 'theme' }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),
@@ -82,6 +85,9 @@ const
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 , flick = cls => flash(document.documentElement, cls)
 , toggle = () => { app.tldr = !app.tldr; flick('tflick') }
+// With a glossary (Nutshell words) the button counts the links of the open document and does the h key's job on all of them: open every one, or fold the open ones. Else it is TLDR.
+, act = () => nutWords().size ? (nutSweep(), m.redraw()) : toggle()
+, nutSeen = () => requestAnimationFrame(() => { const n = nutLinks(); if (n !== seen) { seen = n; m.redraw() } })   // counted from the DOM once the panes are drawn (a frame later): a change draws the button again
 
 // Ctrl K: title + full-text search ("#…" = titles only, "##分类 …" inside a category, "##pin …" inside the pinned docs). Results are a menu (kit.js) under the box; each hit is a docItem:
 // hovering previews it (scrolled to the hit), Ctrl+hover pins it (sweep to pick several), Enter / click replaces the left pane.
@@ -91,6 +97,7 @@ const
 
 let
   va‍‍‍‍rs = 'initial'
+, seen = 0   // NUSH: how many Nutshell links the open document has
 // TLDR. Desktop: click = the toggle, right click = the settings. Phones (touch) are the other way round: tap = the chat (settings / fullscreen), long press = the toggle.
 // The chat is told by an event (kit.js: the chat seam): 'chat' 'main'. Without a chat (?chat=no: slot.present is false) a tap is the toggle on every device and the context menu stays the browser's.
 , hold = 0

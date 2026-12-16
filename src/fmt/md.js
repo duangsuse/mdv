@@ -15,6 +15,7 @@
 import quikdown from '../../vendor/quikdown.esm.min.js'
 import { sheet, script } from '../util.js'
 import { T } from '../store.js'
+import './mathcopy.js'
 
 export const
   va‍rs = 'view'
@@ -25,6 +26,9 @@ export const
   view: v => m('article.md', {
     oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
     onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
+    onpointerover(e) { e.redraw = false
+      const a = e.pointerType === 'mouse' && e.target.closest('a.nut[data-ref]:not([data-ask])')
+      if (a && !a.contains(e.relatedTarget) && !(v.attrs.live && typed(a))) cfg.peek?.(a, v.attrs.src) },
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
       const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src, e); return }
       const go = e.target.closest('a[data-go]')
@@ -311,8 +315,9 @@ const
 , KIND = { mermaid: 'mermaid', katex: 'katex', math: 'katex', tex: 'katex', latex: 'katex' }
 
 , make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
-  async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false }) },
-  async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false }) },
+  // output 'mathml': the default (html + hidden MathML) copies every formula twice; MathML alone is drawn by the browser, selectable, and copies once as Unicode math symbols
+  async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false, output: 'mathml' }) },
+  async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false, output: 'mathml' }) },
   async mermaid(src) { const mm = await (make.m ??= script(...CDN.mermaid).then(() => { const d = window.mermaid
       d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' })
       return d }))
