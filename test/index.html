@@ -13,12 +13,13 @@ const OPFS = await navigator.storage.getDirectory()
 // ---- one fresh app per case: empty folder + autosave, the mock token, the document open ----
 let fr
 const until = async (f, what, ms = 10000) => { for (const t = Date.now(); Date.now() - t < ms; await new Promise(r => setTimeout(r, 50))) { const v = f(); if (v) return v } throw new Error('timeout: ' + what) }
-const boot = async ({ rw = true, hash = DOC, token = 'mock', article } = {}) => {
+const boot = async ({ rw = true, hash = DOC, token = 'mock', article, other } = {}) => {
   localStorage.clear(); fr?.remove()
   for (const k of ['mdv.session', 'changes']) await kv.set(k, null)
   await kv.set('token', token)
   if (rw) { await kv.set('dir', OPFS); for (const n of await sh.ls('')) await sh.rm(n.replace(/\/$/, ''), true) } else await kv.set('dir', null)
   if (article) await sh.set(P, article)
+  if (other) await sh.set('doc/' + DOC2 + '.md', other)
   fr = Object.assign(document.createElement('iframe'), { src: 'index.html#' + encodeURIComponent(hash).replace(/%2F/g, '/'), style: 'width:900px;height:500px' }); document.body.append(fr)
   await until(() => (!token || fr.contentDocument?.querySelector('input.say')) && fr.contentDocument?.querySelector('.pane .doc')?.textContent.length > 100, 'the chat and the document') }
 // send a line, wait for the reply. `answer` ('>>y' / '>>n'): sent every 200 ms meanwhile, for a write that waits for the reader (no approval pending: it does nothing)
@@ -69,17 +70,45 @@ t('setup: links navigate; left chat is independent and temporary', async () => {
   ;(await setup()).click(); await until(() => $('.chat.left'), 'fresh chat')
   assert(!$('.left .msg.u') && !$('.left .eff') && $('.main .msg.u').textContent === '总结', 'only the left session was discarded') })
 
-t('Nutshell: a footnote peeks but a section does not; click to keep', { article: '[:peek] and [:section](#L1-L2) ' + 'more '.repeat(25) + '\n\n[^peek]: a note' }, async () => {
-  const w = fr.contentWindow, d = fr.contentDocument, section = d.querySelector('.pane a.nut[data-nut]')
-  const link = d.querySelector('.pane a.nut[data-ref]'), box = () => d.querySelector('.nut-box:not(.folding)')
+t('Nutshell: hover notes and short sections / files; click to keep', {
+  article: `[:peek] [:part](#Brief) [:file](${DOC2}.md) [:long](#Long) [:all](${DOC}.md) tail\n\n## Brief\n\nshort passage\n\n## Long\n\n` + 'line<br>'.repeat(12) + '\n\n[^peek]: a note',
+  other: '# File title\n\nfile body' }, async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, [link, part, file, long, all] = d.querySelectorAll('.pane a.nut')
+  const box = () => d.querySelector('.pane .nut-box:not(.folding)'), pause = ms => new Promise(r => setTimeout(r, ms))
   const point = (el, type) => el.dispatchEvent(new w.PointerEvent(type, { pointerType: 'mouse', bubbles: type === 'pointerover' }))
-  const pause = ms => new Promise(r => setTimeout(r, ms)), over = () => point(link, 'pointerover'), leave = () => point(link, 'pointerleave')
-  point(section, 'pointerover'); await pause(200); assert(!box(), 'sections require a click'); point(section, 'pointerleave')
+  const over = (a = link) => point(a, 'pointerover'), leave = (a = link) => point(a, 'pointerleave')
+  for (const a of [long, all]) { over(a); await pause(250); leave(a)
+    assert(!box() && !d.querySelector('.nut-rest') && !a.matches('.seen'), 'no cut or visit: ' + a.textContent) }
+  for (const [a, text] of [[part, 'short passage'], [file, 'file body']]) { over(a)
+    has((await until(box, 'short preview')).textContent, text); leave(a); await until(() => !d.querySelector('.nut-box'), 'fold') }
   over(); leave(); await pause(200); assert(!box(), 'a quick pass does not open')
   over(); await until(box, 'hover preview'); leave(); point(box(), 'pointerenter'); await pause(600)
   assert(box(), 'moving into the box keeps it'); point(box(), 'pointerleave'); await until(() => !d.querySelector('.nut-box'), 'fold on leave')
   over(); const preview = await until(box, 'preview again'); link.click(); leave(); await pause(600)
   assert(box() === preview, 'click keeps the same preview'); link.click(); await until(() => !box(), 'second click closes') })
+
+t('Nutshell: reopen mid-fold and join two cuts without losing the tail', { article: 'Before [:one] between [:two] after. ' + 'more '.repeat(25) + '\n\n[^one]: first\n[^two]: second' }, async () => {
+  const d = fr.contentDocument, one = d.querySelector('.pane [data-ref=one]'), two = d.querySelector('.pane [data-ref=two]')
+  const p = one.closest('p'), text = p.textContent
+  one.click(); one.click(); one.click()
+  assert(two.closest('.nut-rest'), 'reopening keeps the continuation below the box')
+  two.click()
+  same(d.querySelectorAll('.pane .nut-rest').length, 2)
+  one.click(); two.click()
+  await until(() => !d.querySelector('.pane :is(.nut-box,.nut-rest,.nut-head)') && !p.querySelector('span'), 'both joins')
+  same(p.textContent, text); assert(p.contains(two), 'the original link survives') })
+
+t('details: reverse in flight without jumping or leaving a clamp', { article: '<details><summary>Title</summary>\n\n' + 'a line<br>'.repeat(18) + '\n\n</details>' }, async () => {
+  const w = fr.contentWindow, q = await until(() => fr.contentDocument.querySelector('.pane .tgq.collapsed'), 'folded details')
+  const body = q.querySelector('.q-body'), closed = body.offsetHeight, full = body.scrollHeight
+  const frame = () => [body.offsetHeight, parseFloat(w.getComputedStyle(body).getPropertyValue('--fade'))]
+  q.click()
+  if (!w.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const a = body.getAnimations()[0]; a.pause(); a.currentTime = a.effect.getTiming().duration / 2
+    const mid = frame(); assert(mid[0] > closed && mid[0] < full, 'intermediate height')
+    q.click(); same(frame(), mid); q.click(); same(frame(), mid) }
+  await until(() => !body.getAnimations().length, 'open'); same(frame(), [full, 0])
+  q.click(); await until(() => !body.getAnimations().length, 'closed'); same(body.offsetHeight, closed) })
 
 // ---- the dictionary: canned answers, no tools ----
 t('你好: the help text', async () => { const r = await send('你好'); has(r, '**mock**', '蒸馏', '>>sw'); same(names(r), []) })
@@ -126,6 +155,20 @@ t('改写, approved: the document is edited', async () => { const r = await send
   const f = await sh.read(P); assert(f.from === 'folder' && f.text.includes(' ✎'), 'edited in the folder') })
 t('改写, refused: the document stays', async () => { const r = await send('改写', '>>n'); same(failed(r), ['refused by the reader']); assert((await sh.read(P)).from === 'web', 'still the web copy') })
 t('搜索: grep', async () => { const r = await send('搜索'); same(names(r), ['grep']); same(failed(r), []); has(r, '搜索 `#math`') })
+t('旧话题: both banners resume the conversation; saved grep starts folded', async () => {
+  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
+  await send('搜索'); await until(() => $('.msg.c pre'), 'new grep is expanded')
+  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '>>good' }))
+  await until(() => $('.ttlw')?.textContent.includes(DOC), 'saved topic')
+  $('.chat .new').click()
+  const arch = await until(() => $('.arch'), 'read-only topic')
+  const top = arch.firstElementChild, bottom = arch.lastElementChild
+  assert(top.matches('.at') && bottom.matches('.at') && top !== bottom, 'banners at both ends')
+  same(top.textContent, bottom.textContent); same(top.querySelector('button').title, 'chat/' + DOC + '.md')
+  assert($('.arch .msg.c') && !$('.arch .msg.c pre'), 'archived grep is folded')
+  $('.arch .msg.c').click(); await until(() => $('.arch .msg.c pre'), 'expand archived grep')
+  bottom.querySelector('button').click(); await until(() => !$('.arch') && $('.msg.c'), 'resume from bottom')
+  assert(!$('.msg.c pre'), 'resumed grep is folded again') })
 t('行搜索: grep line mode (pi style)', async () => { const r = await send('行搜索'); same(names(r), ['grep']); same(failed(r), []); assert(/PNP\/forif的乱序执行\.md:\d+: /.test(r), 'a 分类/文.md:N: line: ' + r) })
 t('暂存: write tmp/a/b.md without mkdir, not in the drawer', async () => { const r = await send('暂存'); same(names(r), ['write']); same(failed(r), []); has(await sh.cat('doc/tmp/草稿/第一步.md'), '暂存的草稿'); assert(!fr.contentDocument.querySelector('.drawer')?.textContent.includes('草稿'), 'tmp stays out of the drawer') })
 t('打开: grep → viewer', async () => { const r = await send('打开'); same(names(r), ['grep', 'viewer']); same(failed(r), []); has(r, '已打开(mock): opened PNP/') })

@@ -9,25 +9,6 @@ import { save } from '../io/changes.js'
 
 export const
   va‍rs = 'fn'
-, nutCount = () => { for (const b of boxes) if (!b.isConnected) boxes.delete(b); return boxes.size }
-
-, nutClose = () => { for (const b of [...boxes]) shut(b);
-  document.querySelectorAll('a.nut.open').forEach(a => a.classList.remove('open'))
-  m.redraw() }
-
-// The h key's job on one pane: any open → fold those; none → open them all (Ctrl-click's way; the ones that would ask the AI stay shut). onScreen: only the links in view (h) · else every one of the document (the header's NUSH button)
-, sweep = (pane, onScreen) => { const pr = pane.getBoundingClientRect()
-  const seen = [...pane.querySelectorAll('.md a.nut:not(.emb)')].filter(a => { if (!onScreen) return true; const r = a.getBoundingClientRect()
-    return r.width && r.bottom > pr.top && r.top < pr.bottom && r.bottom > 0 && r.top < innerHeight })
-  if (!seen.length) return false
-  const open = seen.filter(a => a.classList.contains('open'))
-  auto = true
-  try { for (const a of open.length ? open : seen) a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })) } finally { auto = false }
-  return true }
-
-, nutSweep = () => { const p = document.querySelector('.pane:not(.out)'); if (p) sweep(p, false) }
-, nutLinks = () => [...document.querySelector('.pane:not(.out)')?.querySelectorAll('.md a.nut:not(.emb)') ?? []].filter(a => !a.closest('.nut-box')).length   // the document's own links (those inside an opened box are not counted)
-
 , secOf = (src, title) => { const L = src.split('\n'), r = /^L(\d+)(?:-L?(\d+))?$/.exec(title.trim())
   let lv = 0, a = -1, fenced = false     // the lines under the heading `title`, up to the next heading of its level or above — or, for `L12-L20` / `L12` (the line numbers of "# DOC"), exactly those lines
   if (r) { const x = +r[1], y = +(r[2] ?? r[1]); return x >= 1 && x <= y && x <= L.length ? L.slice(x - 1, y).join('\n') : null }
@@ -46,6 +27,30 @@ export const
   cfg.words = cfg.gloss.size ? new RegExp([...cfg.gloss.keys()].sort((a, b) => b.length - a.length).map(one).join('|'), 'gu') : null
   cfg.rev++; m.redraw() }
 
+, nutCount = () => { for (const b of boxes) if (!b.isConnected) boxes.delete(b); return boxes.size }
+
+, nutClose = () => { for (const b of [...boxes]) shut(b);
+  document.querySelectorAll('a.nut.open').forEach(a => a.classList.remove('open'))
+  m.redraw() }
+
+, nutLinks = () => [...document.querySelector('.pane:not(.out)')?.querySelectorAll('.md a.nut:not(.emb)') ?? []].filter(a => !a.closest('.nut-box')).length   // the document's own links (those inside an opened box are not counted)
+
+, nutSweep = (onScreen = false) => {
+  const paneOf = el => el?.closest?.('.pane,.chat')
+  const pane = (onScreen && (paneOf(document.activeElement) ?? paneOf(pointer))) || document.querySelector('.pane:not(.out)')
+  if (!pane) return false
+  const pr = onScreen && pane.getBoundingClientRect()
+  const links = [...pane.querySelectorAll('.md a.nut:not(.emb), .md .nut-recap .nut-lnk.open')].filter(a => { if (!pr) return true; const r = a.getBoundingClientRect()
+    return r.width && r.bottom > pr.top && r.top < pr.bottom && r.bottom > 0 && r.top < innerHeight })
+  if (!links.length) return false
+  const open = links.filter(a => a.classList.contains('open'))
+  // an open recap link stands for its box's link: one click per box (a second click would reopen what the first closed)
+  const linkOf = a => a.classList.contains('nut-lnk') ? [...boxes].find(b => b._rest?.contains(a))?._link : a
+  const targets = new Set((open.length ? open : links).map(linkOf).filter(Boolean))
+  auto = true
+  try { for (const a of targets) a.click() } finally { auto = false }
+  return true }
+
 const
   va‍‍rs = 'fn'
 // Closing: a box shrinks with the quote's own glide (height and its padding / margin to nothing) while it flies off to the right, and is removed at the end. Opening: a short fade-in, then the content grows out of the placeholder.
@@ -53,32 +58,56 @@ const
   const c = getComputedStyle(b), ks = ['height', 'paddingTop', 'paddingBottom', 'marginTop', 'marginBottom']   // (no border widths: the box has none, see pyexpander.css)
   const gap = (e, k) => e ? parseFloat(getComputedStyle(e)[k]) || 0 : 0, pull = Math.min(gap(b.previousElementSibling, 'marginBottom'), gap(b.nextElementSibling, 'marginTop'))   // without the box the two neighbours' margins collapse (one, the larger); with it gone to 0 they would add up: so the box's bottom margin ends at minus the smaller, and the last frame equals the layout after removal
   b.style.overflow = 'hidden'; b.classList.add('folding')       // folding: pyexpander.css clips the sideways flight, so the pane gets no horizontal scrollbar
-  const a = glide(b, [{ ...Object.fromEntries(ks.map(k => [k, c[k]])), opacity: 1, transform: 'none' }, { ...Object.fromEntries(ks.map(k => [k, '0px'])), marginBottom: -pull + 'px', opacity: 0, transform: 'translateX(45%)' }], { fill: 'forwards' })   // forwards: until it is removed it stays gone, not back at full size
+  const a = glide(b, [{ ...Object.fromEntries(ks.map(k => [k, c[k]])), opacity: c.opacity, transform: c.transform }, { ...Object.fromEntries(ks.map(k => [k, '0px'])), marginBottom: -pull + 'px', opacity: 0, transform: 'translateX(45%)' }], { fill: 'forwards' })   // forwards: until it is removed it stays gone, not back at full size
   a.addEventListener('finish', () => { b.style.overflow = '' }); return a }
 
 // A paragraph a link is in is cut right after the link while its box is open: head | box | rest, the rest starting with a dim recap of the sentence so far (Nutshell's "recap"), so the reader never loses the thread. Folding back joins them again.
 , unsplit = (b, fade) => { const h = b._head, r = b._rest
-  if (!r) return;
-  b._rest = null       // fade: the joined text shows up with a fade (the rest is gone at once, and fades back in where it belongs)
+  if (!r) return
+  b._rest = null; folding.delete(b)
+  h._finishJoin?.(); r._finishJoin?.()
+  const li = h.tagName === 'LI', animate = fade && !reduced.matches && h.isConnected
+  // Joining often saves a line. Let the following blocks settle with the fade instead of jumping up.
+  const height = () => h.getBoundingClientRect().height
+  const before = animate && height() + (li ? 0 : r.getBoundingClientRect().height)
   r.querySelector(':scope > .nut-recap')?.remove()
-  let sp = null; if (fade && !reduced.matches) { sp = document.createElement('span'); sp.append(...r.childNodes) }
-  const kids = sp ? [sp] : [...r.childNodes]
-  if (h.tagName === 'LI') r.replaceWith(...kids)                                      // inside a list item the rest is a block among its children: its content takes the place
-  else { h.append(...kids); r.remove() }                                              // else a paragraph of its own: back into the head
-  if (sp) glide(sp, { opacity: [0, 1] }, { duration: 300, easing: 'ease-out' }).addEventListener('finish', () => sp.replaceWith(...sp.childNodes))
-  for (const o of boxes) if (o._head === r) o._head = h
-  if (![...boxes].some(o => o !== b && o._head === h && o._rest)) h.classList.remove('nut-head') }
+  const span = animate && document.createElement('span')
+  if (span) span.append(...r.childNodes)
+  const kids = span ? [span] : [...r.childNodes]
+  if (li) r.replaceWith(...kids)
+  else { h.append(...kids); r.remove() }
+  const siblings = [...boxes, ...folding]
+  for (const o of siblings) if (o._head === r) o._head = h
+  if (!siblings.some(o => o._head === h && o._rest)) h.classList.remove('nut-head')
+  if (span) {
+    const after = height(), timing = { duration: 160, easing: 'ease-out' }
+    const settle = before !== after && glide(h, { height: [before + 'px', after + 'px'] }, timing)
+    const show = glide(span, { opacity: [.15, 1] }, timing)
+    // A fresh cut must not clone the temporary wrapper or inherit a fixed height.
+    h._finishJoin = show.onfinish = show.oncancel = () => {
+      h._finishJoin = show.onfinish = show.oncancel = null
+      if (settle) settle.cancel()
+      span.replaceWith(...span.childNodes) } } }
 
-, fly = b => { boxes.delete(b)
+, shut = (b, instant = false) => { const l = b._link
+  if (l) { l._box = null; l.classList.remove('open') }
+  boxes.delete(b)
   b._pin?.()
   b._abort?.abort()
   b._unwait?.()
   b._clean?.()
-  const a = squish(b)
-  if (a && b._rest) glide(b._rest, { opacity: [1, 0] }, { fill: 'forwards' })   // the rest fades out as the box folds
-  const end = () => { unsplit(b, true); b.remove() }; a ? a.addEventListener('finish', end) : end() }
+  if (instant) { unsplit(b); b.remove(); return }
+  const a = squish(b), r = b._rest
+  if (a && r) {
+    folding.add(b)
+    // The recap goes with the box. Keep the continuation readable until just before it moves.
+    glide(r.firstElementChild, { opacity: [1, 0] })
+    glide(r, { opacity: [getComputedStyle(r).opacity, .15] }, { easing: 'ease-in', fill: 'forwards' }) }
+  const end = () => { unsplit(b, true); b.remove() }
+  if (a) a.onfinish = a.oncancel = end
+  else end()
+  return a }
 
-, shut = (b, now) => { const l = b._link; if (l) { l._box = null; l.classList.remove('open') } if (now) unsplit(b, true); fly(b) }
 , norm = t => t.replace(/[*_`#\s]+/g, ' ').trim().toLowerCase()
 , whole = t => t.replace(/^\s*#(?!#)[^\n]*\n/, '')   // a whole document: without its H1 (the filename is the title)
 , defOf = label => new RegExp('^\\[\\^' + reEsc(label) + '\\]:[ \\t]*([^\\n]*(?:\\n(?: {2,}|\\t)[^\\n]*)*)', 'm')   // the footnote definition `[^label]: …` and its indented lines
@@ -118,43 +147,51 @@ const
     if (a.dataset.ask) continue
     setMark(a, '?'); cfg.cached?.(a.dataset.ref, doc).then(hit => { if (hit && a.isConnected && a.dataset.ask === '?') setMark(a, '!') }) } }
 
-// Hover previews footnotes and glossary entries only. At the end of a chat the log would follow the growing box and move the link out from under the pointer.
+// Hover previews notes and short sections / files (< 50vh). At the end of a chat the log would follow the growing box and move the link out from under the pointer.
 , peek = (a, src) => {
   if (a._box?.isConnected) return
   const timer = setTimeout(() => {
     if (!a.isConnected || a._box?.isConnected) return
     const log = a.closest('.chat .log')
     if (log && ui.atBottom(log)) return
-    nutOpen(a, src, { peek: true, ctrlKey: true }) }, inf.timing.PEEK_MS)
+    nutOpen(a, src, true) }, inf.timing.PEEK_MS)
   a.addEventListener('pointerleave', () => clearTimeout(timer), { once: true }) }
 
 // Allow crossing the gap to the box. Clicking the link keeps this same box.
 , transient = (a, box) => {
   const life = new AbortController(), opts = { signal: life.signal }
   let timer
-  const stay = () => clearTimeout(timer), leave = () => { stay(); timer = setTimeout(() => {
+  const stay = () => clearTimeout(timer), leave = () => { stay(); if (box.hidden) return shut(box, true)
+    timer = setTimeout(() => {
     if (box.isConnected && a._box === box) { shut(box); m.redraw() } }, inf.timing.LEAVE_MS) }
   for (const el of [a, box]) { el.addEventListener('pointerenter', stay, opts); el.addEventListener('pointerleave', leave, opts) }
   box._pin = () => { stay(); life.abort(); box._pin = null } }
 
-, nutOpen = async (a, src, ev) => {
-  if (!auto && a._box?._pin) return a._box._pin()
-  if (a._box?.isConnected) { shut(a._box); return m.redraw() }
+, alignTo = (el, y) => { for (let p = el.parentElement; p; p = p.parentElement)
+    if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) { p.scrollTop += el.getBoundingClientRect().top - y; return } }
+
+, nutOpen = async (a, src, preview = false) => {
+  if (!auto && a._box?._pin) { a._box._pin(); ui.flash(a, 'bulb'); return }
+  if (a._box?.isConnected) { const s = shut(a._box), y = mouseY
+    // the link moves only when the squish ends and the paragraph joins back (shut's own onfinish runs first)
+    if (!auto && y != null) {
+      if (s) for (const ev of ['finish', 'cancel']) s.addEventListener(ev, () => alignTo(a, y), { once: true })
+      else alignTo(a, y) }
+    return m.redraw() }
   const up = a.closest('.nut-box'), chain = []; for (let b = up; b; b = b.parentElement?.closest('.nut-box')) chain.push(b.dataset.id)
   const ref = a.dataset.ref, [path, frag = ''] = (a.dataset.nut ?? '').split(/#(.*)/s), id = ref != null ? '^' + ref : path + '#' + frag
   if (chain.length >= NUT_DEPTH || chain.includes(id)) return
-  if (ev?.peek && (ref == null || a.matches(HOOK))) return
-  if ((auto || ev?.peek) && ref != null && noteOf(up ? up._doc : src, ref) == null) return
+  if (preview && a.matches(HOOK)) return
+  if ((auto || preview) && ref != null && noteOf(up ? up._doc : src, ref) == null) return
   if (cfg.send && a.matches(HOOK)) return cfg.send(a.dataset.ref, a)
-  seen.add(key(a)); markSeen(document)                       // a quick reply: it is the reader's next message, nothing opens
   const host = a.closest('.md-chunk,.nut-body,.q-body'); if (!host) return
   const top = () => { const b = a.parentElement?.closest('p,li,.nut-rest')                                      // the paragraph / list item the link is in (the piece of one a cut left); else the top-level block
     if (b && host.contains(b) && b.closest('.nut-box') === a.closest('.nut-box')) return b
     let x = a; while (x.parentElement !== host) x = x.parentElement; return x }
   let blk = top()
-  if (!ev?.ctrlKey) { const g = blk._group ?? blk, same = [...boxes].filter(b => b._group === g)
-    same.forEach(b => shut(b, true))
-    if (same.length) blk = top() }   // one open per paragraph, unless Ctrl+click (the joined paragraph is the one to cut)
+  // Finish a pending join before cutting either half again. Other open links stay put.
+  for (const b of folding) if (b._head === blk || b._rest === blk) { unsplit(b); b.remove(); blk = top() }
+  blk._finishJoin?.()
   const box = document.createElement('div'), from = document.createElement('div'), body = document.createElement('div')
   box.className = 'nut-box'
   box.dataset.id = id
@@ -166,7 +203,7 @@ const
   box._doc = doc
   box._key = up ? up._key : reader.docs.find(k => reader.text(k) === src)     // _key: the document the box's text is from (null: a chat reply)
   const ctx = ref != null ? around() : ''                                                                // (the lines around the link, before the paragraph is cut)
-  box._group = blk._group ?? blk; box._link = a; box._unsplit = () => unsplit(box)
+  box._link = a; box._unsplit = () => unsplit(box)
   const tail = document.createRange(); tail.setStartAfter(a); tail.setEnd(blk, blk.childNodes.length)
   const li = blk.tagName === 'LI', put = () => li ? blk.append(box) : blk.after(box)                      // a list item holds its box (and the rest of its sentence) itself
   if (blk.matches('p,li,.nut-rest') && /[^\s。，、；：.,;:!?！？)）」』"”]/.test(tail.toString())) {                       // something of the sentence is left: cut after the link
@@ -184,13 +221,19 @@ const
     const last = [...recap.querySelectorAll('a.nut')].at(-1); last?.classList.add('open')
     for (const x of recap.querySelectorAll('a.nut')) { const l = Object.assign(document.createElement('span'), { className: x.className.replace(/\bnut\b/, 'nut-lnk') })
       l.append(...x.childNodes)
+      if (x === last) l.addEventListener('click', () => box._link.click())   // the open one: a click closes its box, like the link itself (h goes through the same link)
       x.replaceWith(l) }     // the links in it keep their look (the dots) but are not links
     const rest = li ? document.createElement('div') : blk.cloneNode(false)
-    rest.removeAttribute('id'); rest.className = 'nut-rest'; blk._group = rest._group = box._group; blk.classList.add('nut-head')
-    rest.append(recap, tail.extractContents()); box._head = blk; box._rest = rest; put(); box.after(rest) }
+    rest.removeAttribute('id'); rest.className = 'nut-rest'; blk.classList.add('nut-head')
+    rest.append(recap, tail.extractContents()); box._head = blk; box._rest = rest; put(); box.after(rest)
+    // Cutting before an already open link moves its head into this continuation (inverse of unsplit).
+    for (const b of boxes) if (b._head === blk && rest.contains(b._link)) b._head = rest
+    if (!reduced.matches) glide(rest, { opacity: [.45, 1] }, { duration: 180 }) }
   else put()
-  if (ev?.peek) transient(a, box)
-  boxes.add(box); a._box = box; a.classList.add('open'); host.closest('.tgq')?.classList.add('nut-open')
+  if (preview) transient(a, box)
+  boxes.add(box); a._box = box; a.classList.add('open')
+  const visit = () => { seen.add(key(a)); markSeen(document); host.closest('.tgq')?.classList.add('nut-open') }
+  if (!preview) visit()
   const reveal = () => { if (!box.hidden) return; box.hidden = false
     if (!reduced.matches) box.animate({ opacity: [0, 1], transform: ['translateY(-6px)', 'none'] }, { duration: 200, easing: 'ease-out' })
     const at = a.getBoundingClientRect(), bx = box.getBoundingClientRect()
@@ -201,6 +244,9 @@ const
     body.classList.remove('err')
     body.innerHTML = html
     fill({ dom: box })
+    if (preview) {   // Check the rendered height before the grow animation starts.
+      if (box._pin && ref == null && box.getBoundingClientRect().height >= innerHeight * .5) return shut(box, true)
+      visit() }
     markIn(body, box._doc, box)
     if (!box._shown && !reduced.matches) { box._shown = true
       const h1 = body.offsetHeight                              // the first content grows out of the placeholder (the quote's glide); later streamed text just extends it
@@ -254,14 +300,13 @@ const
     if (md == null) throw new Error('# ' + unesc(frag) + ' ?')
     show(render(md), true)
     if (gen) { box._md = md; save(); if (a.dataset.ask) setMark(a, '!') } }
-  catch (e) { fail(e) } }
-
-, paneOf = el => el?.closest?.('.pane,.chat')
+  catch (e) { if (box._pin) shut(box, true); else fail(e) } }
 
 const
   va‍‍‍rs = 'init'
 , seen = new Set()   // :visited — what was opened this session (a term or a target, wherever it is linked); in memory only
 , boxes = new Set()
+, folding = new Set()   // pending joins still need their heads updated when several links in one paragraph close together
 
 const
   va‍‍‍‍rs = 'init-table'
@@ -273,14 +318,16 @@ const
 , HOOK = '.chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)), :is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]'
 
 cfg.mark = (dom, src) => markIn(dom, src)
-
-let
-  va‍‍‍‍‍rs = 'initial'
-, auto = false   // the h key is opening links: those that would ask the AI stay shut
-
 cfg.peek = peek
 cfg.expand = nutOpen
 
-// h: the links on screen in the focused pane (the one with the keyboard focus, else the one under the pointer, else the left one) — any open: fold those; none: open them all (Ctrl-click's way, several at once; the ones that would ask the AI stay shut)
+let
+  va‍‍‍‍‍rs = 'initial'
+// Batch controls. The header acts on the whole document; h acts on the visible links
+// in the pane with focus, then the one under the pointer, falling back to the document.
+, auto = false   // batch clicks must neither ask the AI nor pin a hover preview
+, mouseY = null   // where the pointer last was: a click that closes a box puts its link back under it
+addEventListener('pointermove', e => mouseY = e.clientY, { capture: true, passive: true })
+
 addEventListener('keydown', e => { if (e.key !== 'h' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return
-  const pane = paneOf(document.activeElement) ?? paneOf(pointer) ?? document.querySelector('.pane:not(.out)'); if (pane && sweep(pane, true)) e.preventDefault() })
+  if (nutSweep(true)) e.preventDefault() })

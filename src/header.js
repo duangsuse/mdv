@@ -1,6 +1,6 @@
 // Small header widgets.
 import { reEsc, titleOf, catOf, coarse, transition, emit } from './util.js'
-import { app, T, THEMES, LIGHT } from './store.js'
+import { app, T, THEMES, LIGHT, themeLabels } from './store.js'
 import { docs } from './io/docs.js'
 import { docItem, menu, locate, scrollPreview, flash, slot, inf } from './kit.js'
 import { foldedCount } from './fmt/md.js'
@@ -68,10 +68,10 @@ export const
       row: (x, at) => m(x.href ? 'a.res' : 'button.res.nut-all', { ...at, tabindex: -1, ...(x.href && { href: x.href, target: '_blank', rel: 'noopener' }) },
         m('.rt', m('span', x.logo(), ' ', x.title), x.note && m('span.rc', x.note))) })) } } }
 
-, Theme = { view: () => m('label.theme', { title: 'theme' }, [
+, Theme = { view: () => m('label.theme', { title: T`主题` }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),
-  m('select', { name: 'theme', value: app.theme, onchange: e => { app.theme = e.target.value; if (!LIGHT.includes(app.theme)) flick('flick') } },
-    THEMES.map(t => m('option', { value: t, selected: t === app.theme }, (LIGHT.includes(t) ? '☀ ' : '☾ ') + t))) ]) }
+  m('select', { name: 'theme', 'aria-label': T`主题`, value: app.theme, onchange: e => { app.theme = e.target.value; if (!LIGHT.includes(app.theme)) flick('flick') } },
+    THEMES.map(t => m('option', { value: t, selected: t === app.theme }, (LIGHT.includes(t) ? '☀ ' : '☾ ') + themeLabels[t]()))) ]) }
 
 export const
   va‍‍rs = 'fn'

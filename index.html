@@ -1,4 +1,4 @@
-<!doctype html><meta charset=utf-8><title>mdv</title>
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><title>mdv</title>
 <link rel=icon href=vendor/logo.svg type=image/svg+xml><link rel=manifest href=manifest.webmanifest><meta name=theme-color content="#1B4B58">
 <meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; manifest-src 'self' data:; img-src * data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
@@ -18,6 +18,8 @@ import { Settings } from './src/settings.js'
 // Two columns: left = pinned doc, right = temporary preview. A pane is keyed by its doc, so promoting the right
 // one just changes its slot: the CSS transition slides it over while the old left leaves.
 // The empty right column (on phones: the whole screen, on demand) is the chat's Host — chatDoc() says which document it sits beside.
+// A translated collection can be opened in a different UI language.
+const docLang = /(?:^|\/)doc-((?:en|zh)(?:-[a-z0-9]+)*)\/$/i.exec(root)?.[1]
 const siblings = doc => (app.idx[catOf(doc)] || []).map(t => catOf(doc) + '/' + t)      // the document's category, in order: j / k step through it (wrapping)
 // The line under a document: who quotes it (#q), and where j / k lead (the open one only: they step from it)
 const Foot = { view: ({ attrs: { doc, left } }) => {
@@ -43,7 +45,7 @@ const Pane = {
     return m('.pane', { class: slot ? 'r' : 'l', 'data-doc': doc, style: { '--slot': slot },
       onpointerenter: slot ? e => { e.redraw = false; app.keepPreview() } : null, onpointerleave: slot ? e => { e.redraw = false; app.leave(inf.timing.LEAVE_MS) } : null,   // resting in the preview keeps it; leaving it closes it
       ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof docs.text(doc) == "string" && app.keepScroll(doc, top, frac, inf.timing.SAVE_SCROLL_MS) }) },   // back where this doc was left, once its text is there
-      m('.doc', [m('h1.title', titleOf(doc)), ready ? [m(MdView, { src, tldr: app.tldr }), m(Foot, { doc, left: !slot })] : m('p.empty', '…')])) } }
+      m('.doc', { lang: docLang ?? (ready && /\p{Script=Han}/u.test(src) ? 'zh-CN' : undefined) }, [m('h1.title', titleOf(doc)), ready ? [m(MdView, { src, tldr: app.tldr }), m(Foot, { doc, left: !slot })] : m('p.empty', '…')])) } }
 const Panes = {
   view() {
     if (!app.left) return m('main.panes', m('p.empty', T`${root} 里没有文档`))

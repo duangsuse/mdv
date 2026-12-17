@@ -60,10 +60,13 @@ export const
       if (el.textContent !== msg.text) navigator.clipboard?.writeText(el.textContent)                  // the edit is dropped: its text stays on the clipboard
       el.textContent = msg.text } }, m.trust(msg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;'))) }
 
-  , Call = (t, call, res) => { const ask = t.ask?.c.id === call.id, a = call.args || {}, tool = toolOf(call.name), shown = ask || open.has(call.id) !== !!tool?.open
+  , Call = (msg, call, res, state) => { const t = session, a = call.args || {}, tool = toolOf(call.name)
+    const fresh = msg.live != null   // true while running, false when done; absent on replies loaded from Markdown
+    const toggled = fresh ? open : (state.calls ??= new Set())   // reopening history starts folded, even with the same call ids
+    const ask = fresh && t.ask?.c.id === call.id, shown = ask || toggled.has(call.id) !== (fresh && !!tool?.open)
     const detail = tool?.detail?.(a, ask) ?? ''
     return m('.msg.c', { key: call.id, class: cx(ask && 'ask', res?.isError && 'err', shown && 'open'),
-      onclick: () => { if (ask) coarse.matches ? root()?.querySelector('.say')?.focus() : t.ask.ok(true); else open.has(call.id) ? open.delete(call.id) : open.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
+      onclick: () => { if (ask) coarse.matches ? root()?.querySelector('.say')?.focus() : t.ask.ok(true); else toggled.has(call.id) ? toggled.delete(call.id) : toggled.add(call.id) },   // touch: a stray tap must not approve — answer in the input (>>y / >>n)
       oncontextmenu: e => { if (ask && !coarse.matches) { e.preventDefault(); t.ask.ok(false) } } }, [
       m('.cl', m('i', ask ? '?' : !res ? '…' : res.isError ? '✗' : '✓'), m('b', call.name), ' ', labelOf(a), ask && m('em', ' ' + (coarse.matches ? T`点输入框选 ${YN()}` : T`点击批准 · 右键拒绝 · >>y/n 全部`))),
       shown && m('pre', [detail && detail + '\n', res ? '→ ' + res.text : ''].filter(Boolean).join('\n'))]) }
@@ -80,12 +83,12 @@ export const
     return m('.inj', { key: 'inj' }, m('.k', T`上文`), keys.map(k => m('.c', { key: k, title: k, class: k !== doc ? 'x' : '', onclick: k !== doc ? () => drop(k) : null },
       m('span.t', k), m('span.s', [len(k) ? Math.max(1, Math.round(len(k) / all * 100)) + '%' : '', ' ', readLabel(k)])))) }
 
-  , Assistant = { view: ({ attrs: { msg } }) => { const t = session, ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
+  , Assistant = { view: ({ attrs: { msg }, state }) => { const ps = parts(msg.text), th = msg.think ? [Think(msg)] : []
     if (!msg.text) return th.length ? th : msg.live ? [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] : []   // always a keyed list: the component's DOM is patched, never swapped
     const end = ps.findLastIndex(s => s.text != null && s.text.trim())            // the reply's last piece of prose: its last paragraph holds the quick replies (pyexpander.js)
     let left = msg.shown ?? Infinity
     const typing = left !== Infinity    // the typewriter (chat-run.js): how many more characters of prose may show; a tool block comes out once the prose before it has
-    const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(t, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json ?? null)] : []
+    const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(msg, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json, state)] : []
       const shown = s.text.slice(0, Math.max(0, left)), done = typing && left >= s.text.length && i < ps.length - 1; left -= s.text.length   // done: all of it is out and a tool call follows, so it is final while the run goes on
       return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget
         copyAll(e, s.text.trim())
@@ -99,9 +102,11 @@ export const
       m('button.new', { title: T`新建话题 (Ctrl+J)`, onclick: clearTopic }, '+')]) }
 
   , Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
-    return m('.arch', { key: 'arch' }, [m('.at', { key: 'arch-at' }, [m('span', titleOf(doc) + ' · ' + T`旧话题只读`),
-        m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, T`(继续对话?)`)]),
-      ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x }))]) }
+    const banner = key => m('.at', { key }, [m('span', titleOf(doc) + ' · ' + T`旧话题只读`),
+        m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, T`(继续对话?)`)])
+    return m('.arch', { key: 'arch' }, [banner('arch-top'),
+      ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x })),
+      banner('arch-bottom')]) }
 
   , Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals(); if (!fs.length) return [null, null]
     const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))

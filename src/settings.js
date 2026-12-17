@@ -18,9 +18,13 @@ export const
       ...[-1, 1].map(d => m('button', { title: d < 0 ? '-' : '+', onclick: () => { setLook(prefs.width + (k === 'width') * d * step, prefs.zoom + (k === 'zoom') * d * step)
         live = true } }, d < 0 ? '«' : '»'))]))]),
     m('label', T`阅读字体(英文)`, m('select', { name: 'font', value: prefs.font, onchange: e => { setFonts(e.target.value, prefs.cjk); live = true } },
-      m('option', { value: '', selected: !prefs.font }, T`跟随系统`), inf.FONTS.EN.map(([f, d]) => m('option', { value: f, selected: f === prefs.font, style: { fontFamily: `"${f}"` } }, `${f} · ${d}`)))),
-    m('label', T`阅读字体(中文)`, m('select', { name: 'cjk', value: prefs.cjk, onchange: e => { setFonts(prefs.font, e.target.value); live = true } },
-      m('option', { value: '', selected: !prefs.cjk }, T`跟随系统` + ' (' + T`苹方 / 微软雅黑 / Noto Sans CJK` + ')'), inf.FONTS.CJK.map(([l]) => m('option', { value: l, selected: l === prefs.cjk }, l)))),
+      inf.FONTS.EN.map(([label, f]) => m('option', { value: f, selected: f === prefs.font, style: { fontFamily: `"${f}"` } }, label)))),
+    m('label', T`阅读字体(中文)`, m('select', { name: 'cjk', value: prefs.cjk, onchange: e => {
+      if (e.target.value === 'toggle') { prefs.cjkFirst = !prefs.cjkFirst; e.target.value = prefs.cjk }
+      setFonts(prefs.font, e.target.value); live = true } },
+      m('option', { value: '', selected: !prefs.cjk }, T`跟随系统`),
+      inf.FONTS.CJK.map(([label, f], i) => [i === 4 && m('option', { value: 'toggle' }, prefs.cjkFirst ? T`（覆盖英文体-点此切换）` : T`（不覆盖英文体-点此切换）`),
+        m('option', { value: f, selected: f === prefs.cjk }, label)]))),
     m(Offline),
     m(Host, { name: 'chat-setup' }),
     m('.row', [m('button', { onclick: close }, T`取消`), m('button.go', { onclick: () => { close(); emit('settings', 'done') } }, T`完成`)]) ]) }
@@ -46,11 +50,15 @@ const
 } catch (e) { if (e.name !== 'AbortError') alert(e.message) }
   swCheck() }
 
-// Latin face and Chinese face chosen apart; the Chinese ones come from a CDN, their stylesheet is added on the first pick.
-, setFonts = (font, cjk) => { prefs.font = font; prefs.cjk = cjk
-  const c = inf.FONTS.CJK.find(x => x[0] === cjk), stack = [font, c?.[1]].filter(Boolean)
-  for (const [href, sri] of c?.[2] ?? []) sheet(href, sri)
-  if (stack.length) css.setProperty('--read', stack.map(f => `"${f}"`).join(',')); else css.removeProperty('--read') }   // Latin first, so it takes the letters and the Chinese face the rest
+// Store CSS families, not display names. Older versions saved the Chinese label and allowed a system Latin face.
+, setFonts = (font, cjk) => {
+  const c = inf.FONTS.CJK.find(x => x[1] === cjk || x[4] === cjk)
+  prefs.font = inf.FONTS.EN.some(x => x[1] === font) ? font : inf.FONTS.EN[0][1]
+  prefs.cjk = c?.[1] ?? ''
+  css.setProperty('--spacing', c ? c[2] + 'em' : 'normal')
+  for (const [url, sri] of c?.[3] ?? []) sheet(url, sri)
+  const stack = prefs.cjkFirst ? [prefs.cjk, prefs.font] : [prefs.font, prefs.cjk]
+  css.setProperty('--read', stack.filter(Boolean).map(f => `"${f}"`).join(',')) }
 
 // Column width (rem, the max-width of a document and of the chat log: ui.css `.doc`) and text size (a factor on 16px / 14px: md.css, chat.css)
 , setLook = (width, zoom) => { prefs.width = Math.min(72, Math.max(28, width)); prefs.zoom = Math.min(1.5, Math.max(.8, Math.round(zoom * 100) / 100))
@@ -63,7 +71,7 @@ const
 
 const
   va‍‍‍rs = 'init'
-, prefs = Object.defineProperties({}, stored({ font: '', cjk: '', width: 44, zoom: 1 }, lsKey))
+, prefs = Object.defineProperties({}, stored({ font: inf.FONTS.EN[0][1], cjk: '', cjkFirst: false, width: 44, zoom: 1 }, lsKey))
 , css = document.documentElement.style
 , SW = embedded('sw.js')
 , local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)

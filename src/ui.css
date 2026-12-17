@@ -11,10 +11,10 @@ header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:
 .ttl:hover,.ttl[aria-expanded=true],.logos .res.sel .rt{color:var(--accent)}
 .side{position:relative;flex:none;display:flex;gap:.5rem;align-items:center;height:var(--ctl)}
 
-/* ---- bulb: elastic flicker-on, for the colour-mode switch (whole page) and the TLDR toggle ---- */
+/* ---- bulb: elastic flicker-on, for the colour-mode switch, TLDR toggle and pinned Nutshell previews ---- */
 @keyframes bulb{0%{filter:brightness(.2)}9%{filter:brightness(1.35)}17%{filter:brightness(.4)}29%{filter:brightness(1.22)}54%{filter:brightness(1.1)}72%{filter:brightness(.95)}100%{filter:none}}
 html.flick{animation:bulb .9s linear}
-html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR: the button and the blocks that fade */
+html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear}
 
 /* ---- pills ---- */
 .pill,.more{box-sizing:border-box;height:var(--ctl);display:inline-flex;align-items:center;font:13px/1 var(--mono);padding:0 .9em;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap;transition:border-color .2s,color .2s,background .2s}
@@ -159,7 +159,7 @@ html.tflick .tldr,html.tflick .tgq.fold{animation:bulb .8s linear}      /* TLDR:
 /* ---- reduced motion: no transitions at all (every sheet), no flicker, no cross-fade ---- */
 @media (prefers-reduced-motion:reduce){
   *,::before,::after{transition:none!important}
-  html.flick,html.tflick .tldr,html.tflick .tgq.fold{animation:none}
+  html.flick,html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:none}
   .setup,.setup::backdrop,.lb,.lb::backdrop,.menu{animation:none}
   ::view-transition-group(root){animation-duration:0s}
 }

@@ -373,13 +373,20 @@ Translating (\`/en.分类\`): keep prose tight; put cultural or domain-specific 
 Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's line 1 (or prepend a tag line above a block) with edit (pass line:1 if line 1 repeats). Run 2–4 targeted greps, pick top candidates from snippets, read with limit=1 (do not full-read many docs), then edit; skip if B has no #id.`,
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable (reader can open one via >>set or right-clicking TLDR).`,
   NUT: '# NUT\nThe reader clicked ":词❓" in the quoted passage below (prev / current / next line; an optional reader hint follows). Answer strictly for this passage, in the reader\'s language, as one short self-contained markdown note (up to 120 words, single paragraph when possible; no headings, no preamble, no Nutshell links, no [[L...]] anchors): define a term as used here, or answer a question directly. Use read-only tools only if a lookup is needed.',
-  // reading fonts (picked in the settings dialog, set as --read in md.css): FONTS.EN = Latin faces shipped in vendor/fonts (@font-face in md.css) [family, what it is] · FONTS.CJK = Chinese faces loaded from a CDN on first pick [label, family, [[stylesheet, SRI]…]]
-  FONTS: { EN: [['Lexend', 'sans · easy reading'], ['Literata', 'serif'], ['Atkinson Hyperlegible Next', 'sans · high legibility'], ['Nunito', 'rounded sans']],
-    CJK: [['思源宋体', 'Noto Serif SC', [['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/400.css', 'sha384-UefTnjb2Zzhl5b+PHyEiGvZNneiO8tMBoAbo03a/MB3cqypVc4/ecnKMw2SdAfeA'],   // split by unicode-range: only the pieces a page uses are fetched
-        ['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/700.css', 'sha384-oKzFJLqQAVSo0Xo48unbsoQ0/G4g2ZbPSTTG0Xq5nxu2KUzN6B1Bp/jKROkq7ntE']]],
-      ['霞鹜新致宋', 'LXGW Neo ZhiSong', [['https://cdn.jsdelivr.net/npm/lxgw-neo-zhisong-webfont@1.0.0/style.css', 'sha384-a6XSu+k1ms+okJbscjPqDf2k8fyiTWH9fNhU/y7CT5YbEXCrhTiCoM8dkN3UfgPi']]],   // one 4.4 MB file, regular only (the service worker keeps it after the first load)
-      ['霞鹜文楷', 'LXGW WenKai', [['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css', 'sha384-usAwS4GuP3EymPRjfL7yc7ZFZZl45NeR7Lbl/krLMVINoRHVKYgQG/6WTGXNyNOH'],
-        ['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-bold.css', 'sha384-wvyC9BCHtJEZ8WmLkhXV9p66P71K/TY9GjKAotcuTWdws6Bxynnh1tNPyc5+N9yA']]]] },
+  // Reading fonts: [label, CSS family]. Latin faces ship in vendor/fonts (md.css); Chinese faces add tracking in em, [[CDN stylesheet, SRI]…] and an optional old preference name.
+  FONTS: { EN: [['Lexend', 'Lexend'], ['Hyperlegi', 'Atkinson Hyperlegible Next'], ['Newsreader', 'Newsreader'], ['Bitter', 'Bitter'], ['Nunito', 'Nunito']],
+    CJK: [['霞鹜楷书', 'LXGW WenKai', .025, [['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css', 'sha384-usAwS4GuP3EymPRjfL7yc7ZFZZl45NeR7Lbl/krLMVINoRHVKYgQG/6WTGXNyNOH'],
+        ['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-bold.css', 'sha384-wvyC9BCHtJEZ8WmLkhXV9p66P71K/TY9GjKAotcuTWdws6Bxynnh1tNPyc5+N9yA']], '霞鹜文楷'],
+      ['朱雀宋体', 'Zhuque Fangsong (technical preview)', .035, [['https://cdn.jsdelivr.net/npm/@chinese-fonts/zqfs@3.0.0/dist/ZhuqueFangsong-Regular/result.css', 'sha384-+UYrRHirGEBEHc7ltppHKZVqzFK5QjQQjKvwZfCeJeud7pFoZksq7s3W1uAtqzNK']], '朱雀仿宋'],
+      ['悠哉书写', 'Yozai', .050, [['https://cdn.jsdelivr.net/npm/@chinese-fonts/yozai@3.0.0/dist/Yozai-Regular/result.css', 'sha384-kVYYIPetREwmPi28RgyY4fKTUEhrL/1bKKJft+zo2hb6aE4DvDxdksg4McCi6rMG'],
+        ['https://cdn.jsdelivr.net/npm/@chinese-fonts/yozai@3.0.0/dist/Yozai-Bold/result.css', 'sha384-bfqACL7iLq/qGpgiAS9GaottHahtawZsQytgcAMeqdMlWasBc1oJKuAL2UssThFN']], '悠哉字体'],
+      ['ToneOZ serif', 'ToneOZ-Tsuipita-TC', .035, [['https://cdn.jsdelivr.net/npm/@chinese-fonts/toneoz-tsuipita@2.0.0/dist/ToneOZ-Tsuipita-TC/result.css', 'sha384-Ir7zHtInDZy5RWSv+bVp0zlwSCc9Gm3AwmITVzmhHSOYBlcjkB6McgWGEInToMSw']]],
+      ['思源方正宋', 'Noto Serif SC', .050, [['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/400.css', 'sha384-UefTnjb2Zzhl5b+PHyEiGvZNneiO8tMBoAbo03a/MB3cqypVc4/ecnKMw2SdAfeA'],
+        ['https://cdn.jsdelivr.net/npm/@fontsource/noto-serif-sc@5.3.2/700.css', 'sha384-oKzFJLqQAVSo0Xo48unbsoQ0/G4g2ZbPSTTG0Xq5nxu2KUzN6B1Bp/jKROkq7ntE']], '思源宋体'],
+      ['霞鹜方正宋', 'LXGW Neo ZhiSong', .020, [['https://cdn.jsdelivr.net/npm/lxgw-neo-zhisong-webfont@1.0.0/style.css', 'sha384-a6XSu+k1ms+okJbscjPqDf2k8fyiTWH9fNhU/y7CT5YbEXCrhTiCoM8dkN3UfgPi']], '霞鹜新致宋'],
+      ['京華老宋', 'KingHwa_OldSong', .060, [['https://cdn.jsdelivr.net/npm/@chinese-fonts/jhlst@3.0.0/dist/京華老宋体v2_002/result.css', 'sha384-3rqlIdsWfeNA6pcJEL0Ia9yodCOysUe72PCb5Xfcq3xPFm3FjZ64SSI8I7D8Q4fJ']]],
+      ['霞鹜随笔黑', 'LXGW Marker Gothic', .040, [['https://cdn.jsdelivr.net/npm/@chinese-fonts/lxgwmanhei@3.0.0/dist/LXGWMarkerGothic/result.css', 'sha384-MaYLElq1+DVGL6qV5KXwOK4x6v+XEhkefTBzO05F35IDzlGewi6VcVaDFug6gar4']], '霞鹜漫黑'],
+      ['游趣体', 'Child Fun Sans Demo', .025, [['https://cdn.jsdelivr.net/npm/@chinese-fonts/yqt@2.0.0/dist/ChildFunSans-Demo/result.css', 'sha384-3l92ZY/zoLEvPZlVpIiAWf80ajDTybMIM/Mghb5f2ph0ODNTNCsHh24e1dFinKzm']]]] },
   // chat · models and services
   MODELS: [                            // the presets `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
     { id: 'google/gemini-4-neon', short: 'neon' },

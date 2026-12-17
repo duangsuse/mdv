@@ -33,3 +33,4 @@
 .nut-recap{color:color-mix(in srgb,var(--dim) 90%,var(--bg))}   /* 10% dimmer than --dim */
 .nut-recap *{font-weight:inherit!important;font-style:inherit!important;color:inherit!important;text-decoration:none;background:none!important}   /* bold / italic / marks / colours copied from the paragraph must not stand out of the recap */
 .nut-recap .nut-lnk{border-bottom:1px dotted currentColor}
+.nut-recap .nut-lnk.open{cursor:pointer}

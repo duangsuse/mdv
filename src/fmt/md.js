@@ -14,7 +14,7 @@
 //     there is none, the AI's answer to 词 (cfg.gen, cached) · `[:: 词]` is reserved for runnable embeds (shown as \(ツ)> 词, does nothing yet)
 import quikdown from '../../vendor/quikdown.esm.min.js'
 import { sheet, script } from '../util.js'
-import { T } from '../store.js'
+import { LIGHT, T } from '../store.js'
 import './mathcopy.js'
 
 export const
@@ -27,10 +27,10 @@ export const
     oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
     onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
     onpointerover(e) { e.redraw = false
-      const a = e.pointerType === 'mouse' && e.target.closest('a.nut[data-ref]:not([data-ask])')
+      const a = e.pointerType === 'mouse' && e.target.closest('a.nut:is([data-nut],[data-ref]):not([data-ask])')
       if (a && !a.contains(e.relatedTarget) && !(v.attrs.live && typed(a))) cfg.peek?.(a, v.attrs.src) },
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
-      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src, e); return }
+      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src); return }
       const go = e.target.closest('a[data-go]')
       if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`)
         if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' })
@@ -94,8 +94,13 @@ export const
   d.setHTML(html, { sanitizer: native })
   d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
 
-, fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done)').forEach(el => { const h = figs.get(el.dataset.fig + '\0' + el.textContent)
-    if (h) { el.innerHTML = h; el.classList.add('done') } })
+, fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done), .fig.mermaid.done').forEach(el => {
+    const done = el.classList.contains('done'), f = done ? el._fig : figs.get(el.dataset.fig + '\0' + el.textContent)
+    if (!f) return
+    const theme = f.kind === 'mermaid' ? diagramTheme() : null
+    if (done && el._theme === theme) return
+    const h = figureHtml(f, theme)   // keep the previous SVG in place until the current palette is ready
+    if (h) { el.innerHTML = h; el._fig = f; el._theme = theme; el.classList.add('done') } })
   v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
 
 , renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
@@ -105,7 +110,7 @@ export const
 , glide = (el, frames, more) => el.animate(frames, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)', ...more })
 , foldedCount = () => folded.size
 
-, unfoldAll = () => { for (const s of [...folded]) { s.expanded = s.touched = true; fold(s) }
+, unfoldAll = () => { for (const s of [...folded]) { s.anim?.cancel(); s.expanded = s.touched = true; fold(s) }
   m.redraw.sync() }   // every folded quote open at once (the veil needs the passages where they really are)
 
 const
@@ -142,13 +147,29 @@ const
 
 , fig = (kind, code, tag = 'div') => {
   const key = kind + '\0' + code
-  if (!live && !figs.has(key)) {   // a reply still being typed would render every half-finished source
-    figs.set(key, null)
-    queue = queue.then(() => make[kind](code)).catch(e => { const t = esc(code + '\n\n' + (e.message || e))
-      return tag == 'div' ? `<pre class="err"><code>${t}</code></pre>` : `<code class="err">${t}</code>` })
-      .then(h => { figs.set(key, h); m.redraw() })   // one at a time: mermaid.render shares a scratch element
-  }
+  if (!live && !figs.has(key)) figs.set(key, { kind, code, tag, cache: new Map() })   // don't render half-written replies
   return tag == 'div' ? `<div class="fig ${kind}" data-fig="${kind}"><pre><code>${esc(code)}</code></pre></div>` : `<span class="fig ${kind}" data-fig="${kind}">${esc(code)}</span>`
+}
+
+, figureHtml = ({ kind, code, tag, cache }, theme) => {
+  if (!cache.has(theme)) {
+    cache.set(theme, null)
+    queue = queue.then(() => make[kind](code, theme)).catch(e => { const t = esc(code + '\n\n' + (e.message || e))
+      return tag == 'div' ? `<pre class="err"><code>${t}</code></pre>` : `<code class="err">${t}</code>` })
+      .then(h => { cache.set(theme, h); m.redraw() })   // one at a time: mermaid.render shares a scratch element
+  }
+  return cache.get(theme)
+}
+
+, diagramTheme = () => {
+  const root = document.documentElement, name = root.dataset.theme
+  if (!LIGHT.includes(name)) return dark
+  if (!palettes.has(name)) {
+    const css = getComputedStyle(root), color = k => css.getPropertyValue('--' + k).trim(), fg = color('fg'), bg = color('bg')
+    palettes.set(name, { theme: 'base', themeVariables: { background: bg, primaryColor: color('sel'), primaryBorderColor: color('accent'),
+      primaryTextColor: fg, textColor: fg, lineColor: fg, edgeLabelBackground: bg } })
+  }
+  return palettes.get(name)
 }
 
 , fence = (code, lang) => { const kind = KIND[(lang || '').toLowerCase()]
@@ -272,17 +293,21 @@ const
   if (Object.keys(next).some(k => next[k] !== s[k])) { Object.assign(s, next); fold(s); m.redraw() }
 }
 
-, toggle = (v) => {
+// Snapshot the visible frame before cancelling: a second click reverses from here, but the
+// destination must be measured without the previous animation overriding the CSS clamp.
+, quoteFrame = body => { const css = getComputedStyle(body), height = css.height
+  return { height, maxHeight: height, overflow: 'hidden', '--fade': css.getPropertyValue('--fade') } }
+
+, toggle = v => {
   const s = v.state, body = v.dom.querySelector('.q-body')
-  const from = body.offsetHeight
-  s.expanded = !s.expanded; s.touched = true; fold(s); m.redraw.sync()
-  const to = body.offsetHeight
+  const from = !reduced.matches && quoteFrame(body)
   s.anim?.cancel()
-  if (reduced.matches || from === to) return
-  body.style.overflow = 'hidden'
-  const hs = [from + 'px', to + 'px'] // maxHeight too: the collapsed CSS clamp would otherwise cut a closing animation short
-  s.anim = glide(body, { height: hs, maxHeight: hs })
-  s.anim.onfinish = s.anim.oncancel = () => { body.style.overflow = ''; s.anim = null }
+  s.expanded = !s.expanded; s.touched = true; fold(s); m.redraw.sync()
+  if (!from) return
+  const to = quoteFrame(body), distance = Math.abs(parseFloat(to.height) - parseFloat(from.height))
+  if (!distance) return
+  const duration = Math.min(360, 150 + 7 * Math.sqrt(distance))
+  s.anim = glide(body, [from, to], { duration, easing: s.expanded ? 'cubic-bezier(.22,.65,.25,1)' : 'cubic-bezier(.35,0,.25,1)' })
 }
 
 export const
@@ -292,7 +317,7 @@ export const
 // cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
 // cfg.mark(dom, src) decorates the bare `[:词]` links after a render (pyexpander.js) · cfg.send(text): a quick-reply link sends it as the reader's chat message · cfg.cached(note, src) → Promise<kept AI answer?>
 // cfg.words: a RegExp (pyexpander.js addNutWords, built from cfg.gloss: term → note) whose matches in the text become `[:词]` links on their own
-// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src, event) opens a Nutshell link (pyexpander.js; Ctrl+click: without closing its neighbours)
+// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src) toggles a Nutshell link (pyexpander.js)
 , cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, gloss: new Map(), mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
 
 const
@@ -303,7 +328,7 @@ const
 , ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']   // + every data-* (the tag pills' data-find / data-q)
 
 // ```mermaid / ```katex and `$$tex$$` on one line: a placeholder (the source as text) is parsed in; when the library has rendered it, `fill` swaps the result in after the sanitizer
-// (it would strip the svg / MathML; both libraries sanitize their own output). figs: kind + source → html, null while loading. Kinds: katex = display, katexi = inline.
+// (it would strip the svg / MathML; both libraries sanitize their own output). figs: kind + source → per-palette HTML cache, null while loading. Kinds: katex = display, katexi = inline.
 , CDN = { // pinned versions + SRI (sha384 of the very file the CDN serves): bump the version and the hash together (curl -sL URL | openssl dgst -sha384 -binary | base64)
   katex: ['https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.js', 'sha384-CwjPRVHTvLiMBFjEoij+QZViMV5rhTOIp7CJzl24JEqpRDA1sJFHVXXLURktbYYp'],
   katexCss: ['https://cdn.jsdelivr.net/npm/katex@0.16.47/dist/katex.min.css', 'sha384-nH0MfJ44wi1dd7w6jinlyBgljjS8EJAh2JBoRad8a3VDw2K69vfaaqm4WnR+gXtA'],
@@ -312,15 +337,15 @@ const
 // sugar-high's token kinds (its TokenTypes order: identifier keyword string class property entity jsxliterals sign comment break space) → gpu-lexer's tk-* classes (md.css)
 , SH = [, 'keyword', 'string', 'type', 'constant', 'function', , 'operator', 'comment']
 , PLAIN = /^(tool|result|text|txt|plain|plaintext|log|output|console)$/i   // fences never coloured
+, dark = { theme: 'dark' }
 , KIND = { mermaid: 'mermaid', katex: 'katex', math: 'katex', tex: 'katex', latex: 'katex' }
 
 , make = { n: 0, // each: (source) → html; import() runs once per library (n: the diagram counter)
   // output 'mathml': the default (html + hidden MathML) copies every formula twice; MathML alone is drawn by the browser, selectable, and copies once as Unicode math symbols
   async katex(src) { return (await katex()).renderToString(src, { displayMode: true, throwOnError: false, output: 'mathml' }) },
   async katexi(src) { return (await katex()).renderToString(src, { displayMode: false, throwOnError: false, output: 'mathml' }) },
-  async mermaid(src) { const mm = await (make.m ??= script(...CDN.mermaid).then(() => { const d = window.mermaid
-      d.initialize({ startOnLoad: false, securityLevel: 'strict', theme: /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? 'dark' : 'default' })
-      return d }))
+  async mermaid(src, theme) { const mm = await (make.m ??= script(...CDN.mermaid).then(() => window.mermaid))
+    if (make.theme !== theme) { mm.initialize({ startOnLoad: false, securityLevel: 'strict', ...theme }); make.theme = theme }
     const id = 'mmd' + ++make.n                                      // a fresh id each time: mermaid.render removes the first element in the page with its id, which would be an earlier diagram
     try { return (await mm.render(id, src)).svg } finally { document.getElementById('d' + id)?.remove() } },   // a failed render leaves its error "bomb" in <body>: cleared
 }
@@ -338,6 +363,7 @@ const
   va‍‍‍‍‍‍‍rs = 'init'
 , native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
 , figs = new Map()
+, palettes = new Map()
 , segments = memo(segmentsOf)
 , folded = new Set()   // long blocks shown folded, page-wide: the TLDR toggle shows its size
 
@@ -354,7 +380,4 @@ let
 export const
   va‍‍‍‍‍‍‍‍‍rs = 'init'
 , render = memo(a => renderNow(a))
-// Expand/collapse animation, reflow-conscious: layout is read twice per toggle (before/after the state
-// flip, via redraw.sync), then a single compositor-friendly WAAPI height animation runs on .q-body only.
-// Overflow is measured once on create and when the width changes (ResizeObserver) — never per redraw.
 , reduced = matchMedia('(prefers-reduced-motion: reduce)')

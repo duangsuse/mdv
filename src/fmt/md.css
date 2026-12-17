@@ -1,14 +1,17 @@
 /* Markdown body + TDesktop-style quote. Only uses theme variables. */
-/* Reading fonts (Latin subsets, vendor/fonts, loaded only when picked in Chat setup): --read goes first, so Latin letters use it and CJK falls through to the system face */
+/* Reading fonts (Latin subsets, vendor/fonts, Settings): --read orders the Latin and optional CJK faces by the reader’s preference */
 @font-face{font-family:"Lexend";src:url(../../vendor/fonts/lexend-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-@font-face{font-family:"Literata";src:url(../../vendor/fonts/literata-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"Atkinson Hyperlegible Next";src:url(../../vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"Nunito";src:url(../../vendor/fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Newsreader";src:url(../../vendor/fonts/newsreader-latin-wght-normal.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:"Bitter";src:url(../../vendor/fonts/bitter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(../../vendor/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
-.md{font:calc(16px * var(--z,1))/1.85 var(--read,"Noto Sans CJK SC"),"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere}
-/* CJK + Latin mixing: strict line breaking, autospace between ideographs and letters, hanging punctuation trimmed at line starts, no orphans */
-.md,.title{line-break:strict;text-autospace:normal;text-spacing-trim:trim-start;text-wrap:pretty;font-synthesis:weight}   /* bold may be synthesized (a CJK face often has none), a fake italic is not */
-.md :is(h1,h2,h3),.title{text-wrap:balance;word-break:auto-phrase}
+.md{font:calc(16px * var(--z,1))/1.85 var(--read,"Noto Sans CJK SC"),"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere;letter-spacing:var(--spacing,normal)}
+.md:lang(en){hyphens:auto;letter-spacing:normal}
+/* CJK + Latin mixing: strict line breaking, autospace between ideographs and letters, contextual punctuation spacing, avoid orphans */
+.md,.title{line-break:strict;text-autospace:normal;text-spacing-trim:normal;text-wrap:pretty;font-synthesis:weight}   /* bold may be synthesized (a CJK face often has none), a fake italic is not */
+.md :is(h1,h2,h3,h4),.title{text-wrap:balance;word-break:auto-phrase;scroll-margin-top:1.5rem}
+.md :is(pre,code,kbd,.katex,.mermaid){letter-spacing:normal;hyphens:none}
 .md :is(pre,code){text-autospace:no-autospace;font-variant-ligatures:normal}   /* JetBrains Mono's code ligatures (-> => != …) on */
 .md-chunk{margin-bottom:1em}
 .md-chunk>:nth-child(1 of :not(.nut-box)){margin-top:0} .md-chunk>:nth-last-child(1 of :not(.nut-box)){margin-bottom:0}   /* a Nutshell box (pyexpander.js) between blocks must not change who is first / last */
@@ -17,16 +20,19 @@
 .md em{color:var(--yellow)}
 .md u{text-decoration:underline;text-decoration-color:color-mix(in srgb,var(--accent) 70%,transparent);text-decoration-thickness:2px;text-underline-offset:.22em}
 .md a{color:var(--accent);text-decoration:none} .md a:hover{text-decoration:underline}
+.md a:where([href]:not(.tag,.nut,[href^="#anchor:"])){text-decoration:underline .07em color-mix(in srgb,currentColor 32%,transparent);text-underline-offset:.2em;text-decoration-skip-ink:auto}
+.md a:where([href]):hover{text-decoration-color:currentColor}
 .md h1,.md h2,.md h3,.md h4{color:var(--strong);line-height:1.35;margin:1.6em 0 .6em}
-.md h1{font-size:1.6em} .md h2{font-size:1.35em} .md h3{font-size:1.15em}
+.md h1{font-size:1.6em} .md h2{font-size:1.35em;margin-block:2em .65em;letter-spacing:-.015em} .md h3{font-size:1.15em;margin-bottom:.5em} .md h4{margin-block:1.4em .4em}
 .md pre,.md code{font-family:"JetBrains Mono",ui-monospace,monospace}   /* code is always JetBrains Mono, whatever the reading font */
-.md code{font-size:.88em;line-height:1;color:var(--cyan);background:var(--surface);padding:.15em .4em;border-radius:5px}
+.md code{font-size:.88em;line-height:1}
+.md :not(pre)>code{font-size:.9em;color:var(--cyan);background:var(--surface);padding:.12em .32em;margin-inline:.12em;border-radius:.3em}
 .md pre{background:var(--surface);padding:.9em 1.1em;border-radius:8px;overflow:auto;line-height:1.55}
 .md pre code{background:none;padding:0;color:var(--fg)}
 .md ul,.md ol{padding-left:1.5em;margin:0 0 1em} .md li::marker{color:var(--dim)}
 .md hr{border:0;border-top:1px solid var(--line);margin:2em 0}
-.md table{border-collapse:collapse;margin:0 0 1em} .md th,.md td{border:1px solid var(--line);padding:.3em .8em}
-.md th{background:var(--surface)}
+.md table{border-collapse:collapse;margin:0 0 1em;font-variant-numeric:tabular-nums lining-nums;font-size:.94em} .md th,.md td{border:1px solid var(--line);padding:.3em .8em}
+.md th{background:var(--surface);font-weight:600} .md td{vertical-align:top}
 .md img{max-width:100%;border-radius:8px}
 
 /* #tag pills (md.js): plain #tag [data-find] = search it · #id:N [href] = the message · #q:N .q [data-q] = opens the quoted document, .miss when it is not in the set */
@@ -50,7 +56,7 @@
 .tgq.expandable:hover{background:color-mix(in srgb,var(--quote) 15%,transparent)}
 /* an unexpanded quote is always clamped, so scrollHeight > clamp tells JS it overflows; the fade is a registered length so it transitions together with the height */
 .tgq:not(.expanded) .q-body{max-height:calc(var(--lines) * var(--lh));overflow:hidden}
-.tgq .q-body{--fade:0px;transition:--fade .24s;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--fade)),transparent)}
+.tgq .q-body{display:flow-root;--fade:0px;-webkit-mask-image:linear-gradient(#000 calc(100% - var(--fade)),transparent);mask-image:linear-gradient(#000 calc(100% - var(--fade)),transparent)}
 .tgq.collapsed .q-body{--fade:1.9em}
 .tgq.tldr-hidden{opacity:0;pointer-events:none}   /* TLDR: long blocks fade out, layout stays */
 .tgq.expanded .q-chev{transform:rotate(180deg)}

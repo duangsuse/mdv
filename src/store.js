@@ -81,14 +81,22 @@ export let
 await Promise.all([loadLang(), loadIndex()])   // the two fetches do not wait for each other
 
 export const
-  va‍‍‍‍‍‍‍rs = 'init'
-, ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
-
-export const
-  va‍‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍rs = 'init-table'
 , lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
-, LIGHT = ['rose-pine', 'rustbook', 'github']
-, THEMES = ['ristretto', 'tokyo-night', 'gruvbox', 'osaka-jade', ...LIGHT]   // Omarchy dark, then light (+ classic doc sites)
+
+, lightThemes = {
+  亮白: () => T`亮白` + ' 📔',
+  紫晶: () => T`紫晶` + ' 🫟',
+  宣纸: () => T`宣纸` + ' 🌅',
+  云白: () => T`云白` + ' 📘' }
+
+, themeLabels = {
+  锈桥: () => T`锈桥` + ' 🌉',
+  浮世: () => T`浮世` + ' 🌊',
+  群青: () => T`群青` + ' 🏙',
+  翡翠: () => T`翡翠` + ' 🏞',
+  宣墨: () => T`宣墨` + ' 🌆',
+  ...lightThemes }
 
 , app = {
   idx: {},                                  // {分类: [书名…]} from <root>index.json
@@ -156,6 +164,12 @@ export const
     if (!replace && hashDoc() === this.left) return
     history[replace ? 'replaceState' : 'pushState'](0, '', location.pathname + location.search + (this.left ? '#' + encodeURIComponent(this.left) : '')) },
 }
+
+export const
+  va‍‍‍‍‍‍‍‍rs = 'init'
+, LIGHT = Object.keys(lightThemes)
+, THEMES = Object.keys(themeLabels)
+, ns = root === 'doc/' ? '' : root   // names the root for what names docs by "分类/文" (the change ledger)
 
 let
   va‍‍‍‍‍‍‍‍‍rs = 'initial'

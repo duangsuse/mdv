@@ -4,7 +4,7 @@
 // predecessors are deleted on activate; everything it reads (documents, index.json, translations, fonts) lives in RES, which has no version and survives upgrades.
 // The single-file build (tools/pkg.sh, chat/mdv.htm) carries this file and can write it beside itself (settings, File System Access); its CACHE name becomes the build's hash.
 // Never on localhost (index.html does not register it there, and removes one registered earlier): development must see its edits.
-const CACHE = 'mdv-2612161742', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
+const CACHE = 'mdv-2612180136', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
 const code = req => req.mode === 'navigate' || (new URL(req.url).origin === location.origin && /\.(m?js|css|html)$/.test(new URL(req.url).pathname))   // .mjs: vendor modules ship with the code
 
 addEventListener('install', () => skipWaiting())

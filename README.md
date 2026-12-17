@@ -20,7 +20,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
 - **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinning keeps articles already in the bar in place and adds others on the left. Pinned articles are automatically added to the AI chat context.
 - **Keyboard & progress**: `[` `]` step through the bar in display order, `j` `k` the previous / next article of the current category (not while typing). Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
 - **TLDR skim**: Long quote blocks collapse to 4 lines by default; click to expand or fold. Click `TLDR:N` in the top bar (long-press on mobile) to fade out all folded long blocks and skim the main text.
-- **Themes**: Click the moon icon (top right) to switch between 4 dark themes (`ristretto`, `tokyo-night`, `gruvbox`, `osaka-jade`) and 3 light themes (`rose-pine`, `rustbook`, `github`); your choice is saved automatically.
+- **Themes**: Click the moon icon (top right) to switch between 5 dark themes (`ristretto` 🌉, `tokyo-night` 🌊, `gruvbox` 🏙, `osaka-jade` 🏞, `rice-dark` 🌆) and 4 light themes (`bright-white` 📔, `rustbook` 🫟, `rice-paper` 🌅, `glacier` 📘); your choice is saved automatically.
 
 ## Example Workflows
 
@@ -78,7 +78,7 @@ python3 -m http.server 8765
 
 The offline cache of the app's own code (`CACHE` in `sw.js`) is renamed by a commit hook, and the old one is deleted on upgrade; documents, `index.json` and fonts sit in a separate unversioned cache that survives upgrades. Run `git config core.hooksPath .githooks` once per clone.
 
-**Single file**: `./tools/pkg.sh` writes `chat/mdv.htm` (~0.9 MB: all code, styles, Latin fonts and `*.tsv` inline, plus a copy of `sw.js`); put it beside `doc/`. Offline caching needs `sw.js` next to the page: the settings' "Offline sw.js" row (right-click `TLDR`) shows whether the site's and the opened folder's `sw.js` are this version, and its button writes it (open the site's folder). katex, mermaid, the Chinese fonts and the icon font still load from the CDN on demand, pinned and SRI-checked. Without WebGPU, code blocks are coloured by sugar-high (from ```py / ```bash / ```yml…, guessed when untagged).
+**Single file**: `./tools/pkg.sh` writes `chat/mdv.htm` (~1.0 MB: all code, styles, Latin fonts and `*.tsv` inline, plus a copy of `sw.js`); put it beside `doc/`. Offline caching needs `sw.js` next to the page: the settings' "Offline sw.js" row (right-click `TLDR`) shows whether the site's and the opened folder's `sw.js` are this version, and its button writes it (open the site's folder). katex, mermaid, the Chinese fonts and the icon font still load from the CDN on demand, pinned and SRI-checked. Without WebGPU, code blocks are coloured by sugar-high (from ```py / ```bash / ```yml…, guessed when untagged).
 
 Common URL parameters:
 
