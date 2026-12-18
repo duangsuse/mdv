@@ -1,0 +1,9 @@
+@import url("https://cdn.jsdelivr.net/npm/@chinese-fonts/yozai@3.0.0/dist/Yozai-Medium/result.css");
+svg{font:500 16px "Yozai Medium",sans-serif;text-anchor:middle}
+.curves{font-size:14px;text-anchor:start}
+.curves path{fill:none}
+.i{font-style:italic}
+.w{fill:white}
+svg text.sel.w{stroke:#fff}
+/* scroll viewports drawn as part of the comic: keep the hand-drawn box, hide the native bar */
+.mp3,.tree{scrollbar-width:none}

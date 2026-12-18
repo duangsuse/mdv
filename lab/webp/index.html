@@ -1,0 +1,1063 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>漫画排字</title>
+<style>
+body{margin:1em auto;max-width:880px;padding:0 10px;font:15px/1.6 system-ui;color:#222}
+button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;padding:.2em .45em}
+button:hover,button:focus-visible,.active{background:#e8efff;border-radius:5px}
+nav,footer{text-align:center;margin:1em auto}footer .tip{color:#555;margin-bottom:.6em}output{display:block;color:#655;white-space:pre-wrap;overflow-wrap:anywhere}
+body.drop{outline:3px dashed royalblue}dialog{width:min(520px,85vw);padding:12px;border:1px solid #ccc;border-radius:12px;box-shadow:0 10px 40px #0002}
+dialog::backdrop{background:#0004}input{width:100%;padding:8px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}
+.results{max-height:50vh;overflow:auto}.results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+.menu{display:inline-block;position:relative}.menu summary{display:inline-block;cursor:pointer;padding:.2em .45em;list-style:none;user-select:none}
+.menu summary::-webkit-details-marker{display:none}.menu summary:hover,.menu[open] summary{background:#e8efff;border-radius:5px}
+.panel{position:absolute;z-index:5;top:100%;left:50%;translate:-50% 4px;width:max-content;max-width:90vw;padding:10px 14px;text-align:left;background:#fff;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 24px #0003}
+.panel label{display:flex;align-items:center;justify-content:space-between;gap:1.5em;margin:.4em 0}
+.panel select{font:inherit;padding:4px;max-width:14em;border:1px solid #aaa;border-radius:6px;background:#fff}
+.panel input[type=text]{width:20em;padding:4px 6px}.panel input[type=color]{width:3.5em;height:2em;padding:2px;cursor:pointer}.panel button{display:block;margin-top:.6em}
+small{color:#777;font-weight:400;margin-left:.6em}.grid{columns:250px 3;margin:8px 0;padding-left:1em;border-left:2px solid #def}
+.grid>div{break-inside:avoid;overflow-wrap:anywhere}.grid button{text-align:left}.grid .expanded{column-span:all}
+.num{display:inline-block;min-width:6ch;color:#888}main{display:block}
+main{view-transition-name:comic}
+::view-transition-group(comic){animation-duration:.25s}
+</style>
+<nav></nav><section></section><main></main><footer></footer>
+<template id="reader"><style>
+:host{--xk-accent:#5c80ce;--xk-halo:#91fa858c;display:block}
+:where(svg){font:16px sans-serif;text-anchor:middle}
+.xk-marquee{position:absolute;pointer-events:none;box-sizing:border-box;border:1px solid #2563eb;background:#2563eb22;opacity:1;transition:opacity .4s ease-out}
+.xk-marquee.out{opacity:0}
+:where(#s){display:block;width:100%;user-select:none;-webkit-user-select:none}
+:where(#s) text{paint-order:stroke;stroke:#fff0;stroke-width:5px;stroke-linejoin:round;transition:fill .25s,stroke .25s}
+:where(#s) text.sel{fill:var(--xk-sel,var(--xk-accent));stroke:var(--xk-sel-halo,var(--xk-halo))}
+:where(#s) .nut{fill:var(--xk-accent);text-decoration:underline dotted;cursor:pointer}
+:where(.xk-scroll){width:100%;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+:where(.xk-nut){position:absolute;z-index:2;box-sizing:border-box;max-width:min(24em,calc(100vw - 16px));padding:.6em .8em;background:white;border:1px solid #d4d4d4;border-radius:8px;box-shadow:0 4px 16px #0002;line-height:1.6;text-align:left}
+:where(.xk-nut-key){all:unset;color:var(--xk-accent);border-bottom:1px dotted;cursor:pointer}
+:where(.xk-nut-key[aria-expanded=true]){border-bottom-style:solid}
+:where(.xk-nut){transform-origin:50% 0;animation:xk-pop .2s ease-out}
+:where(.xk-nut-open){display:grid;grid-template-rows:1fr;margin:.4em 0;border-left:3px solid var(--xk-halo);background:#f8fafc;animation:xk-drop .22s ease-out}
+:where(.xk-nut-open)>span{display:block;min-height:0;overflow:hidden;padding:0 .6em}
+:where(.xk-nut-open)>span::before,:where(.xk-nut-open)>span::after{content:"";display:block;height:.3em}
+@keyframes xk-pop{from{opacity:0;transform:translateY(-8px) scaleY(.85)}}
+@keyframes xk-drop{from{grid-template-rows:0fr;opacity:0}}
+:where(.xk-nut).out{animation:xk-out .15s ease-in forwards}
+:where(.xk-nut-open).closing{animation:xk-undrop .18s ease-in forwards}
+@keyframes xk-out{to{opacity:0;transform:translateY(-8px) scaleY(.85)}}
+@keyframes xk-undrop{to{grid-template-rows:0fr;opacity:0}}
+@media(prefers-reduced-motion:reduce){:where(.xk-nut),:where(.xk-nut-open){animation:none}}
+</style>
+<style id="xk-css"></style>
+<style id="xk-user"></style>
+<svg id="s">
+<defs><filter id="negative" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter></defs>
+<g id="v"></g></svg>
+<div id="nut" class="xk-nut" hidden></div></template>
+<script src="../../vendor/zip-native.min.js"></script>
+<script>
+// ---- File access layer. Every way pages come in (folder, dropped files, zip/cbz, zip URL, GitHub repo) ends as the same page list:
+//   page = {name, stem, path, names:[webp, tsv, css, parts.webp], source:{dir, read(name) -> Blob|null}}
+// `dir` is a writable FileSystemDirectoryHandle or null (read-only). Zip support needs the `zip` global (vendor/zip-native);
+// without it everything else still works: folders and GitHub load, archives are skipped (collect) or rejected with a clear error.
+const XkFS=(()=>{
+  'use strict'
+  const hasZip=()=>typeof zip!=='undefined'
+  const NOZIP='未加载 zip 模块（vendor/zip-native.min.js），无法读取 zip / cbz'
+  const isPage=name=>/\.webp$/i.test(name)&&! /\.parts\.webp$/i.test(name)
+  const archive=name=>/\.(zip|cbz)$/i.test(name)
+  function folder(files,dir){
+    return {dir,read:async name=>{
+      if(!dir)return files.get(name)?.()??null
+      try{return await(await dir.getFileHandle(name)).getFile()}
+      catch(e){if(e.name==='NotFoundError')return null;throw e}
+    }}
+  }
+  // files: Map(name relative to the root -> async () => Blob)
+  function pages(files,path='',dir){
+    const source=folder(files,dir)
+    return [...files.keys()].filter(isPage).map(name=>{
+      const stem=name.slice(0,-5)
+      return {name,stem,path:path+name,source,names:[name,stem+'.tsv',stem+'.css',stem+'.parts.webp']}
+    })
+  }
+  async function unzip(source,path){
+    if(!hasZip())throw Error(NOZIP)
+    const reader=new zip.ZipReader(source,{useWebWorkers:false})
+    const files=new Map()
+    try{
+      for(const entry of await reader.getEntries())if(!entry.directory){
+        files.set(entry.filename,()=>entry.getData(new zip.BlobWriter(/\.webp$/i.test(entry.filename)?'image/webp':'text/plain'),{checkSignature:true}))
+      }
+      return pages(files,path+'/')
+    }finally{await reader.close()}
+  }
+  async function collect(items,path='',dir){
+    const files=new Map(),out=[]
+    for await(const item of items){
+      const name=item.webkitRelativePath||item.name
+      if(item.kind==='directory')out.push(...await collect(item.values(),path+name+'/',item.getFileHandle?item:null))
+      else{
+        const read=()=>item.kind==='file'?item.getFile():item
+        if(!archive(name))files.set(name,read)
+        else if(hasZip())out.push(...await unzip(new zip.BlobReader(await read()),path+name))
+        else console.warn(NOZIP+'：已跳过 '+name)
+      }
+    }
+    return [...pages(files,path,dir),...out]
+  }
+  // webkitGetAsEntry entries -> the same shape as FileSystemHandle items
+  function entry(item){
+    if(item.isFile)return new Promise((resolve,reject)=>item.file(resolve,reject))
+    if(!item.isDirectory)return item
+    return {kind:'directory',name:item.name,values:async function*(){
+      const reader=item.createReader()
+      for(;;){
+        const batch=await new Promise((resolve,reject)=>reader.readEntries(resolve,reject))
+        if(!batch.length)return
+        for(const child of batch)yield await entry(child)
+      }
+    }}
+  }
+  // Persist the last source: explicitly dropped files, or one directory handle. Handles keep no permission of their own:
+  // it is re-queried on restore (the browser may remember it) and write access is only requested by translate().
+  // remembered() reads; remembered(x) stores; remembered(null) forgets.
+  async function remembered(files){
+    const request=indexedDB.open('xkv',1)
+    request.onupgradeneeded=()=>request.result.createObjectStore('drop')
+    return new Promise((resolve,reject)=>{
+      request.onerror=()=>reject(request.error)
+      request.onsuccess=()=>{
+        const db=request.result,tx=db.transaction('drop',files===undefined?'readonly':'readwrite'),store=tx.objectStore('drop')
+        const op=files===undefined?store.get('source'):files?store.put(files,'source'):store.delete('source')
+        tx.oncomplete=()=>resolve(op.result);tx.onabort=()=>reject(tx.error);db.close()
+      }
+    })
+  }
+  // ---- docRoot: a remote zip/cbz, or a GitHub repository listed through its API ----
+  // Range requests keep a big zip lazy; servers without Range/CORS support fall back to one full download.
+  async function zipUrl(spec){
+    if(!hasZip())throw Error(NOZIP)
+    const url=new URL(spec,location.href).href
+    const name=decodeURIComponent(url.split(/[?#]/)[0].split('/').pop())
+    try{return await unzip(new zip.HttpRangeReader(url),name)}
+    catch{
+      const r=await fetch(url)
+      if(!r.ok)throw Error(`下载失败 ${r.status} ${url}`)
+      return unzip(new zip.BlobReader(await r.blob()),name)
+    }
+  }
+  // gh:owner/repo[@ref][/sub/dir]  |  https://github.com/owner/repo[/tree/ref[/sub/dir]]
+  function parseGithub(s){
+    let m=/^https?:\/\/github\.com\/([^/#?]+)\/([^/#?]+)(?:\/tree\/([^/]+)(?:\/(.*))?)?\/?$/.exec(s)
+    if(!m)m=/^gh:([^/@]+)\/([^/@]+)(?:@([^/]+))?(?:\/(.*))?$/.exec(s)
+    return m&&{owner:m[1],repo:m[2].replace(/\.git$/,''),ref:m[3]||'HEAD',dir:(m[4]||'').replace(/^\/+|\/+$/g,'')}
+  }
+  async function githubPages({owner,repo,ref,dir}){
+    const r=await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,{headers:{Accept:'application/vnd.github+json'}})
+    if(!r.ok)throw Error(r.status===404?`找不到 GitHub 仓库或分支 ${owner}/${repo}@${ref}`:r.status===403||r.status===429?'GitHub API 请求过于频繁，稍后再试':`GitHub API ${r.status}`)
+    const tree=await r.json()
+    if(tree.truncated)throw Error('仓库文件过多，GitHub API 列表被截断')
+    const prefix=dir&&dir+'/',files=new Map()
+    for(const {type,path} of tree.tree){
+      if(type!=='blob'||!path.startsWith(prefix)||!/\.(webp|tsv|css)$/i.test(path))continue
+      const raw=`https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(ref)}/${path.split('/').map(encodeURIComponent).join('/')}`
+      files.set(path.slice(prefix.length),async()=>{
+        const f=await fetch(raw)
+        if(!f.ok)throw Error(`读取失败 ${f.status} ${path}`)
+        const b=await f.blob()
+        return /\.webp$/i.test(path)?new Blob([b],{type:'image/webp'}):b
+      })
+    }
+    return pages(files,repo+'/')
+  }
+  function openRoot(spec){
+    const s=spec.trim(),g=parseGithub(s)
+    if(g)return githubPages(g)
+    if(/\.(zip|cbz)$/i.test(s.split(/[?#]/)[0]))return zipUrl(s)
+    return Promise.reject(Error('docRoot 须为 .zip / .cbz 链接，或 gh:用户/仓库[@分支][/子目录]'))
+  }
+  return {isPage,archive,hasZip,pages,collect,entry,remembered,openRoot}
+})()
+</script>
+<script type="module">
+import van from 'https://cdn.jsdelivr.net/npm/vanjs-core@1.6.2/src/van.min.js'
+const {button,div,span,input,dialog,small,output}=van.tags
+const root=document.querySelector('main').attachShadow({mode:'open'})
+root.append(document.querySelector('#reader').content.cloneNode(true))
+const $=id=>root.getElementById(id),svg=$('s'),view=$('v'),nut=$('nut')
+const NS='http://www.w3.org/2000/svg',S=van.tags(NS),TAG_LAYOUT=0xf1e0,TAG_CSS=0xf1e1
+class FormatError extends Error{}
+// ---- WebP / EXIF ----
+const tag=(u,o)=>String.fromCharCode(u[o],u[o+1],u[o+2],u[o+3]),u32=(u,o)=>(u[o]|u[o+1]<<8|u[o+2]<<16|u[o+3]<<24)>>>0,u24=(u,o)=>u[o]|u[o+1]<<8|u[o+2]<<16;
+const enc=new TextEncoder(),dec=new TextDecoder();
+function* chunks(u){
+  if(u.length<12||tag(u,0)!=='RIFF'||tag(u,8)!=='WEBP')throw new FormatError('base.webp 不是有效的 WebP 文件');
+  if(u32(u,4)+8!==u.length)throw new FormatError('base.webp 已损坏或不完整（RIFF 长度与文件大小不符）');
+  for(let p=12;p+8<=u.length;){
+    const n=u32(u,p+4);
+    if(p+8+n>u.length)throw new FormatError('base.webp 已损坏或不完整（块长度越界）');
+    yield[tag(u,p),u.subarray(p+8,p+8+n)];p+=8+n+(n&1);
+  }
+}
+// -> {layout, css} or null when the file carries no layout tag
+// Keep TIFF offsets intact. Append a replacement IFD0; reuse our own tail on subsequent saves.
+function directory(b){
+  const t=b.subarray(tag(b,0)==='Exif'?6:0), d=new DataView(t.buffer,t.byteOffset,t.length)
+  const le=t[0]===73, u16=p=>d.getUint16(p,le), u32=p=>d.getUint32(p,le)
+  if((!le&&t[0]!==77)||t[1]!==t[0]||u16(2)!==42)throw new FormatError('无效 TIFF')
+  const start=u32(4), end=start+2+12*u16(start), next=u32(end), entries=new Map()
+  for(let p=start+2;p<end;p+=12)entries.set(u16(p),t.subarray(p,p+12))
+  return {t,le,start,next,entries,u32}
+}
+function readMeta(src){
+  for(const [name,b] of chunks(src))if(name==='EXIF'){
+    const {entries,u32,t}=directory(b)
+    const get=id=>{
+      const e=entries.get(id);if(!e)return ''
+      const p=e.byteOffset-t.byteOffset,n=u32(p+4),a=n<=4?p+8:u32(p+8)
+      if(a+n>t.length)throw new FormatError('EXIF 数据越界')
+      return dec.decode(t.subarray(a,a+n))
+    }
+    return {layout:get(TAG_LAYOUT),css:get(TAG_CSS)}
+  }
+  return {layout:'',css:''}
+}
+// pixel size from VP8X / VP8 / VP8L; also alpha flag for the VP8X we write
+function imageInfo(u){
+  let vp8x=null,img=null;
+  for(const[f,b]of chunks(u)){if(f==='VP8X')vp8x=b;else if(!img&&(f==='VP8 '||f==='VP8L'))img=[f,b]}
+  if(vp8x)return{w:u24(vp8x,4)+1,h:u24(vp8x,7)+1,flags:vp8x[0]};
+  if(!img)throw new FormatError('base.webp 中没有图像数据');
+  const[f,b]=img;
+  if(f==='VP8 ')return{w:(b[6]|b[7]<<8)&0x3fff,h:(b[8]|b[9]<<8)&0x3fff,flags:0};
+  const v=u32(b,1);return{w:(v&0x3fff)+1,h:((v>>>14)&0x3fff)+1,flags:(v>>>28)&1?0x10:0};
+}
+function tiff(old,layout,css){
+  const {t,le,start,next,entries}=directory(old||Uint8Array.of(73,73,42,0,8,0,0,0,0,0,0,0,0,0))
+  const fields=new Map([[TAG_LAYOUT,enc.encode(layout)],[TAG_CSS,enc.encode(css)]])
+  for(const id of fields.keys())entries.set(id,null)
+  const align=n=>n+n%2
+  const ownTail=start>=16&&tag(t,start-8)==='XKV1'&&new DataView(t.buffer,t.byteOffset).getUint32(start-4)===t.length
+  const base=entries.size===2&&!next?8:ownTail?start-8:align(t.length)
+  const pos=base+8,end=pos+2+entries.size*12
+  let size=end+4
+  for(const v of fields.values())if(v.length>4)size+=align(v.length)
+  const out=new Uint8Array(size),d=new DataView(out.buffer)
+  out.set(t.subarray(0,base));out.set(enc.encode('XKV1'),base);d.setUint32(base+4,size)
+  d.setUint32(4,pos,le);d.setUint16(pos,entries.size,le);d.setUint32(end,next,le)
+  let p=pos+2,a=end+4
+  for(const id of [...entries.keys()].sort((a,b)=>a-b)){
+    const bytes=fields.get(id)
+    if(!bytes)out.set(entries.get(id),p)
+    else{
+      d.setUint16(p,id,le);d.setUint16(p+2,7,le);d.setUint32(p+4,bytes.length,le)
+      if(bytes.length<=4)out.set(bytes,p+8)
+      else{d.setUint32(p+8,a,le);out.set(bytes,a);a+=align(bytes.length)}
+    }
+    p+=12
+  }
+  return out
+}
+function pack(src,layout,css){
+  const {w,h,flags}=imageInfo(src),all=[...chunks(src)],old=all.find(([k])=>k==='EXIF')?.[1]
+  const vp=all.find(([k])=>k==='VP8X')?.[1].slice()||new Uint8Array(10)
+  vp[0]=flags|8
+  for(let i=0;i<3;i++){vp[i+4]=(w-1)>>>8*i;vp[i+7]=(h-1)>>>8*i}
+  const parts=all.filter(([k])=>k!=='VP8X'&&k!=='EXIF')
+  const xmp=parts.findIndex(([k])=>k==='XMP ')
+  parts.splice(xmp<0?parts.length:xmp,0,['EXIF',tiff(old,layout,css)])
+  parts.unshift(['VP8X',vp])
+  const total=4+parts.reduce((n,[,b])=>n+8+b.length+(b.length&1),0),out=new Uint8Array(8+total),d=new DataView(out.buffer);
+  out.set(enc.encode('RIFF'));d.setUint32(4,total,true);out.set(enc.encode('WEBP'),8);
+  let p=12;
+  for(const[f,b]of parts){out.set(enc.encode(f),p);d.setUint32(p+4,b.length,true);out.set(b,p+8);p+=8+b.length+(b.length&1)}
+  return out;
+}
+
+// ---- parts sidecar: tiles cut along fully transparent rows, then columns within each row band ----
+// Runs of indices in [0,n) for which filled(i) holds -> [[start,end)]
+function runs(n,filled){
+  const out=[];let s=-1;
+  for(let i=0;i<=n;i++){const f=i<n&&filled(i);if(f&&s<0)s=i;else if(!f&&s>=0){out.push([s,i]);s=-1}}
+  return out;
+}
+async function loadParts(blob){
+  let bmp;try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none'})}catch{throw new FormatError(`图块文件 无法解码`)}
+  const{width:W,height:H}=bmp,cx=new OffscreenCanvas(W,H).getContext('2d');
+  cx.drawImage(bmp,0,0);bmp.close();
+  const{data}=cx.getImageData(0,0,W,H),opaque=(x0,x1,y0,y1)=>{for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(data[(y*W+x)*4+3])return true;return false};
+  const tiles=runs(H,y=>opaque(0,W,y,y+1)).map(([y0,y1])=>runs(W,x=>opaque(x,x+1,y0,y1)).map(([x0,x1])=>{
+    const rs=runs(y1-y0,i=>opaque(x0,x1,y0+i,y0+i+1));
+    return{x:x0,y:y0+rs[0][0],w:x1-x0,h:rs.at(-1)[1]-rs[0][0]};
+  }));
+  return{w:W,h:H,tiles};
+}
+
+// ---- layout TSV (#xk 2): parse + validate -> {canvas, meta, defs, ops} ----
+// Row = head column + TAB-separated columns; leading spaces of every column are dropped. Heads:
+//   =key⇥value                      canvas (WxH) title label tip credit
+//   [^key]:⇥explanation             definition for [:key]
+//   @x,y[r<turn>]⇥text⇥style        text; r.50 = half a turn. style = tokens: .class  size  size/dy  /dy
+//   ~textLength⇥text⇥path d⇥style   text on a curve
+//   layer⇥class⇥@tx,ty⇥clip d       group (clip optional); bare "layer" returns to root
+//   scroll⇥class⇥@x,y+WxH⇥@@row,col  scrollable viewport showing a parts tile; following @x,y are tile-relative
+// Skeleton for an image without layout: the commented header is only for the editable sidecar; comments never reach EXIF.
+const HEADER=`#xk 2
+# TAB 分隔；"|" = 换行；各列开头的空格忽略；末尾为空的列省略；# 开头为注释
+# =key⇥value                      元信息：canvas(宽x高) title label tip credit(可重复，可含 [文字](网址))
+# [^key]:⇥解释                    定义；任何文本里的 [:key] 显示为 key，点击展开解释（"|" = 换行）
+# @x,y[r圈数]⇥文本⇥样式           文本；r.50 = 半圈 = 180°，r-.25 = 逆时针 90°
+# ~textLength⇥文本⇥路径d⇥样式     沿路径的文本，属于当前 layer
+# 样式 = 空格分隔的记号：.类名  字号  字号/行距  /行距（行距默认 18）
+# layer⇥类名⇥@tx,ty⇥裁剪d         打开 <g>（裁剪可省）；单独一行 layer 回到根
+# scroll⇥类名⇥@x,y+宽x高⇥@@行,列  可滚动视口（底图像素），内容为 base.parts.webp 的图块；其后文本坐标相对图块；单独一行 layer 回到根
+`
+// EXIF copy: keep the "#xk 2" version line, drop every other comment line
+const bare=s=>s.split(/\r?\n/).filter((l,i)=>!i||!/^\s*#/.test(l)).join('\n')
+const REF=/\[:([^\]|]+)\]/g,LINK=/\[([^\]]+)\]\(([^)\s]+)\)/g
+const plain=s=>s.replace(REF,'$1'),META=new Set(['title','label','tip','credit'])
+const N='[-+]?(?:\\d+\\.?\\d*|\\.\\d+)'
+const RE={
+  canvas:/^(\d+)x(\d+)$/,
+  def:/^\[\^([^\]]+)\]:$/,
+  pos:new RegExp(`^@(${N}),(${N})(?:r(${N}))?$`),
+  xy:new RegExp(`^@(${N}),(${N})$`),
+  curve:new RegExp(`^~(${N})?$`),
+  port:new RegExp(`^@(${N}),(${N})\\+(\\d+)x(\\d+)$`),
+  tile:/^@@(\d+),(\d+)$/,
+  token:/^(?:\.(\S+)|(\d+\.?\d*)?(?:\/(\d+\.?\d*))?)$/
+}
+function parseLayout(source){
+  const ops=[],defs=new Map(),refs=[],meta={credit:[]}
+  let canvas,line
+  const bad=msg=>{throw new FormatError(`TSV 第 ${line} 行：${msg}`)}
+  const match=(re,v,what)=>re.exec(v??'')||bad(`无效${what} ${v??''}`)
+  const text=s=>{
+    if(!s)bad('缺少文本')
+    for(const [,key] of s.matchAll(REF))refs.push([key,line])
+    return s
+  }
+  const style=s=>{
+    const o={size:0,dy:18,cls:[]}
+    for(const t of (s??'').split(' ')){
+      if(!t)continue
+      const m=match(RE.token,t,'样式')
+      if(m[1])o.cls.push(m[1])
+      if(m[2])o.size=+m[2]
+      if(m[3])o.dy=+m[3]
+    }
+    o.cls=o.cls.join(' ')
+    return o
+  }
+  const rows=source.replace(/^\uFEFF/,'').split(/\r?\n/)
+  if(rows[0].trimEnd()!=='#xk 2'){line=1;bad('首行须为 #xk 2')}
+  for(const [i,s] of rows.entries()){
+    line=i+1;if(/^\s*(#|$)/.test(s))continue
+    const c=s.split('\t').map(x=>x.replace(/^ +/,'')),head=c[0]
+    let m
+    if(head==='=canvas'){
+      if(canvas)bad('重复 canvas')
+      m=match(RE.canvas,c[1],'画布');canvas={w:+m[1],h:+m[2]}
+    }else if(head[0]==='='){
+      const k=head.slice(1)
+      if(!META.has(k)||!c[1])bad(`无效元信息 ${head}`)
+      if(k==='credit')meta.credit.push(c[1]);else meta[k]=c[1]
+    }else if(m=RE.def.exec(head)){
+      if(defs.has(m[1]))bad('重复脚注')
+      defs.set(m[1],text(c[1]))
+    }else if(head[0]==='@'){
+      m=match(RE.pos,head,'坐标')
+      ops.push({k:'text',x:+m[1],y:+m[2],rot:m[3]?m[3]*360:0,text:text(c[1]),...style(c[2])})
+    }else if(head[0]==='~'){
+      m=match(RE.curve,head,'曲线')
+      if(!/^[Mm]/.test(c[2]??''))bad('曲线需要路径 d')
+      ops.push({k:'curve',len:+(m[1]||0),text:text(c[1]),d:c[2],...style(c[3])})
+    }else if(head==='layer'){
+      if(c.every((x,j)=>!j||!x)){ops.push({k:'root'});continue}
+      m=match(RE.xy,c[2],'坐标')
+      ops.push({k:'layer',cls:c[1]||bad('缺少类名'),tx:+m[1],ty:+m[2],clip:c[3]})
+    }else if(head==='scroll'){
+      m=match(RE.port,c[2],'滚动区');const t=match(RE.tile,c[3],'图块')
+      ops.push({k:'scroll',cls:c[1]||bad('缺少类名'),x:+m[1],y:+m[2],w:+m[3],h:+m[4],row:+t[1],col:+t[2],line})
+    }else bad(`未知指令 ${head}`)
+  }
+  if(!canvas)bad('缺少 canvas')
+  for(const [key,n] of refs)if(!defs.has(key)){line=n;bad(`未定义 [:${key}]`)}
+  return {canvas,meta,defs,ops}
+}
+const el=(name,attrs,parent)=>parent.appendChild(S[name](attrs))
+// ---- [:key] explanations: a bubble under the clicked reference; keys inside it expand in place (recursively) ----
+let nutFor=null;
+function explain(parent,key){
+  defs.get(key).split('|').forEach((line,i)=>{
+    if(i)parent.append(document.createElement('br'));
+    let j=0;
+    for(const m of line.matchAll(REF)){
+      if(m.index>j)parent.append(line.slice(j,m.index));
+      const b=parent.appendChild(document.createElement('button'));
+      b.className='xk-nut-key';b.dataset.key=m[1];b.textContent=m[1];b.setAttribute('aria-expanded','false');
+      j=m.index+m[0].length;
+    }
+    if(j<line.length)parent.append(line.slice(j));
+  });
+}
+const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches
+// Closing plays xk-out first; `fast` (page change) skips it. A reopen during the exit removes .out and replays xk-pop.
+function closeNut(fast){
+  nutFor=null;
+  if(nut.hidden)return;
+  if(fast||calm()){nut.hidden=true;nut.replaceChildren();nut.classList.remove('out');return}
+  nut.classList.add('out');
+}
+function openNut(ref){
+  if(nutFor===ref)return closeNut();
+  nut.classList.remove('out');nut.replaceChildren();explain(nut,ref.dataset.key);nut.hidden=false;nutFor=ref;
+  nut.style.animation='none';nut.offsetWidth;nut.style.animation=''; // replay when switching between open bubbles
+  const r=ref.getBoundingClientRect(),w=nut.offsetWidth;
+  nut.style.left=Math.max(8,Math.min(r.left+scrollX+r.width/2-w/2,document.documentElement.clientWidth+scrollX-w-8))+'px';
+  nut.style.top=r.bottom+scrollY+6+'px';
+}
+nut.addEventListener('animationend',e=>{
+  if(e.target===nut&&nut.classList.contains('out')){nut.hidden=true;nut.replaceChildren();nut.classList.remove('out')}
+  else if(e.target.classList.contains('closing'))e.target.remove();
+});
+nut.addEventListener('click',e=>{
+  const b=e.target.closest('.xk-nut-key');if(!b)return;
+  const next=b.nextElementSibling?.classList.contains('xk-nut-open')?b.nextElementSibling:null
+  const open=next&&!next.classList.contains('closing');
+  if(open){if(calm())next.remove();else next.classList.add('closing')}
+  else if(next)next.classList.remove('closing'); // reopen mid-collapse: replays xk-drop
+  else{
+    const s=document.createElement('span'),inner=s.appendChild(document.createElement('span'));
+    s.className='xk-nut-open';explain(inner,b.dataset.key);b.after(s);
+  }
+  b.setAttribute('aria-expanded',String(!open));
+});
+svg.addEventListener('click',e=>{const r=e.target.closest('.nut');if(r)openNut(r)});
+addEventListener('pointerdown',e=>{if(!nut.hidden&&!e.composedPath().includes(nut)&&!e.composedPath().some(n=>n.classList?.contains('nut')))closeNut()});
+
+// ---- pointer selection: marquee, or click = nearest text within 4em ----
+const sel=new Set();let items=[],drag=null;
+const setSel=(t,on)=>{t.classList.toggle('sel',on);on?sel.add(t):sel.delete(t)};
+const clear=()=>[...sel].forEach(t=>setSel(t,false));
+// page-coordinate rects of a text; textPath texts use per-glyph extents (their bbox spans the whole curve);
+// texts inside a scroll viewport are clipped to it (scrolled-out text is not hit)
+function measure(t){
+  let rs;
+  if(!t.firstElementChild||t.firstElementChild.localName!=='textPath'){const r=t.getBoundingClientRect();rs=[[r.left,r.top,r.right,r.bottom]]}
+  else{
+    const m=t.getScreenCTM();rs=[];
+    for(let i=0,n=t.getNumberOfChars();i<n;i++){
+      const e=t.getExtentOfChar(i),ps=[[e.x,e.y],[e.x+e.width,e.y],[e.x,e.y+e.height],[e.x+e.width,e.y+e.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(m));
+      rs.push([Math.min(...ps.map(p=>p.x)),Math.min(...ps.map(p=>p.y)),Math.max(...ps.map(p=>p.x)),Math.max(...ps.map(p=>p.y))]);
+    }
+  }
+  const port=t.closest('.xk-scroll')?.getBoundingClientRect();
+  if(port)rs=rs.map(([l,t,r,b])=>[Math.max(l,port.left),Math.max(t,port.top),Math.min(r,port.right),Math.min(b,port.bottom)]).filter(([l,t,r,b])=>l<r&&t<b);
+  return rs.map(([l,t,r,b])=>[l+scrollX,t+scrollY,r+scrollX,b+scrollY]);
+}
+// true when the pointer is on a scroll viewport's native scrollbar
+function onScrollbar(e){
+  const p=e.target.closest?.('.xk-scroll');if(!p)return false;
+  const r=p.getBoundingClientRect(),k=r.width/p.offsetWidth;
+  return(e.clientX-r.left)/k>p.clientWidth||(e.clientY-r.top)/k>p.clientHeight;
+}
+svg.addEventListener('pointerdown',e=>{
+  if(e.button||e.pointerType==='touch'||e.target.closest('.nut')||onScrollbar(e))return;
+  svg.setPointerCapture(e.pointerId);
+  const base=e.shiftKey?new Set(sel):new Set();if(!e.shiftKey)clear();
+  const px=svg.getScreenCTM().a;
+  items=[...svg.querySelectorAll('text')].map(t=>({t,rs:measure(t),em:parseFloat(getComputedStyle(t).fontSize)*px})).filter(i=>i.rs.length);
+  drag={x:e.pageX,y:e.pageY,box:null,base};
+});
+svg.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  if(!drag.box){if(Math.hypot(e.pageX-drag.x,e.pageY-drag.y)<4)return;drag.box=document.querySelector('main').shadowRoot.appendChild(document.createElement('div'));drag.box.className='xk-marquee'}
+  const l=Math.min(drag.x,e.pageX),r=Math.max(drag.x,e.pageX),t=Math.min(drag.y,e.pageY),b=Math.max(drag.y,e.pageY);
+  Object.assign(drag.box.style,{left:l+'px',top:t+'px',width:r-l+'px',height:b-t+'px'});
+  for(const i of items)setSel(i.t,drag.base.has(i.t)||i.rs.some(([a,c,d,f])=>a<r&&d>l&&c<b&&f>t));
+});
+const end=e=>{
+  if(!drag)return;const{box,base,x,y}=drag;drag=null;
+  if(box){box.getBoundingClientRect();box.classList.add('out');Promise.allSettled(box.getAnimations().map(a=>a.finished)).then(()=>box.remove())}
+  else if(e.type==='pointerup'){
+    let best=null,bd=Infinity;
+    for(const i of items){
+      const d=Math.min(...i.rs.map(([l,t,r,b])=>Math.hypot(Math.max(l-x,0,x-r),Math.max(t-y,0,y-b))));
+      if(d<=4*i.em&&d<bd){bd=d;best=i.t}
+    }
+    for(const t of base)setSel(t,true);
+    if(best)setSel(best,true);
+  }
+  items=[];
+};
+svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
+addEventListener('keydown',e=>{if(e.key==='Escape'){clear();closeNut()}});
+// Ctrl+C also writes a text fragment (#:~:text=…) into the URL, so the address bar becomes a link to the copied words.
+// replaceState instead of location.hash=: same address-bar result, but no history entry / hashchange per copy.
+const frag=s=>encodeURIComponent(s).replaceAll('-','%2D')
+// Text fragments never match inside the shadow SVG, so the browser cannot restore them; resolve #:~:text=[prefix-,]start[,end][,-suffix] here.
+// The directive is hidden from location.hash but kept in the navigation entry URL. Cite escapes "-", so a literal "-" marks prefix/suffix.
+let pendingFrag=(()=>{
+  const url=performance.getEntriesByType('navigation')[0]?.name||'',i=url.indexOf(':~:'),out=[]
+  if(i<0)return out
+  const dec=s=>{try{return decodeURIComponent(s)}catch{return s}}
+  for(const d of url.slice(i+3).split('&')){
+    if(!d.startsWith('text='))continue
+    let p=d.slice(5).split(',')
+    if(p.length>1&&p[0].endsWith('-'))p.shift()
+    if(p.length>1&&p.at(-1).startsWith('-'))p.pop()
+    out.push(p.slice(0,2).map(dec))
+  }
+  return out
+})()
+// Whitespace and "|" line breaks are ignored on both sides, so text copied across several lines or texts still matches.
+function findFragment(list){
+  const texts=[...view.querySelectorAll('text')],own=[];let hay=''
+  const strip=s=>s.toLowerCase().replace(/[\s|]/g,'')
+  texts.forEach((t,i)=>{const s=strip(t.dataset.t);hay+=s;for(let k=0;k<s.length;k++)own.push(i)})
+  const hits=new Set()
+  for(const [start,end] of list){
+    const a=strip(start),i=a&&hay.indexOf(a);if(!a||i<0)continue
+    let z=i+a.length
+    if(end){const b=strip(end),j=b?hay.indexOf(b,z):-1;if(j>=0)z=j+b.length}
+    for(let k=own[i];k<=own[z-1];k++)hits.add(texts[k])
+  }
+  return hits
+}
+function cite(text){
+  const c=[...text.replace(/\s+/g,' ').trim()];if(!c.length)return
+  const d=c.length>80?frag(c.slice(0,30).join(''))+','+frag(c.slice(-30).join('')):frag(c.join(''))
+  history.replaceState(null,'',location.pathname+location.search+'#:~:text='+d)
+}
+addEventListener('copy',e=>{
+  if(picker.open)return
+  let text=String(getSelection())
+  if(!text&&sel.size){
+    text=[...view.querySelectorAll('text')].filter(t=>sel.has(t)).map(t=>t.dataset.t.replaceAll('|','\n')).join('\n')
+    e.clipboardData.setData('text/plain',text);e.preventDefault()
+  }
+  if(text)cite(text)
+});
+// Sources expose lazy reads. Only directory entries can acquire write access.
+const library=van.state([]),current=van.state(null),status=van.state('拖入文件夹、WebP、CBZ 或 ZIP')
+const {isPage,archive,pages,collect,entry,remembered,openRoot}=XkFS
+const origin=van.state('') // docRoot spec of the mounted library; '' for a local folder / files
+const compare=new Intl.Collator(undefined,{numeric:true}).compare
+const fail=e=>status.val=e.message
+const resultBox=div({class:'results'}),progress=small()
+let hits=[],active=0,indexRun=0
+const readable=s=>plain(s).replaceAll('|','')
+// Page titles are reactive so the directory shows them as soon as they are known.
+const titleOf=p=>p.$title??=van.state(p.title||'')
+function indexPage(p,{ops,defs,meta}){
+  p.title=meta.title;titleOf(p).val=meta.title||''
+  p.lines=[...ops.filter(o=>o.text).map(o=>o.text),...defs.values(),meta.label,meta.tip,...meta.credit].filter(Boolean).map(readable)
+}
+// Reads layout (TSV sidecar, else EXIF) and indexes the page: title + searchable lines. Works on any source (folder, zip, GitHub).
+async function loadMeta(p){
+  const side=await p.source.read(p.names[1])
+  const layout=side?await side.text():readMeta(new Uint8Array(await (await p.source.read(p.name)).arrayBuffer())).layout
+  indexPage(p,layout?parseLayout(layout):{ops:[],defs:new Map(),meta:{credit:[]}})
+}
+// Directory rows ask for their titles when they are drawn; one at a time, so a big zip or a remote repo is not hit all at once.
+let titleQueue=Promise.resolve()
+function wantTitle(p){
+  if(p.lines||p.tried)return
+  p.tried=true
+  titleQueue=titleQueue.then(()=>loadMeta(p)).catch(()=>{})
+}
+async function buildIndex(){
+  const token=++indexRun,list=library.val
+  let failed=0,paint=performance.now()
+  progress.textContent='正在检索…'
+  for(const p of list){
+    if(token!==indexRun||!picker.open)return
+    if(p.lines&&!p.source.dir)continue
+    try{await loadMeta(p)}catch{failed++}
+    if(token!==indexRun)return
+    if(performance.now()-paint>120){results();paint=performance.now()}
+  }
+  if(token===indexRun){progress.textContent=failed?`${failed} 篇无法索引`:'';results()}
+}
+function choose(p){
+  const term=field.value.trim().toLowerCase()
+  picker.close()
+  if(current.val===p&&session.stamp)locate(term)
+  else select(p,false,term)
+}
+function locate(term){
+  clear()
+  const hit=term&&[...view.querySelectorAll('text')].find(t=>t.dataset.t.replaceAll('|','').toLowerCase().includes(term))
+  if(hit){setSel(hit,true);hit.scrollIntoView({block:'center'})}
+  else scrollTo(0,0)
+}
+function move(i){
+  const rows=resultBox.children,n=rows.length
+  if(!n)return
+  rows[active]?.classList.remove('active')
+  active=(i+n)%n;rows[active].classList.add('active');rows[active].scrollIntoView({block:'nearest'})
+}
+function results(reset=false){
+  const q=field.value.trim().toLowerCase(),prev=reset?null:hits[active]
+  hits=[]
+  const rows=[]
+  for(const p of library.val){
+    const line=q&&p.lines?.find(s=>s.toLowerCase().includes(q))
+    if(!line&&!(p.path+' '+(p.title||'')).toLowerCase().includes(q))continue
+    hits.push(p)
+    const row=button({onclick:()=>choose(p)},p.title||p.stem.split('/').pop(),small(p.path))
+    if(line){
+      const i=line.toLowerCase().indexOf(q),end=i+q.length
+      row.append(div(i>24?'…':'',line.slice(Math.max(0,i-24),i),van.tags.mark(line.slice(i,end)),line.slice(end,end+36),line.length>end+36?'…':''))
+    }
+    rows.push(row)
+  }
+  resultBox.replaceChildren(...rows)
+  if(!hits.length)resultBox.append('无结果')
+  move(Math.max(0,hits.indexOf(prev)))
+}
+const field=input({type:'search',placeholder:'搜索文件、标题、正文或脚注',oninput:()=>results(true),onkeydown:e=>{
+  if(e.isComposing)return
+  if(e.key==='Enter'&&hits[active])choose(hits[active])
+  if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();move(active+(e.key==='ArrowDown'?1:-1))}
+}})
+const picker=dialog(field,progress,resultBox)
+function search(){picker.showModal();results(true);field.select();buildIndex()}
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search()}})
+function grid(items,prefix=''){
+  const groups=new Map(),rows=[]
+  for(const p of items){
+    const rest=p.path.slice(prefix.length),slash=rest.indexOf('/')
+    if(slash<0){
+      const [,id,name]=/^(?:(\d+)[ ._-]*)?(.*)$/.exec(rest.slice(0,-5))
+      wantTitle(p)
+      // the number comes from the file name; a "[id] " / "id " prefix of the title only repeats it
+      const dup=id&&new RegExp(`^\\s*(?:\\[${id}\\]|${id}(?![\\d]))\\s*[.:：、-]?\\s*`)
+      rows.push(div(button({onclick:()=>select(p),title:p.path},id?span({class:'num'},`[${id}]`):'',()=>{const t=titleOf(p).val;return t?dup?t.replace(dup,'')||t:t:name})))
+    }else{
+      const name=rest.slice(0,slash)
+      if(!groups.has(name))groups.set(name,[])
+      groups.get(name).push(p)
+    }
+  }
+  return div({class:'grid'},[...groups].map(([name,list])=>expand(name,list,prefix+name+'/')),rows)
+}
+function expand(label,list,prefix){
+  const open=van.state(false)
+  const tip=()=>`${prefix||origin.val||'目录'} · ${list.length} 篇${prefix?'':'（Ctrl+K 搜索）'}`
+  return div({class:()=>open.val?'expanded':''},button({onclick:()=>open.val=!open.val,'aria-expanded':()=>String(open.val),title:tip},()=>open.val?'▾ ':'▸ ',label,small(list.length)),()=>open.val?grid(list,prefix):'')
+}
+van.add(document.querySelector('section'),()=>expand('目录',library.val,''))
+van.add(document.body,picker)
+// ---- layout -> SVG ----
+// appends text with [:key] references turned into <tspan class="nut">
+function inline(parent,s){
+  let i=0;
+  for(const m of s.matchAll(REF)){
+    if(m.index>i)parent.append(s.slice(i,m.index));
+    const t=el('tspan',{class:'nut'},parent);t.dataset.key=m[1];t.textContent=m[1];
+    i=m.index+m[0].length;
+  }
+  if(i<s.length)parent.append(s.slice(i));
+}
+let defs=new Map();
+// A scroll viewport flickers on like a bulb (keyframes of ui.css `bulb`) each time it enters the view.
+const BULB=[[0,.2],[.09,1.35],[.17,.4],[.29,1.22],[.54,1.1],[.72,.95],[1,1]].map(([offset,b])=>({offset,filter:b===1?'none':`brightness(${b})`}))
+const bulbs=new IntersectionObserver(es=>{
+  if(calm())return;
+  for(const e of es)if(e.isIntersecting)e.target.animate(BULB,{duration:800,easing:'linear'})
+},{threshold:.3})
+function render(doc,css,url,parts){
+  const{ops,canvas:{w:W,h:H},meta}=doc;
+  const frag=document.createDocumentFragment();let cur=frag,nid=0;
+  const image=el('image',{href:url,width:W,height:H},frag);
+  image.onload=()=>{image.onload=null;if(image.parentNode===view)applyFilter()};
+  const clipped=(g,d)=>{const id='c'+nid++;el('path',{'clip-rule':'evenodd',d},el('clipPath',{id},el('defs',{},g)));g.setAttribute('clip-path',`url(#${id})`)};
+  for(const o of ops){
+    if(o.k==='root')cur=frag;
+    else if(o.k==='layer'){
+      cur=el('g',{class:o.cls,transform:`translate(${o.tx} ${o.ty})`},frag);
+      if(o.clip)clipped(cur,o.clip);
+    }else if(o.k==='scroll'){
+      const t=parts?.tiles[o.row]?.[o.col];
+      if(parts&&!t)throw new FormatError(`TSV 第 ${o.line} 行：图块文件中没有图块 @@${o.row},${o.col}（共 ${parts.tiles.length} 行：${parts.tiles.map(r=>r.length).join('/')} 列）`);
+      if(t){
+        const fo=el('foreignObject',{x:o.x,y:o.y,width:o.w,height:o.h},frag),port=fo.appendChild(div());
+        port.className=('xk-scroll '+o.cls).trim();
+        cur=el('svg',{viewBox:`0 0 ${t.w} ${t.h}`},port);
+        Object.assign(cur.style,{display:'block',width:t.w+'px',height:t.h+'px'});
+        el('image',{href:parts.url,x:-t.x,y:-t.y,width:parts.w,height:parts.h},cur);
+      }else{ // no sidecar: the base image already shows the first screen; keep its texts, clipped, without scrolling
+        cur=el('g',{class:o.cls,transform:`translate(${o.x} ${o.y})`},frag);
+        clipped(cur,`M0 0H${o.w}V${o.h}H0Z`);
+      }
+    }else if(o.k==='curve'){
+      const id='c'+nid++;
+      el('path',{id,d:o.d,fill:"none"},cur);
+      const a=o.len?{textLength:o.len,lengthAdjust:'spacingAndGlyphs'}:{};
+      if(o.size)a.style='font-size:'+o.size+'px';
+      if(o.cls)a.class=o.cls;
+      const t=el('text',a,cur);
+      t.dataset.t=plain(o.text);inline(el('textPath',{href:'#'+id},t),o.text);
+    }else{
+      const{x,y}=o,a={x,y};
+      if(o.size)a.style='font-size:'+o.size+'px';
+      if(o.rot)a.transform=`rotate(${+o.rot.toFixed(3)} ${x} ${y})`;
+      if(o.cls)a.class=o.cls;
+      const e=el('text',a,cur),ls=o.text.split('|');
+      e.dataset.t=plain(o.text);inline(e,ls[0]);
+      for(let i=1;i<ls.length;i++)inline(el('tspan',{x,dy:o.dy},e),ls[i]);
+    }
+  }
+  // Comic styles originally target the document root; here the reader is a shadow tree.
+  $('xk-css').textContent=css.replaceAll(':root',':host');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  view.removeAttribute('filter');
+  $('negative').replaceChildren();
+  view.replaceChildren(frag);
+  document.title=meta.title||'漫画排字';
+  svg.setAttribute('aria-label',meta.label||meta.title);
+  document.querySelector("footer").replaceChildren(
+    ...(meta.tip?[Object.assign(document.createElement('div'),{className:'tip',textContent:meta.tip})]:[]),
+    ...meta.credit.map(c=>{const p=document.createElement('div');linkify(p,c);return p}));
+  defs=doc.defs;closeNut(true);sel.clear();
+  bulbs.disconnect();for(const p of view.querySelectorAll('.xk-scroll'))bulbs.observe(p);
+}
+function linkify(parent,s){
+  let i=0;
+  for(const m of s.matchAll(LINK)){
+    if(m.index>i)parent.append(s.slice(i,m.index));
+    const a=parent.appendChild(document.createElement('a'));if(/^https?:/i.test(m[2]))a.href=m[2];a.textContent=m[1];
+    i=m.index+m[0].length;
+  }
+  if(i<s.length)parent.append(s.slice(i));
+}
+
+// Only commit a validated snapshot. An invalid edit leaves the previous drawing visible.
+let session,urls=[],mountId=0
+const sig=files=>files.map(f=>f&&`${f.lastModified}:${f.size}`).join('|')
+const snapshot=p=>Promise.all(p.names.map(p.source.read))
+// Updates of one session never overlap: polling, the final merge and the cleanup share a queue.
+const run=s=>{const p=(s.lock??Promise.resolve()).then(()=>update(s));s.lock=p.catch(()=>{});return p}
+// Stop syncing: merge the last edits into the WebP, then delete the sidecars this session created.
+// An invalid sidecar throws and is kept, so unmerged edits are never lost.
+function release(s){
+  const task=(s.lock??Promise.resolve()).then(async()=>{
+    if(!s.write)return
+    s.stamp=null
+    for(let i=0;i<3&&!s.stamp;i++)await update(s)
+    if(!s.stamp)throw Error('同步未完成，临时文件已保留')
+    s.write=false
+    for(const name of [...s.made]){
+      await s.page.source.dir.removeEntry(name).catch(e=>{if(e.name!=='NotFoundError')throw e})
+      s.made.delete(name)
+    }
+    s.stamp=null
+  })
+  s.lock=task.catch(()=>{})
+  return task
+}
+async function stop(s){
+  try{await release(s);if(session===s)status.val=s.page.path+' · 已停止同步，临时文件已删除'}
+  catch(e){if(session===s)status.val=s.page.path+'：'+e.message}
+}
+async function save(s,name,data){
+  const handle=await s.page.source.dir.getFileHandle(name,{create:true})
+  const writer=await handle.createWritable()
+  try{
+    await writer.write(data)
+    if(session!==s){await writer.abort();return}
+    await writer.close()
+  }catch(e){await writer.abort().catch(()=>{});throw e}
+}
+async function update(s){
+  const {page:p,write}=s,files=await snapshot(p),stamp=sig(files)
+  if(session!==s||stamp===s.stamp)return
+  const [img,tsv,style,parts]=files
+  if(!img)throw Error('找不到 '+p.name)
+  const src=new Uint8Array(await img.arrayBuffer()),meta=readMeta(src),{w,h}=imageInfo(src)
+  const layout=tsv?await tsv.text():meta.layout||`${HEADER}=canvas\t${w}x${h}\n`
+  const css=style?await style.text():meta.css,doc=parseLayout(layout)
+  if(doc.canvas.w!==w||doc.canvas.h!==h)throw Error(`canvas 应为 ${w} × ${h}`)
+  const tiles=parts&&await loadParts(parts)
+  if(session!==s)return
+  const packed=bare(layout),changed=write&&(packed!==meta.layout||css!==meta.css)
+  // A File handle snapshot is invalidated by replacing its backing file.
+  const next=[URL.createObjectURL(changed?new Blob([src],{type:'image/webp'}):img)]
+  if(tiles){tiles.url=URL.createObjectURL(parts);next.push(tiles.url)}
+  const commit=()=>{
+    if(session!==s)return
+    render(doc,css,next[0],tiles)
+    const hits=pendingFrag.length?findFragment(pendingFrag):new Set()
+    pendingFrag=[] // only the first page that renders after load can honour the link
+    if(hits.size){clear();hits.forEach(t=>setSel(t,true));hits.values().next().value.scrollIntoView({block:'center'});delete s.y;delete s.term}
+    else if(s.y!=null){scrollTo(0,s.y);delete s.y;delete s.term} // restored reading position wins over the fresh-page scroll to top
+    else if(s.term!==undefined){locate(s.term);delete s.term}
+    s.shown=true;savePos()
+  }
+  try{
+    if(urls.length&&s.turn)await fade(commit)
+    else commit()
+    s.turn=false
+  }catch(e){next.forEach(URL.revokeObjectURL);throw e}
+  if(session!==s){next.forEach(URL.revokeObjectURL);return}
+  urls.forEach(URL.revokeObjectURL);urls=next
+  indexPage(p,doc)
+  if(picker.open)results()
+  if(write){
+    if(sig(await snapshot(p))!==stamp||session!==s)return
+    if(!tsv){await save(s,p.names[1],layout);s.made.add(p.names[1])}
+    if(!style){await save(s,p.names[2],css);s.made.add(p.names[2])}
+    if(session!==s)return
+    if(changed){
+      const bytes=pack(src,packed,css)
+      if(sig([await p.source.read(p.name)])!==sig([img])||session!==s)return
+      await save(s,p.name,bytes)
+      if(session===s)status.val=p.path+' · 已写回 EXIF'
+      return // re-read the next snapshot, including any concurrent sidecar edits
+    }
+  }
+  if(session!==s)return
+  s.stamp=stamp
+  const mode=write?button({onclick:()=>stop(s),title:'停止同步：合并最后的修改，并删除临时的 TSV / CSS'},'正在同步（点击停止）'):!p.source.dir?'在读':button({onclick:translate,title:'开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词'},'在读')
+  status.val=span(p.path+' · ',mode)
+}
+// ---- reading position: one global record (last page path + scroll), restored by mount() when that page exists ----
+const POS='xkPos'
+const readPos=()=>{try{return JSON.parse(localStorage[POS]||'null')}catch{return null}}
+function savePos(){
+  const s=session // a page that is still loading would overwrite the record with its blank top
+  if(s?.shown&&s.page===current.val)localStorage[POS]=JSON.stringify({path:s.page.path,y:Math.round(scrollY)})
+}
+let posTimer
+addEventListener('scroll',()=>{clearTimeout(posTimer);posTimer=setTimeout(savePos,200)},{passive:true})
+addEventListener('pagehide',savePos)
+let picks=0
+async function select(page,write=false,term,y){
+  const tok=++picks,prev=session,turn=current.val!==page
+  seen.add(page)
+  if(prev?.write)try{await release(prev)}catch(e){window.alert('临时文件未清理：'+e.message)}
+  if(tok!==picks)return
+  const s=session={page,write,turn,made:new Set(),term:term??(turn?'':undefined),y};current.val=page;status.val='读取 '+page.path
+  do{
+    try{await run(s)}catch(e){if(session===s){s.stamp=null;status.val=page.path+'：'+e.message}}
+    if(!page.source.dir)return
+    await new Promise(resolve=>setTimeout(resolve,700))
+  }while(session===s)
+}
+// root: the docRoot spec to persist ('' forgets it; undefined leaves it). The last opened source wins on the next start.
+async function mount(source,remember,root){
+  const id=++mountId
+  try{
+    const list=await source
+    if(id!==mountId)return
+    if(!list.length)throw Error('没有可阅读的 WebP')
+    picker.close();indexRun++;hits=[];field.value=''
+    library.val=list.sort((a,b)=>compare(a.path,b.path));origin.val=root||'';seen.clear()
+    const pos=readPos(),start=list.find(p=>p.path===pos?.path)
+    select(start||list[0],false,undefined,start?pos.y:undefined)
+    if(remember!==undefined)remembered(await remember).catch(e=>console.warn('未记住文件',e))
+    if(root!==undefined)root?localStorage.xkRoot=root:localStorage.removeItem('xkRoot')
+  }catch(e){if(id===mountId)fail(e)}
+}
+// Best effort: the browser may cut the async merge/cleanup short; a leftover sidecar is harmless.
+addEventListener('pagehide',()=>{if(session?.write)release(session).catch(()=>{})})
+async function openDir(){
+  if(!window.showDirectoryPicker)return fail(Error('请用 Chrome / Edge 在 localhost 或 HTTPS 打开'))
+  try{const dir=await showDirectoryPicker();mount(collect(dir.values(),'',dir),dir,'')}
+  catch(e){if(e.name!=='AbortError')fail(e)}
+}
+async function translate(){
+  const p=current.val,dir=p?.source.dir
+  if(!dir)return fail(Error('请先打开或拖入真实文件夹，单文件和压缩包不能写入同级文件'))
+  try{
+    if(await dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('未授权写入')
+    if(current.val!==p)return
+    select(p,true)
+    const prompt=`翻译 ${p.path}。阅读器监听同目录 ${p.names[1]} 和 ${p.names[2]}，保存即自动合并到 WebP。不要修改图片。先确认目标语言。只改正文、脚注和标题，必要时调整字号行距和字体。TSV 首行 #xk 2，每行以首列标记类型，列用 TAB 分隔，| 换行，保留 [:键] 引用和 [^键]:⇥解释。=canvas⇥宽x高；=title/label/tip/credit⇥值；@x,y[r圈数]⇥文本⇥样式（样式记号：.类 字号 字号/行距 /行距）；~textLength⇥文本⇥路径d⇥样式；layer⇥类⇥@tx,ty⇥裁剪d，单独一行 layer 回根；scroll⇥类⇥@x,y+宽x高⇥@@行,列。保留 layer、scroll、裁剪路径及坐标。空白布局请根据底图创建排字。`
+    await navigator.clipboard.writeText(prompt).catch(()=>window.prompt('复制给 Agent',prompt))
+  }catch(e){if(current.val===p&&!session.write)window.alert(e.message);else fail(e)}
+}
+function fade(change){
+  if(!document.startViewTransition||matchMedia('(prefers-reduced-motion: reduce)').matches)return change()
+  return document.startViewTransition(change).updateCallbackDone
+}
+addEventListener('keydown',e=>{
+  if(picker.open||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||!current.val)return
+  if(e.key==='\\')return shuffle()
+  if(e.key!=='['&&e.key!==']')return
+  const list=library.val,page=list[list.indexOf(current.val)+(e.key==='['?-1:1)]
+  if(page)select(page)
+})
+// "\" = random page without repeats: every page shown (by any means) is struck off; when all are, a new round starts.
+const seen=new Set()
+function shuffle(){
+  const list=library.val
+  if(list.length<2)return
+  let left=list.filter(p=>!seen.has(p))
+  if(!left.length){seen.clear();seen.add(current.val);left=list.filter(p=>p!==current.val)}
+  select(left[Math.floor(Math.random()*left.length)])
+}
+const inverse=van.state(localStorage.xkInverse==='1')
+// ---- settings menu: font + selection colors, persisted; every font comes from a CDN stylesheet loaded on first use ----
+const CDN='https://cdn.jsdelivr.net/npm/'
+const FONTS=[ // [family, label, stylesheet]
+  ['','漫画自带'],
+  ['LXGW WenKai','霞鹜文楷',CDN+'lxgw-wenkai-webfont@1.7.0/lxgwwenkai-regular.css'],
+  ['Yozai Medium','悠哉体',CDN+'@chinese-fonts/yozai@3.0.0/dist/Yozai-Medium/result.css'],
+  ['ZCOOL KuaiLe','站酷快乐体',CDN+'@fontsource/zcool-kuaile@5/index.css'],
+  ['Long Cang','龙藏体',CDN+'@fontsource/long-cang@5/index.css'],
+  ['Noto Sans SC','思源黑体',CDN+'@fontsource/noto-sans-sc@5/index.css'],
+  ['Noto Serif SC','思源宋体',CDN+'@fontsource/noto-serif-sc@5/index.css'],
+  ['Zhi Mang Xing','志莽行书',CDN+'@fontsource/zhi-mang-xing@5/index.css'],
+  ['Ma Shan Zheng','马善政楷书',CDN+'@fontsource/ma-shan-zheng@5/index.css'],
+  ['Comic Neue','Comic Neue（仅拉丁）',CDN+'@fontsource/comic-neue@5/index.css']
+]
+const SEL0={fill:'#5c80ce',halo:'#91fa85'}
+const {details,summary,option,label}=van.tags,fontSelect=van.tags.select
+const font=van.state(FONTS.some(f=>f[0]&&f[0]===localStorage.xkFont)?localStorage.xkFont:'')
+const selFill=van.state(localStorage.xkSel||''),selHalo=van.state(localStorage.xkHalo||'')
+const loaded=new Set()
+function loadFont(href){
+  if(loaded.has(href))return
+  loaded.add(href)
+  document.head.append(Object.assign(document.createElement('link'),{rel:'stylesheet',href}))
+}
+van.derive(()=>{
+  const f=FONTS.find(f=>f[0]&&f[0]===font.val)
+  if(f)loadFont(f[2])
+  $('xk-user').textContent=f?`#s{font-family:"${f[0]}",sans-serif}`:''
+  localStorage.xkFont=font.val
+})
+van.derive(()=>{
+  const host=document.querySelector('main'),set=(k,v)=>v?host.style.setProperty(k,v):host.style.removeProperty(k)
+  set('--xk-sel',selFill.val)
+  set('--xk-sel-halo',selHalo.val&&`color-mix(in srgb,${selHalo.val} 55%,transparent)`)
+  localStorage.xkSel=selFill.val;localStorage.xkHalo=selHalo.val
+})
+const docRoot=van.state(localStorage.xkRoot||'')
+function applyRoot(v){
+  v=docRoot.val=v.trim()
+  if(!v){localStorage.removeItem('xkRoot');return}
+  status.val='读取 '+v
+  mount(openRoot(v),null,v)
+}
+const reset=van.state(false)
+async function resetAll(){
+  font.val='';selFill.val='';selHalo.val='';docRoot.val='';localStorage.removeItem('xkRoot')
+  if(inverse.val)toggleFilter()
+  clearTimeout(posTimer);localStorage.removeItem(POS)
+  await remembered(null).catch(e=>console.warn('未清除记住的文件夹',e))
+  reset.val=true;setTimeout(()=>reset.val=false,1500)
+}
+const menu=details({class:'menu'},summary('设置'),div({class:'panel'},
+  label('字体',fontSelect({onchange:e=>font.val=e.target.value},FONTS.map(([f,name])=>option({value:f,selected:()=>font.val===f},name)))),
+  label('选中文字颜色',input({type:'color',value:()=>selFill.val||SEL0.fill,oninput:e=>selFill.val=e.target.value})),
+  label('选中光晕颜色',input({type:'color',value:()=>selHalo.val||SEL0.halo,oninput:e=>selHalo.val=e.target.value})),
+  label('docRoot',input({type:'text',placeholder:'.zip/.cbz 链接，或 gh:用户/仓库[@分支][/子目录]',title:'留空则用打开的文件夹。回车应用；.zip 须允许跨域，GitHub 仅公开仓库',value:()=>docRoot.val,onchange:e=>applyRoot(e.target.value)})),
+  button({onclick:resetAll,title:'字体、选中颜色、黑白反转、阅读位置和记住的文件夹全部恢复初始'},()=>reset.val?'已重置':'重置全部')))
+addEventListener('pointerdown',e=>{if(menu.open&&!e.composedPath().includes(menu))menu.open=false})
+addEventListener('keydown',e=>{if(e.key==='Escape')menu.open=false})
+// Split on white gutters. Count filled interiors, not antialiased edges or thin frames.
+function protectedPanels(image){
+  const W=image.width.baseVal.value,H=image.height.baseVal.value
+  const w=Math.ceil(W/3),h=Math.ceil(H/3),ctx=new OffscreenCanvas(w,h).getContext('2d')
+  ctx.drawImage(image,0,0,w,h)
+  const {data}=ctx.getImageData(0,0,w,h),panels=[]
+  const ink=(x,y)=>data[4*(y*w+x)+1]<235
+  const bands=runs(h,y=>{
+    for(let x=0;x<w;x++)if(ink(x,y))return true
+    return false
+  })
+  for(const [top,bottom] of bands){
+    if(bottom-top<8)continue
+    const cells=runs(w,x=>{
+      for(let y=top;y<bottom;y++)if(ink(x,y))return true
+      return false
+    })
+    let panel=null
+    for(const [left,right] of cells){
+      if(right-left<8)continue
+      let solid=0
+      for(let y=top+2;y<bottom-2;y++)for(let x=left+2;x<right-2;x++){
+        if(ink(x,y)&&ink(x-2,y)&&ink(x+2,y)&&ink(x,y-2)&&ink(x,y+2)&&
+           ink(x-1,y-1)&&ink(x+1,y-1)&&ink(x-1,y+1)&&ink(x+1,y+1))solid++
+      }
+      if(solid<=.06*(right-left)*(bottom-top)){panel=null;continue}
+      if(!panel){
+        panel={x:left*W/w,y:top*H/h,height:(bottom-top)*H/h}
+        panels.push(panel)
+      }
+      panel.width=right*W/w-panel.x
+    }
+  }
+  return panels
+}
+function applyFilter(){
+  const image=view.firstElementChild,filter=$('negative')
+  if(!inverse.val||!image)return view.removeAttribute('filter')
+  if(!filter.firstChild){
+    if(image.onload)return // wait for the base bitmap before sampling it
+    const panels=protectedPanels(image)
+    // Difference with white inverts line art; difference with black preserves the entire panel.
+    el('feFlood',{'flood-color':'white',result:'paper'},filter)
+    const merge=S.feMerge(S.feMergeNode({in:'paper'}))
+    panels.forEach((rect,i)=>{
+      const result='panel'+i
+      el('feFlood',{...rect,result},filter)
+      el('feMergeNode',{in:result},merge)
+    })
+    filter.append(merge)
+    el('feBlend',{in2:'SourceGraphic',mode:'difference'},filter)
+  }
+  view.setAttribute('filter','url(#negative)')
+}
+function toggleFilter(){
+  fade(()=>{inverse.val=!inverse.val;localStorage.xkInverse=inverse.val?'1':'';applyFilter()})
+}
+const demo=()=>{
+  const files=new Map(['base.webp','base.parts.webp'].map(name=>[name,async()=>{
+    const r=await fetch(name);if(!r.ok)throw Error('无法载入示例');return r.blob()
+  }]))
+  mount(pages(files))
+}
+van.add(document.querySelector('nav'),button({onclick:openDir},'打开文件夹'),button({onclick:search},'搜索 Ctrl+K'),button({onclick:toggleFilter,'aria-pressed':()=>String(inverse.val),class:()=>inverse.val?'active':'',title:'反转黑白，保留中灰'},'黑白反转'),menu,output(status))
+let depth=0
+addEventListener('dragenter',e=>{e.preventDefault();depth++;document.body.classList.add('drop')})
+addEventListener('dragleave',()=>{if(--depth<=0)document.body.classList.remove('drop')})
+addEventListener('dragover',e=>e.preventDefault())
+addEventListener('drop',e=>{
+  e.preventDefault();depth=0;document.body.classList.remove('drop')
+  const items=[...e.dataTransfer.items].filter(i=>i.kind==='file')
+  const files=[...e.dataTransfer.files]
+  const handles=items.map(i=>i.getAsFileSystemHandle?.()||i.webkitGetAsEntry?.()||i.getAsFile())
+  const all=Promise.all(handles)
+  const source=all.then(async list=>{
+    if(!list.some(i=>i?.kind==='directory'||i?.isDirectory))return collect(files)
+    return collect(await Promise.all(list.filter(Boolean).map(entry)))
+  })
+  // a lone dropped folder is remembered by its real handle (absent where getAsFileSystemHandle is unsupported)
+  const keep=all.then(list=>list.length===1&&list[0]?.kind==='directory'&&list[0].requestPermission?list[0]:
+    files.length&&files.every(f=>isPage(f.name)||archive(f.name)||/\.(tsv|css|parts\.webp)$/i.test(f.name))?files:null)
+  mount(source,keep,'')
+})
+remembered().catch(()=>null).then(async saved=>{
+  if(mountId)return
+  if(localStorage.xkRoot)return mount(openRoot(localStorage.xkRoot),undefined,localStorage.xkRoot)
+  if(Array.isArray(saved))return mount(collect(saved))
+  if(saved){
+    const open=()=>mount(collect(saved.values(),'',saved))
+    if(await saved.queryPermission({mode:'read'})==='granted')return open()
+    // permission needs a user gesture; the empty page stays until it is given
+    status.val=span(`上次文件夹「${saved.name}」 · `,button({onclick:async()=>{
+      try{if(await saved.requestPermission({mode:'read'})!=='granted')throw Error('未授权读取');open()}catch(e){fail(e)}
+    }},'授权并恢复'))
+    return
+  }
+  if(location.protocol!=='file:')demo()
+})
+</script>
+</html>

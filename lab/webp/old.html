@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>漫画排字</title>
+<style>
+/* Program defaults. Zero-specificity (:where) or page-chrome selectors only, so the comic's EXIF CSS always wins.
+   Overridable variables: --xk-accent (selection / links), --xk-halo (selection halo, nested-explanation rule). */
+:root{--xk-accent:#1a56db;--xk-halo:#bfdbfe}
+body{max-width:880px;margin:20px auto;padding:0 8px;color:#171717;background:white;font:14px system-ui,sans-serif}
+footer{text-align:center;margin:16px 0;color:#555;line-height:1.7}a{color:inherit}
+#hint{text-align:center;color:#555;padding:60px 0}
+body.drop{outline:3px dashed #2563eb;outline-offset:-6px}
+.xk-marquee{position:absolute;pointer-events:none;box-sizing:border-box;border:1px solid #2563eb;background:#2563eb22;opacity:1;transition:opacity .4s ease-out}
+.xk-marquee.out{opacity:0}
+:where(#s){display:block;width:100%;user-select:none;-webkit-user-select:none}
+:where(#s) text{paint-order:stroke;stroke:#fff0;stroke-width:5px;stroke-linejoin:round;transition:fill .25s,stroke .25s}
+:where(#s) text.sel{fill:var(--xk-accent);stroke:var(--xk-halo)}
+:where(#s) .nut{fill:var(--xk-accent);text-decoration:underline dotted;cursor:pointer}
+:where(.xk-scroll){width:100%;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+:where(.xk-nut){position:absolute;z-index:2;box-sizing:border-box;max-width:min(24em,calc(100vw - 16px));padding:.6em .8em;background:white;border:1px solid #d4d4d4;border-radius:8px;box-shadow:0 4px 16px #0002;line-height:1.6;text-align:left}
+:where(.xk-nut-key){all:unset;color:var(--xk-accent);border-bottom:1px dotted;cursor:pointer}
+:where(.xk-nut-key[aria-expanded=true]){border-bottom-style:solid}
+:where(.xk-nut-open){display:block;margin:.4em 0;padding:.3em .6em;border-left:3px solid var(--xk-halo);background:#f8fafc}
+</style>
+<style id="xk-css"></style>
+<svg id="s"><title id="tip"></title><g id="v"></g></svg>
+<div id="nut" class="xk-nut" hidden></div>
+<p id="hint" hidden></p>
+<footer><div id="credits"></div><a href="#" id="open">打开文件夹</a><span id="st"></span> · <a href="#" id="reset">恢复默认图片</a></footer>
+<script>
+// Protocol: base.webp EXIF IFD0 private tags 0xF1E0 = layout TSV, 0xF1E1 = CSS (UTF-8, type UNDEFINED, TIFF little-endian).
+// Optional sidecar base.parts.webp: tiles separated by fully transparent rows/columns, addressed as @row,col.
+// DOM contract with the EXIF CSS:
+//   <text class="sel">         selected text
+//   <tspan class="nut">        a [:key] reference
+//   .xk-scroll (+ scroll class) scrollable viewport of a scroll layer; .xk-nut bubble, .xk-nut-key, .xk-nut-open
+// Everything else in the CSS is the comic's own look; program defaults live in the <style> above.
+const NS='http://www.w3.org/2000/svg',XHTML='http://www.w3.org/1999/xhtml',TAG_LAYOUT=0xF1E0,TAG_CSS=0xF1E1;
+const BASE='base.webp',PARTS='base.parts.webp',FILES=[BASE,'base.tsv','base.css',PARTS];
+const $=id=>document.getElementById(id),svg=$('s'),view=$('v'),hint=$('hint'),stEl=$('st'),nut=$('nut');
+const el=(t,a={},p)=>{const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);return p?p.appendChild(e):e};
+class FormatError extends Error{}
+
+// ---- format description (alert text + agent prompt) ----
+const SPEC=`文件夹须包含：
+  base.webp        无文字底图（WebP，不要修改像素）
+  base.parts.webp  可选：可滚动区的图块，图块之间用全透明的行/列隔开；@行,列 引用（从 0 起，先按透明行分带，再在带内按透明列分块）
+  base.tsv       布局。TAB 分隔，# 开头为注释，文本里的 | 表示换行，空字段取默认值
+    canvas<TAB>宽<TAB>高                     必须有且仅有一行，与 base.webp 像素尺寸一致，须在其他行之前
+    meta<TAB>键<TAB>值                       title=页面标题，label=无障碍名称，tip=悬停提示，credit=页脚一行（可含 [文字](网址)）
+    layer<TAB>类名<TAB>tx<TAB>ty<TAB>裁剪路径d   打开一个 <g>（translate(tx ty)，裁剪路径可省）；单独一行 layer 回到根
+    scroll<TAB>类名<TAB>x<TAB>y<TAB>宽<TAB>高<TAB>@行,列   打开可滚动区：视口为底图上的矩形，内容为该图块；其后的文本坐标相对图块左上角
+    curve<TAB>文本<TAB>textLength<TAB>路径d       沿曲线的文本，属于当前 layer
+    @x,y<TAB>文本<TAB>字号<TAB>行距(默认18)<TAB>旋转角<TAB>标志    普通文本，(x,y) 为锚点；标志：i=斜体，w=白字，逗号分隔
+    [^键]: 解释文字                          定义；正文里写 [:键] 会显示“键”，点击后原地展开解释（解释里也可再写 [:键]）
+  base.css        漫画自身样式（含字体 @import）；程序默认样式在 index.html，可用 --xk-accent / --xk-halo 覆盖
+网页会监听这些文件，自动把 base.tsv 与 base.css 写入 base.webp 的 EXIF。`;
+const PROMPT=`你是漫画排字助手。当前文件夹是一个由网页(index.html)监听的漫画排字项目。\n\n${SPEC}\n\n任务：把 base.tsv 里的文字翻译成用户指定的语言（未指定则先问），保存后网页会自动刷新。\n要求：\n- 只改文本列与 [^键]: 后的解释；保留 | 换行与 [:键] 标记，坐标 x,y、路径 d、canvas、scroll 不动，除非译文放不下。\n- 译文长度变化时，同步调整字号、行距(dy)；curve 行的 textLength 须按译文长度调整。\n- 若语言需要别的字体，改 base.css 里的 @import 与 font-family；其余样式不动。\n- 不要改 base.webp 与 base.parts.webp。`;
+
+// ---- WebP / EXIF ----
+const tag=(u,o)=>String.fromCharCode(u[o],u[o+1],u[o+2],u[o+3]),u32=(u,o)=>(u[o]|u[o+1]<<8|u[o+2]<<16|u[o+3]<<24)>>>0,u24=(u,o)=>u[o]|u[o+1]<<8|u[o+2]<<16;
+const enc=new TextEncoder(),dec=new TextDecoder();
+function* chunks(u){
+  if(u.length<12||tag(u,0)!=='RIFF'||tag(u,8)!=='WEBP')throw new FormatError('base.webp 不是有效的 WebP 文件');
+  if(u32(u,4)+8!==u.length)throw new FormatError('base.webp 已损坏或不完整（RIFF 长度与文件大小不符）');
+  for(let p=12;p+8<=u.length;){
+    const n=u32(u,p+4);
+    if(p+8+n>u.length)throw new FormatError('base.webp 已损坏或不完整（块长度越界）');
+    yield[tag(u,p),u.subarray(p+8,p+8+n)];p+=8+n+(n&1);
+  }
+}
+// -> {layout, css} or null when the file carries no layout tag
+function readMeta(u){
+  for(const[f,b]of chunks(u)){
+    if(f!=='EXIF')continue;
+    const d=new DataView(b.buffer,b.byteOffset,b.byteLength);
+    let o=tag(b,0)==='Exif'?6:0;
+    const le=b[o]===0x49,g16=a=>d.getUint16(a,le),g32=a=>d.getUint32(a,le),ifd=o+g32(o+4),out={};
+    for(let i=0,n=g16(ifd);i<n;i++){
+      const e=ifd+2+i*12,c=g32(e+4),a=c<=4?e+8:o+g32(e+8);
+      out[g16(e)]=dec.decode(b.subarray(a,a+c));
+    }
+    return out[TAG_LAYOUT]==null?null:{layout:out[TAG_LAYOUT],css:out[TAG_CSS]||''};
+  }
+  return null;
+}
+// pixel size from VP8X / VP8 / VP8L; also alpha flag for the VP8X we write
+function imageInfo(u){
+  let vp8x=null,img=null;
+  for(const[f,b]of chunks(u)){if(f==='VP8X')vp8x=b;else if(!img&&(f==='VP8 '||f==='VP8L'))img=[f,b]}
+  if(vp8x)return{w:u24(vp8x,4)+1,h:u24(vp8x,7)+1,flags:vp8x[0]};
+  if(!img)throw new FormatError('base.webp 中没有图像数据');
+  const[f,b]=img;
+  if(f==='VP8 ')return{w:(b[6]|b[7]<<8)&0x3fff,h:(b[8]|b[9]<<8)&0x3fff,flags:0};
+  const v=u32(b,1);return{w:(v&0x3fff)+1,h:((v>>>14)&0x3fff)+1,flags:(v>>>28)&1?0x10:0};
+}
+function tiff(tags){ // [[id, bytes]] sorted by id; payloads <=4 bytes are stored inline
+  const hdr=10+12*tags.length+4;let size=hdr;
+  for(const[,v]of tags)if(v.length>4)size+=v.length+(v.length&1);
+  const o=new Uint8Array(size),d=new DataView(o.buffer);
+  o.set([0x49,0x49,42,0]);d.setUint32(4,8,true);d.setUint16(8,tags.length,true);
+  let pos=hdr;
+  tags.forEach(([id,v],i)=>{
+    const e=10+12*i;d.setUint16(e,id,true);d.setUint16(e+2,7,true);d.setUint32(e+4,v.length,true);
+    if(v.length<=4)o.set(v,e+8);else{d.setUint32(e+8,pos,true);o.set(v,pos);pos+=v.length+(v.length&1)}
+  });
+  return o;
+}
+function pack(src,layout,css){
+  const{w,h,flags}=imageInfo(src),keep=[...chunks(src)].filter(([f])=>f!=='VP8X'&&f!=='EXIF');
+  const vp8x=new Uint8Array(10);vp8x[0]=flags|0x08;
+  for(let i=0;i<3;i++){vp8x[4+i]=((w-1)>>>8*i)&255;vp8x[7+i]=((h-1)>>>8*i)&255}
+  const parts=[['VP8X',vp8x],...keep,['EXIF',tiff([[TAG_LAYOUT,enc.encode(layout)],[TAG_CSS,enc.encode(css)]])]];
+  const total=4+parts.reduce((n,[,b])=>n+8+b.length+(b.length&1),0),out=new Uint8Array(8+total),d=new DataView(out.buffer);
+  out.set(enc.encode('RIFF'));d.setUint32(4,total,true);out.set(enc.encode('WEBP'),8);
+  let p=12;
+  for(const[f,b]of parts){out.set(enc.encode(f),p);d.setUint32(p+4,b.length,true);out.set(b,p+8);p+=8+b.length+(b.length&1)}
+  return out;
+}
+
+// ---- parts sidecar: tiles cut along fully transparent rows, then columns within each row band ----
+// Runs of indices in [0,n) for which filled(i) holds -> [[start,end)]
+function runs(n,filled){
+  const out=[];let s=-1;
+  for(let i=0;i<=n;i++){const f=i<n&&filled(i);if(f&&s<0)s=i;else if(!f&&s>=0){out.push([s,i]);s=-1}}
+  return out;
+}
+async function loadParts(blob){
+  let bmp;try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none'})}catch{throw new FormatError(`${PARTS} 无法解码`)}
+  const{width:W,height:H}=bmp,cx=new OffscreenCanvas(W,H).getContext('2d');
+  cx.drawImage(bmp,0,0);bmp.close();
+  const{data}=cx.getImageData(0,0,W,H),opaque=(x0,x1,y0,y1)=>{for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(data[(y*W+x)*4+3])return true;return false};
+  const tiles=runs(H,y=>opaque(0,W,y,y+1)).map(([y0,y1])=>runs(W,x=>opaque(x,x+1,y0,y1)).map(([x0,x1])=>{
+    const rs=runs(y1-y0,i=>opaque(x0,x1,y0+i,y0+i+1));
+    return{x:x0,y:y0+rs[0][0],w:x1-x0,h:rs.at(-1)[1]-rs[0][0]};
+  }));
+  return{w:W,h:H,tiles};
+}
+
+// ---- layout TSV: parse + validate -> {canvas, meta, defs, ops} ----
+const REF=/\[:([^\]|]+)\]/g,DEF=/^\[\^([^\]]+)\]:\s?(.*)$/,LINK=/\[([^\]]+)\]\(([^)\s]+)\)/g;
+const plain=s=>s.replace(REF,'$1'),META=new Set(['title','label','tip','credit']);
+function parseLayout(text){
+  const ops=[],defs=new Map(),refs=[],meta={title:'',label:'',tip:'',credit:[]};let canvas=null;
+  text.split('\n').forEach((raw,n)=>{
+    const line=raw.replace(/\r$/,'');if(!line||line[0]==='#')return;
+    const f=line.split('\t'),k=f[0],bad=m=>{throw new FormatError(`base.tsv 第 ${n+1} 行：${m}`)};
+    const num=(v,what)=>{if(v&&!Number.isFinite(+v))bad(`${what} 不是数字：${v}`);return v};
+    const req=(v,what)=>{if(v===''||!Number.isFinite(+v))bad(`${what} 应为数字：${v??'（缺）'}`);return+v};
+    const text=s=>{for(const m of s.matchAll(REF))refs.push([m[1],n+1]);return s};
+    if(k==='canvas'){
+      if(canvas)bad('canvas 只能有一行');canvas={w:req(f[1],'宽'),h:req(f[2],'高')};return;
+    }
+    if(!canvas)bad('canvas 必须是第一条有效行');
+    const def=line.match(DEF);
+    if(def){if(defs.has(def[1]))bad(`[^${def[1]}] 重复定义`);if(!def[2])bad(`[^${def[1]}] 缺少解释`);defs.set(def[1],text(def[2]));return}
+    if(k==='meta'){
+      if(!META.has(f[1]))bad(`未知 meta 键：${f[1]}（可用 ${[...META].join(' / ')}）`);if(!f[2])bad('meta 缺少值');
+      if(f[1]==='credit')meta.credit.push(f[2]);else meta[f[1]]=f[2];
+    }else if(k==='layer'){
+      ops.push(f[1]?{k,cls:f[1],tx:req(f[2],'tx'),ty:req(f[3],'ty'),clip:f[4]||''}:{k:'root'});
+    }else if(k==='scroll'){
+      const ref=/^@(\d+),(\d+)$/.exec(f[6]||'');if(!ref)bad(`scroll 的图块应为 @行,列：${f[6]??'（缺）'}`);
+      const o={k,cls:f[1]||'',x:req(f[2],'x'),y:req(f[3],'y'),w:req(f[4],'宽'),h:req(f[5],'高'),row:+ref[1],col:+ref[2],line:n+1};
+      if(o.w<=0||o.h<=0)bad('scroll 视口宽高须为正');
+      ops.push(o);
+    }else if(k==='curve'){
+      if(f.length<4||!f[1]||!f[3])bad('curve 需要 文本 textLength 路径d');
+      ops.push({k,d:f[3],len:num(f[2],'textLength'),text:text(f[1])});
+    }else if(k[0]==='@'){
+      const xy=k.slice(1).split(',');if(xy.length!==2||xy.some(v=>v===''||!Number.isFinite(+v)))bad(`坐标应为 @x,y：${k}`);
+      if(!f[1])bad('缺少文本');
+      ops.push({k:'text',x:xy[0],y:xy[1],text:text(f[1]),size:num(f[2],'字号'),dy:num(f[3],'行距')||18,rot:num(f[4],'旋转角'),flags:f[5]?f[5].split(','):[]});
+    }else bad(`未知行类型：${k}`);
+  });
+  if(!canvas)throw new FormatError('base.tsv 缺少 canvas 行');
+  const missing=refs.filter(([key])=>!defs.has(key));
+  if(missing.length)throw new FormatError('base.tsv 中以下 [:键] 没有对应的 [^键]: 定义：'+missing.map(([key,n])=>`${key}（第 ${n} 行）`).join('，'));
+  return{canvas,meta,defs,ops};
+}
+
+// ---- layout -> SVG ----
+// appends text with [:key] references turned into <tspan class="nut">
+function inline(parent,s){
+  let i=0;
+  for(const m of s.matchAll(REF)){
+    if(m.index>i)parent.append(s.slice(i,m.index));
+    const t=el('tspan',{class:'nut'},parent);t.dataset.key=m[1];t.textContent=m[1];
+    i=m.index+m[0].length;
+  }
+  if(i<s.length)parent.append(s.slice(i));
+}
+let defs=new Map();
+function render(doc,css,url,parts){
+  const{ops,canvas:{w:W,h:H},meta}=doc;
+  const frag=document.createDocumentFragment();let cur=frag,nid=0;
+  el('image',{href:url,width:W,height:H},frag);
+  const clipped=(g,d)=>{const id='c'+nid++;el('path',{'clip-rule':'evenodd',d},el('clipPath',{id},el('defs',{},g)));g.setAttribute('clip-path',`url(#${id})`)};
+  for(const o of ops){
+    if(o.k==='root')cur=frag;
+    else if(o.k==='layer'){
+      cur=el('g',{class:o.cls,transform:`translate(${o.tx} ${o.ty})`},frag);
+      if(o.clip)clipped(cur,o.clip);
+    }else if(o.k==='scroll'){
+      const t=parts?.tiles[o.row]?.[o.col];
+      if(parts&&!t)throw new FormatError(`base.tsv 第 ${o.line} 行：${PARTS} 中没有图块 @${o.row},${o.col}（共 ${parts.tiles.length} 行：${parts.tiles.map(r=>r.length).join('/')} 列）`);
+      if(t){
+        const fo=el('foreignObject',{x:o.x,y:o.y,width:o.w,height:o.h},frag),port=fo.appendChild(document.createElementNS(XHTML,'div'));
+        port.className=('xk-scroll '+o.cls).trim();
+        cur=el('svg',{viewBox:`0 0 ${t.w} ${t.h}`},port);
+        Object.assign(cur.style,{display:'block',width:t.w+'px',height:t.h+'px'});
+        el('image',{href:parts.url,x:-t.x,y:-t.y,width:parts.w,height:parts.h},cur);
+      }else{ // no sidecar: the base image already shows the first screen; keep its texts, clipped, without scrolling
+        cur=el('g',{class:o.cls,transform:`translate(${o.x} ${o.y})`},frag);
+        clipped(cur,`M0 0H${o.w}V${o.h}H0Z`);
+      }
+    }else if(o.k==='curve'){
+      const id='c'+nid++;
+      el('path',{id,d:o.d},cur);
+      const t=el('text',o.len?{textLength:o.len,lengthAdjust:'spacingAndGlyphs'}:{},cur);
+      t.dataset.t=plain(o.text);inline(el('textPath',{href:'#'+id},t),o.text);
+    }else{
+      const{x,y}=o,a={x,y};
+      if(o.size)a.style='font-size:'+o.size+'px';
+      if(o.rot)a.transform=`rotate(${o.rot} ${x} ${y})`;
+      if(o.flags.length)a.class=o.flags.join(' ');
+      const e=el('text',a,cur),ls=o.text.split('|');
+      e.dataset.t=plain(o.text);inline(e,ls[0]);
+      for(let i=1;i<ls.length;i++)inline(el('tspan',{x,dy:o.dy},e),ls[i]);
+    }
+  }
+  $('xk-css').textContent=css;
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+  view.replaceChildren(frag);
+  document.title=meta.title||'漫画排字';
+  svg.setAttribute('aria-label',meta.label||meta.title);
+  $('tip').textContent=meta.tip;
+  $('credits').replaceChildren(...meta.credit.map(c=>{const p=document.createElement('div');linkify(p,c);return p}));
+  defs=doc.defs;closeNut();sel.clear();
+}
+function linkify(parent,s){
+  let i=0;
+  for(const m of s.matchAll(LINK)){
+    if(m.index>i)parent.append(s.slice(i,m.index));
+    const a=parent.appendChild(document.createElement('a'));a.href=m[2];a.textContent=m[1];
+    i=m.index+m[0].length;
+  }
+  if(i<s.length)parent.append(s.slice(i));
+}
+
+// ---- display: current sources (base image blob + optional parts blob) ----
+let urls=[],shown={img:null,parts:null};
+async function display(layout,css,img,parts){
+  const doc=parseLayout(layout),p=parts&&await loadParts(parts);
+  const url=URL.createObjectURL(img),purl=parts&&URL.createObjectURL(parts),next=[url,purl].filter(Boolean);
+  try{render(doc,css,url,p&&{...p,url:purl})}catch(e){next.forEach(u=>URL.revokeObjectURL(u));throw e}
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=next;shown={img,parts};hint.hidden=true;
+}
+async function show(img,parts){
+  const m=readMeta(new Uint8Array(await img.arrayBuffer()));
+  if(!m)throw new FormatError('图片 EXIF 中没有布局数据');
+  await display(m.layout,m.css,img,parts);
+}
+
+// ---- default source: IndexedDB (dropped images) -> base.webp + base.parts.webp ----
+const idb=new Promise((res,rej)=>{const r=indexedDB.open('xk',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const kv=async(mode,fn)=>{const db=await idb;return new Promise((res,rej)=>{const r=fn(db.transaction('kv',mode).objectStore('kv'));r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})};
+const fetchBlob=async name=>{const r=await fetch(name,{cache:'no-cache'});return r.ok?r.blob():null};
+(async()=>{
+  try{const b=await kv('readonly',s=>s.get('img'));if(b)return await show(b,await kv('readonly',s=>s.get('parts'))??null)}catch(e){console.warn('stored image unusable',e)}
+  try{
+    const[img,parts]=await Promise.all([fetchBlob(BASE),fetchBlob(PARTS).catch(()=>null)]);
+    if(!img)throw Error(BASE+' 无法读取');
+    await show(img,parts);
+  }catch(e){hint.textContent=`请把含布局的 ${BASE}（可连同 ${PARTS}）拖入页面（图片会被记住），或点“打开文件夹”。（${e.message}）`;hint.hidden=false}
+})();
+
+// ---- drag in: a base image, a parts image, or both ----
+let depth=0;
+addEventListener('dragenter',e=>{e.preventDefault();depth++;document.body.classList.add('drop')});
+addEventListener('dragleave',()=>{if(--depth<=0){depth=0;document.body.classList.remove('drop')}});
+addEventListener('dragover',e=>e.preventDefault());
+addEventListener('drop',async e=>{
+  e.preventDefault();depth=0;document.body.classList.remove('drop');
+  const fs=[...e.dataTransfer.files],parts=fs.find(f=>f.name.endsWith('.parts.webp')),img=fs.find(f=>f!==parts)??shown.img;
+  if(!img)return;
+  try{
+    await show(img,parts??(img===shown.img?shown.parts:null));stopWatch();
+    await kv('readwrite',s=>s.put(shown.img,'img'));
+    await kv('readwrite',s=>shown.parts?s.put(shown.parts,'parts'):s.delete('parts'));
+  }catch(err){alert('无法使用该图片：'+err.message)}
+});
+$('reset').onclick=async e=>{e.preventDefault();await kv('readwrite',s=>s.delete('img'));await kv('readwrite',s=>s.delete('parts'));location.reload()};
+
+// ---- folder (File System Access API): watch, create/update the EXIF in base.webp ----
+let watchId=0,lastSig='',lastErr='';
+const stopWatch=()=>{watchId++;stEl.textContent=''};
+const getFile=async(dir,name)=>{try{return await(await dir.getFileHandle(name)).getFile()}catch(e){if(e.name==='NotFoundError')return null;throw e}};
+const sigOf=fs=>fs.map(f=>f&&f.lastModified+':'+f.size).join('|');
+async function tick(dir){
+  let fs=await Promise.all(FILES.map(n=>getFile(dir,n))),sig=sigOf(fs);
+  if(sig===lastSig)return;
+  lastSig=sig;
+  const[img,lay,css,parts]=fs;
+  if(!img)throw new FormatError('文件夹里没有 '+BASE);
+  const src=new Uint8Array(await img.arrayBuffer()),meta=readMeta(src);
+  let L=lay&&await lay.text(),C=css&&await css.text();
+  if(L==null||C==null){
+    if(!meta)throw new FormatError(`缺少 ${L==null?'base.tsv':'base.css'}，且 ${BASE} 的 EXIF 里也没有可恢复的布局`);
+    L??=meta.layout;C??=meta.css;
+  }
+  const{canvas}=parseLayout(L),{w,h}=imageInfo(src);
+  if(canvas.w!==w||canvas.h!==h)throw new FormatError(`base.tsv 的 canvas ${canvas.w}×${canvas.h} 与 ${BASE} 的 ${w}×${h} 不一致`);
+  const put=async(name,data)=>{const w=await(await dir.getFileHandle(name,{create:true})).createWritable();await w.write(data);await w.close()};
+  let bytes=src;
+  if(!lay)await put('base.tsv',L);
+  if(!css)await put('base.css',C);
+  if(!meta||meta.layout!==L||meta.css!==C){bytes=pack(src,L,C);await put(BASE,bytes)}
+  if(bytes!==src||!lay||!css)lastSig=sigOf(await Promise.all(FILES.map(n=>getFile(dir,n))));
+  await display(L,C,new Blob([bytes],{type:'image/webp'}),parts);
+  lastErr='';
+}
+async function report(e){
+  const fmt=e instanceof FormatError,msg=fmt?e.message:'读取文件夹失败：'+e.message;
+  if(msg===lastErr)return;lastErr=msg;
+  let note='';
+  if(fmt)note=await navigator.clipboard.writeText(PROMPT).then(()=>'\n\n已把给 agent 的翻译提示词复制到剪贴板，交给 agent 处理后会自动刷新。',()=>'\n\n（复制提示词失败）');
+  alert(msg+(fmt?'\n\n'+SPEC:'')+note);
+}
+async function watch(dir){
+  const id=++watchId;lastSig='';lastErr='';stEl.textContent=' · 监听：'+dir.name;
+  let pend='';
+  while(id===watchId){
+    // a writer may be mid-save: a failure is only reported once it repeats on the next poll
+    try{await tick(dir);pend=''}catch(e){if(e.message!==pend){pend=e.message;lastSig=''}else await report(e)}
+    await new Promise(r=>setTimeout(r,700));
+  }
+}
+$('open').onclick=async e=>{
+  e.preventDefault();
+  if(!window.showDirectoryPicker)return alert('需要支持 File System Access API 的浏览器（Chrome / Edge）');
+  let dir;try{dir=await showDirectoryPicker({mode:'readwrite'})}catch(err){if(err.name==='AbortError')return;throw err}
+  watch(dir);
+};
+
+// ---- [:key] explanations: a bubble under the clicked reference; keys inside it expand in place (recursively) ----
+let nutFor=null;
+function explain(parent,key){
+  defs.get(key).split('|').forEach((line,i)=>{
+    if(i)parent.append(document.createElement('br'));
+    let j=0;
+    for(const m of line.matchAll(REF)){
+      if(m.index>j)parent.append(line.slice(j,m.index));
+      const b=parent.appendChild(document.createElement('button'));
+      b.className='xk-nut-key';b.dataset.key=m[1];b.textContent=m[1];b.setAttribute('aria-expanded','false');
+      j=m.index+m[0].length;
+    }
+    if(j<line.length)parent.append(line.slice(j));
+  });
+}
+function closeNut(){nut.hidden=true;nut.replaceChildren();nutFor=null}
+function openNut(ref){
+  if(nutFor===ref)return closeNut();
+  nut.replaceChildren();explain(nut,ref.dataset.key);nut.hidden=false;nutFor=ref;
+  const r=ref.getBoundingClientRect(),w=nut.offsetWidth;
+  nut.style.left=Math.max(8,Math.min(r.left+scrollX+r.width/2-w/2,document.documentElement.clientWidth+scrollX-w-8))+'px';
+  nut.style.top=r.bottom+scrollY+6+'px';
+}
+nut.addEventListener('click',e=>{
+  const b=e.target.closest('.xk-nut-key');if(!b)return;
+  const open=b.nextElementSibling?.classList.contains('xk-nut-open');
+  if(open)b.nextElementSibling.remove();
+  else{const s=document.createElement('span');s.className='xk-nut-open';explain(s,b.dataset.key);b.after(s)}
+  b.setAttribute('aria-expanded',String(!open));
+});
+svg.addEventListener('click',e=>{const r=e.target.closest('.nut');if(r)openNut(r)});
+addEventListener('pointerdown',e=>{if(!nut.hidden&&!nut.contains(e.target)&&!e.target.closest('.nut'))closeNut()});
+
+// ---- pointer selection: marquee, or click = nearest text within 4em ----
+const sel=new Set();let items=[],drag=null;
+const setSel=(t,on)=>{t.classList.toggle('sel',on);on?sel.add(t):sel.delete(t)};
+const clear=()=>[...sel].forEach(t=>setSel(t,false));
+// page-coordinate rects of a text; textPath texts use per-glyph extents (their bbox spans the whole curve);
+// texts inside a scroll viewport are clipped to it (scrolled-out text is not hit)
+function measure(t){
+  let rs;
+  if(!t.firstElementChild||t.firstElementChild.localName!=='textPath'){const r=t.getBoundingClientRect();rs=[[r.left,r.top,r.right,r.bottom]]}
+  else{
+    const m=t.getScreenCTM();rs=[];
+    for(let i=0,n=t.getNumberOfChars();i<n;i++){
+      const e=t.getExtentOfChar(i),ps=[[e.x,e.y],[e.x+e.width,e.y],[e.x,e.y+e.height],[e.x+e.width,e.y+e.height]].map(([x,y])=>new DOMPoint(x,y).matrixTransform(m));
+      rs.push([Math.min(...ps.map(p=>p.x)),Math.min(...ps.map(p=>p.y)),Math.max(...ps.map(p=>p.x)),Math.max(...ps.map(p=>p.y))]);
+    }
+  }
+  const port=t.closest('.xk-scroll')?.getBoundingClientRect();
+  if(port)rs=rs.map(([l,t,r,b])=>[Math.max(l,port.left),Math.max(t,port.top),Math.min(r,port.right),Math.min(b,port.bottom)]).filter(([l,t,r,b])=>l<r&&t<b);
+  return rs.map(([l,t,r,b])=>[l+scrollX,t+scrollY,r+scrollX,b+scrollY]);
+}
+// true when the pointer is on a scroll viewport's native scrollbar
+function onScrollbar(e){
+  const p=e.target.closest?.('.xk-scroll');if(!p)return false;
+  const r=p.getBoundingClientRect(),k=r.width/p.offsetWidth;
+  return(e.clientX-r.left)/k>p.clientWidth||(e.clientY-r.top)/k>p.clientHeight;
+}
+svg.addEventListener('pointerdown',e=>{
+  if(e.button||e.pointerType==='touch'||e.target.closest('.nut')||onScrollbar(e))return;
+  svg.setPointerCapture(e.pointerId);
+  const base=e.shiftKey?new Set(sel):new Set();if(!e.shiftKey)clear();
+  const px=svg.getScreenCTM().a;
+  items=[...svg.querySelectorAll('text')].map(t=>({t,rs:measure(t),em:parseFloat(getComputedStyle(t).fontSize)*px})).filter(i=>i.rs.length);
+  drag={x:e.pageX,y:e.pageY,box:null,base};
+});
+svg.addEventListener('pointermove',e=>{
+  if(!drag)return;
+  if(!drag.box){if(Math.hypot(e.pageX-drag.x,e.pageY-drag.y)<4)return;drag.box=document.body.appendChild(document.createElement('div'));drag.box.className='xk-marquee'}
+  const l=Math.min(drag.x,e.pageX),r=Math.max(drag.x,e.pageX),t=Math.min(drag.y,e.pageY),b=Math.max(drag.y,e.pageY);
+  Object.assign(drag.box.style,{left:l+'px',top:t+'px',width:r-l+'px',height:b-t+'px'});
+  for(const i of items)setSel(i.t,drag.base.has(i.t)||i.rs.some(([a,c,d,f])=>a<r&&d>l&&c<b&&f>t));
+});
+const end=e=>{
+  if(!drag)return;const{box,base,x,y}=drag;drag=null;
+  if(box){const rm=()=>box.remove();box.addEventListener('transitionend',rm);setTimeout(rm,800);requestAnimationFrame(()=>box.classList.add('out'))}
+  else if(e.type==='pointerup'){
+    let best=null,bd=Infinity;
+    for(const i of items){
+      const d=Math.min(...i.rs.map(([l,t,r,b])=>Math.hypot(Math.max(l-x,0,x-r),Math.max(t-y,0,y-b))));
+      if(d<=4*i.em&&d<bd){bd=d;best=i.t}
+    }
+    for(const t of base)setSel(t,true);
+    if(best)setSel(best,true);
+  }
+  items=[];
+};
+svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
+addEventListener('keydown',e=>{if(e.key==='Escape'){clear();closeNut()}});
+addEventListener('copy',e=>{
+  if(!sel.size)return;
+  e.clipboardData.setData('text/plain',[...view.querySelectorAll('text')].filter(t=>sel.has(t)).map(t=>t.dataset.t.replaceAll('|','\n')).join('\n'));
+  e.preventDefault();
+});
+</script>
+</html>
