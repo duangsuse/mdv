@@ -7,7 +7,7 @@ import { api } from './chat-api.js'
 export const
   va‍rs = 'fn'
 , createCmds = (lane, { sendNext }) => {
-  const { left, signal, chat, session, prefs, models, say, here, add, shown, pending, good, openSetup, foldCmd } = lane
+  const { left, signal, chat, session, prefs, models, say, here, add, shown, pending, good, openSetup, foldCmd, archiveOf } = lane
   // ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
   // with no query, the documents opened from search, then history. Never one that is already context (the open one, a pinned one, an earlier >>N).
   const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && !shown(here()).includes(k))
@@ -23,6 +23,7 @@ export const
       chat.nutAsk = null
       chat.input = ''
       return a.ok(v) }      // the hint for the right-clicked Nutshell link
+    if (/^>>\s*fold$/.test(chat.input.trim())) { chat.input = ''; return foldCmd() }   // synchronous: the clipboard write needs the Enter keypress' user activation, which `await` below can outlive
     await api.ensure()
     if (signal.aborted) return
     reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
@@ -60,7 +61,7 @@ export const
     urgent: { taps: () => [...pending() ? [['>>y', T`全部批准` + ' · ' + pending()], ['>>n', T`全部拒绝` + ' · ' + pending()]] : [], ...session.busy && coarse.matches ? [STOP()] : []],   // always first (>>stop on touch too; a keyboard has it last: stop)
       is: /^stop$/, run: () => { if (!session.busy) return say(T`没有在生成`); session.busy.abort(); session.queued = false; say(T`已停止生成`) } },
     stop: { taps: () => session.busy && !coarse.matches ? [STOP()] : [] },   // keyboard: the very last row
-    fold: { is: /^fold$/, taps: () => session.msgs.length ? [['>>fold', chat.fold ? T`跳到点选的那条 · 没点选则复制我的全部消息` : T`折叠回复 · 再点一条自己的消息`]] : [], run: foldCmd },
+    fold: { is: /^fold$/, taps: () => session.msgs.length || (!left && archiveOf(here())?.msgs.length) ? [['>>fold', chat.fold ? T`复制我的全部消息并展开` : T`折叠回复 · 再点一条自己的消息`]] : [], run: foldCmd },
     prompt: { taps: () => prefs.prompts.map(s => ['>>' + s, T`您定义的任务`]) },
     sw: { is: /^sw$/, taps: () => models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`]), sub: () => models().map(x => ['>>sw ' + x.short, x.id]),   // each command is one help line; its arguments only show once you type it
       run: k => { if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)

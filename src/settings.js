@@ -14,7 +14,7 @@ export const
     onbeforeremove: v => { v.dom.classList.add('out')
       return new Promise(r => setTimeout(r, 80)) } }, [   // a native modal: the top layer, the focus trap, the inert page and Esc come with it
     m('h3', T`设置`),
-    m('.row.look', [[[T`栏宽`, 'width', 4], [T`字号`, 'zoom', .05]].map(([name, k, step]) => m('span', [name + ' ' + (k === 'width' ? prefs.width + 'rem' : Math.round(prefs.zoom * 100) + '%') + ' ',
+    m('.row.look', [[[T`栏宽`, 'width', 4], [T`字号`, 'zoom', .05]].map(([name, k, step]) => m('span', [name + ' ' + (k === 'width' ? prefs.width : Math.round(prefs.zoom * 100) + '%') + ' ',
       ...[-1, 1].map(d => m('button', { title: d < 0 ? '-' : '+', onclick: () => { setLook(prefs.width + (k === 'width') * d * step, prefs.zoom + (k === 'zoom') * d * step)
         live = true } }, d < 0 ? '«' : '»'))]))]),
     m('label', T`阅读字体(英文)`, m('select', { name: 'font', value: prefs.font, onchange: e => { setFonts(e.target.value, prefs.cjk); live = true } },

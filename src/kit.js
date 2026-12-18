@@ -442,7 +442,7 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
   ...docs }   // the documents (docs.js): their text, search, and changes to the set (a document written, categories made or finished, the opened folder re-read)
 
 // the DOM helpers the chat uses, in one name: ui.flash(el, 'copied') …
-, ui = { atBottom: el => el.scrollHeight - el.clientHeight - el.scrollTop < 8, flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
+, ui = { atBottom: el => el.scrollHeight - el.clientHeight - el.scrollTop < 8, finger, flash, paneOf, scrollToRange, scrollArea, showVeil, menu, rangeFor, linesOf, spanOf, docOf, select, unfoldAll }
 function* texts(pane) { const w = document.createTreeWalker(pane.querySelector('.doc'), NodeFilter.SHOW_TEXT)
   for (let n; (n = w.nextNode());) yield n }   // a pane's text nodes, in order
 

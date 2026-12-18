@@ -154,7 +154,7 @@ const
     if (!a.isConnected || a._box?.isConnected) return
     const log = a.closest('.chat .log')
     if (log && ui.atBottom(log)) return
-    nutOpen(a, src, true) }, inf.timing.PEEK_MS)
+    nutOpen(a, src) }, inf.timing.PEEK_MS)
   a.addEventListener('pointerleave', () => clearTimeout(timer), { once: true }) }
 
 // Allow crossing the gap to the box. Clicking the link keeps this same box.
@@ -170,14 +170,17 @@ const
 , alignTo = (el, y) => { for (let p = el.parentElement; p; p = p.parentElement)
     if (p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY)) { p.scrollTop += el.getBoundingClientRect().top - y; return } }
 
-, nutOpen = async (a, src, preview = false) => {
+// Once the paragraph rejoins, put the link where the tapped word was (the original or its recap), not where the last swipe ended.
+, closeAt = (box, word) => { const y = !auto && word.getBoundingClientRect().top, s = shut(box)
+  if (!auto) {
+    if (s) for (const ev of ['finish', 'cancel']) s.addEventListener(ev, () => alignTo(box._link, y), { once: true })
+    else alignTo(box._link, y) }
+  m.redraw() }
+
+, nutOpen = async (a, src, e) => {
+  const preview = !e   // only peek opens without a click
   if (!auto && a._box?._pin) { a._box._pin(); ui.flash(a, 'bulb'); return }
-  if (a._box?.isConnected) { const s = shut(a._box), y = mouseY
-    // the link moves only when the squish ends and the paragraph joins back (shut's own onfinish runs first)
-    if (!auto && y != null) {
-      if (s) for (const ev of ['finish', 'cancel']) s.addEventListener(ev, () => alignTo(a, y), { once: true })
-      else alignTo(a, y) }
-    return m.redraw() }
+  if (a._box?.isConnected) return closeAt(a._box, a)
   const up = a.closest('.nut-box'), chain = []; for (let b = up; b; b = b.parentElement?.closest('.nut-box')) chain.push(b.dataset.id)
   const ref = a.dataset.ref, [path, frag = ''] = (a.dataset.nut ?? '').split(/#(.*)/s), id = ref != null ? '^' + ref : path + '#' + frag
   if (chain.length >= NUT_DEPTH || chain.includes(id)) return
@@ -221,7 +224,7 @@ const
     const last = [...recap.querySelectorAll('a.nut')].at(-1); last?.classList.add('open')
     for (const x of recap.querySelectorAll('a.nut')) { const l = Object.assign(document.createElement('span'), { className: x.className.replace(/\bnut\b/, 'nut-lnk') })
       l.append(...x.childNodes)
-      if (x === last) l.addEventListener('click', () => box._link.click())   // the open one: a click closes its box, like the link itself (h goes through the same link)
+      if (x === last) l.addEventListener('click', () => { if (a._box === box) closeAt(box, l) })
       x.replaceWith(l) }     // the links in it keep their look (the dots) but are not links
     const rest = li ? document.createElement('div') : blk.cloneNode(false)
     rest.removeAttribute('id'); rest.className = 'nut-rest'; blk.classList.add('nut-head')
@@ -231,6 +234,7 @@ const
     if (!reduced.matches) glide(rest, { opacity: [.45, 1] }, { duration: 180 }) }
   else put()
   if (preview) transient(a, box)
+  else if (ui.finger(e)) box._dismissUntil = e.timeStamp + inf.timing.RETRY_MS
   boxes.add(box); a._box = box; a.classList.add('open')
   const visit = () => { seen.add(key(a)); markSeen(document); host.closest('.tgq')?.classList.add('nut-open') }
   if (!preview) visit()
@@ -326,8 +330,16 @@ let
 // Batch controls. The header acts on the whole document; h acts on the visible links
 // in the pane with focus, then the one under the pointer, falling back to the document.
 , auto = false   // batch clicks must neither ask the AI nor pin a hover preview
-, mouseY = null   // where the pointer last was: a click that closes a box puts its link back under it
-addEventListener('pointermove', e => mouseY = e.clientY, { capture: true, passive: true })
+
+// The box alone is inside. Even blank space gets pointerup (a scroll gets pointercancel); capture before another control handles the tap.
+// The original word and its recap close on click themselves, preserving their position via closeAt.
+for (const type of ['pointerup', 'click']) addEventListener(type, e => {
+  if (!ui.finger(e)) return
+  for (const b of boxes) {
+    if (!b._dismissUntil || e.timeStamp > b._dismissUntil || !b.isConnected || b.contains(e.target)) continue
+    if (b._link.contains(e.target) || (b._rest?.contains(e.target) && e.target.closest('.nut-recap .nut-lnk.open'))) continue
+    shut(b); m.redraw() }
+}, true)
 
 addEventListener('keydown', e => { if (e.key !== 'h' || e.ctrlKey || e.metaKey || e.altKey || document.querySelector('dialog[open]') || e.target.closest?.('input,textarea,select,[contenteditable]')) return
   if (nutSweep(true)) e.preventDefault() })

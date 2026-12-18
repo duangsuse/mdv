@@ -123,14 +123,18 @@ export const
       if (performance.now() < until) requestAnimationFrame(step) }
     requestAnimationFrame(step) }
 
-  , myMessages = () => session.msgs.filter(x => x.role === 'user').map(x => x.text.trim()).join('\n---\n')
-  , copyMine = () => { navigator.clipboard?.writeText(myMessages()); root()?.querySelectorAll('.msg.u').forEach(el => ui.flash(el, 'copied', 500)) }
+  , copyMine = () => { const rows = log()?.querySelectorAll('.msg.u')
+    if (!rows?.length) return
+    const text = Array.from(rows, el => el.textContent.trim()).join('\n---\n')
+    navigator.clipboard?.writeText(text).catch(() => {                // refused (no activation / focus): the old way
+      const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'
+      document.body.append(t); t.select(); document.execCommand('copy'); t.remove() })
+    rows.forEach(el => ui.flash(el, 'copied', 500)) }
 
-  // `>>fold`: Shift for a touch screen (chat.fold = 'cmd': only the command lets go — focusing the input to type it must not unfold). First run: fold; tap a message of yours (it is held);
-  // run again: unfold onto the held message, or with none picked, all your messages to the clipboard (Shift+C).
+  // `>>fold` holds Shift across input focus. Tapping a question releases it; repeating the command instead is Shift+C.
   , foldCmd = () => {
     if (!chat.fold) { chat.fold = 'cmd'; return m.redraw() }
-    if (!chat.hold && session.msgs.length) copyMine()
+    copyMine()
     unfold() }
   // TLDR's main button (the reader's 'chat' event, phones): the settings, or once configured the fullscreen chat
   , openSetup = () => { chat.setup = true }
@@ -197,7 +201,7 @@ export const
     const active = e.target.closest?.('.chat') || pointer?.closest?.('.chat')
     if (left !== !!active?.classList.contains('left')) return
     if (e.key === 'Shift' && !chat.fold && !typing()) { chat.fold = true; m.redraw() }
-    if (chat.fold && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c' && getSelection().isCollapsed && session.msgs.length) { e.preventDefault(); copyMine() }
+    if (chat.fold && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c' && getSelection().isCollapsed) { e.preventDefault(); copyMine() }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && chatDoc()) { e.preventDefault(); clearTopic() }
     if (e.key === 'Escape' && slot.full && !e.target.closest?.('[contenteditable],dialog')) { slot.full = false; m.redraw() } }, opts)
   addEventListener('keyup', e => { if (e.key === 'Shift' && chat.fold === true) unfold() }, opts)
@@ -208,7 +212,7 @@ export const
   const dispose = () => {
     life.abort(); session.busy?.abort(); session.busy = null; session.msgs = []
     clearTimeout(say.t); clearTimeout(memo.t) }
-  return { left, root, log, dispose, signal: life.signal, chat, session, prefs, follow, memo, models, configure, say, keep, keepSoon, here, add, shown, drop, stick, nextId, pending, openSetup, foldCmd, cancelNut, clearTopic, swap, resume, archiveOf, good }
+  return { left, root, log, dispose, signal: life.signal, chat, session, prefs, follow, memo, models, configure, say, keep, keepSoon, here, add, shown, drop, stick, nextId, pending, openSetup, foldCmd, unfold, cancelNut, clearTopic, swap, resume, archiveOf, good }
 }
 
 const

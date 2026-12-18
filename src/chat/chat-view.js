@@ -34,12 +34,16 @@ export const
   va‍‍rs = 'fn'
 , createView = (lane) => {
   const run = createRun(lane), cmds = createCmds(lane, run)
-  const { left, root, log, chat, session, follow, memo, shown, drop, say, stick, models, pending, cancelNut, clearTopic, swap, archiveOf, resume } = lane
+  const { left, root, log, chat, session, follow, memo, shown, drop, say, stick, models, pending, unfold, cancelNut, clearTopic, swap, archiveOf, resume } = lane
   const { subtitleOf, edit, auto } = run, { commands, picks, submit } = cmds
   const list = left ? 'chat-opts-left' : 'chat-opts'
-  const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
-    onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false           // Shift+click: no editing, just remember where this message is
-      const el = e.currentTarget; chat.hold = { el, off: el.getBoundingClientRect().top - log().getBoundingClientRect().top }; ui.flash(el, 'copied', 500) },
+  const holdMessage = el => { chat.hold = { el, off: el.getBoundingClientRect().top - log().getBoundingClientRect().top }; ui.flash(el, 'copied', 500) }
+  const pickMessage = {
+    onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false   // no edit focus; Shift holds the row until keyup
+      if (chat.fold === true) holdMessage(e.currentTarget) },
+    onclick: e => { if (chat.fold === 'cmd') { e.preventDefault(); holdMessage(e.currentTarget); unfold() } } }
+  const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ...pickMessage, ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
+    ...pickMessage,
     oncreate: v => v.dom.contentEditable = 'plaintext-only',   // not an attr: Mithril rewrites the html of a contenteditable vnode on every redraw (a click redraws), eating the edit
     spellcheck: false, title: T`Enter 提交修改 · Esc / 离开 撤销 · 双击复制`,
     ondblclick: e => { e.redraw = false

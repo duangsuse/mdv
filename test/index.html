@@ -41,6 +41,9 @@ t('setup: links navigate; left chat is independent and temporary', async () => {
   const setup = () => { $('.tldr').dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     return until(() => $('.chat-setup button[aria-pressed]'), 'left chat toggle') }
   const toggle = await setup(), links = [...d.querySelectorAll('.setup .links a')]
+  const width = $('.look span'), btn = width.querySelector('button')
+  assert(/44\s/.test(width.textContent) && btn.offsetWidth === btn.offsetHeight, 'unitless width and round controls')
+  btn.click(); await until(() => /40\s/.test(width.textContent), 'decrease width'); same(d.documentElement.style.getPropertyValue('--w'), '40rem')
   same(links.length, 4)
   for (const a of links) { let allowed
     w.addEventListener('click', e => { allowed = !e.defaultPrevented; e.preventDefault() }, { once: true })
@@ -86,6 +89,27 @@ t('Nutshell: hover notes and short sections / files; click to keep', {
   assert(box(), 'moving into the box keeps it'); point(box(), 'pointerleave'); await until(() => !d.querySelector('.nut-box'), 'fold on leave')
   over(); const preview = await until(box, 'preview again'); link.click(); leave(); await pause(600)
   assert(box() === preview, 'click keeps the same preview'); link.click(); await until(() => !box(), 'second click closes') })
+
+t('Nutshell: touch close stays at the tapped word; only a quick outside tap dismisses', {
+  article: 'above\n\n'.repeat(20) + 'Before [:one] after.\n\n' + 'below\n\n'.repeat(30) + '[^one]: first' }, async () => {
+  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector('.pane ' + s), a = $('a.nut')
+  const tap = el => el.dispatchEvent(new w.PointerEvent('click', { pointerType: 'touch', bubbles: true, cancelable: true }))
+  const closed = () => until(() => !$('.nut-box'), 'closed'), y = el => el.getBoundingClientRect().top
+  a.scrollIntoView({ block: 'center' })
+  a.dispatchEvent(new w.PointerEvent('pointermove', { pointerType: 'touch', clientY: 30, bubbles: true }))
+  tap(a); const top = y(a); tap(a); await closed(); assert(Math.abs(y(a) - top) < 2, 'no jump to last swipe')
+  tap(a); const recap = $('.nut-recap .open'), at = y(recap); tap(recap); await closed()
+  assert(Math.abs(y(a) - at) < 2, 'recap restores the word at its own position')
+  tap(a); tap($('.nut-body')); assert(a.matches('.open'), 'inside tap keeps the box')
+  const { inf } = await import('./src/kit.js')
+  await new Promise(r => setTimeout(r, inf.timing.LEAVE_MS + 100)); tap($('.title')); await closed()
+  tap(a); await new Promise(r => setTimeout(r, inf.timing.RETRY_MS + 100)); tap($('.title')); assert(a.matches('.open'), 'late outside tap keeps the box')
+  tap(a); await closed()
+  const lift = (el, type = 'pointerup') => el.dispatchEvent(new w.PointerEvent(type, { pointerType: 'touch', bubbles: true }))
+  for (const outside of [a.closest('p'), a.closest('.pane'), fr.contentDocument.querySelector('header')]) {
+    tap(a); lift(outside, 'pointercancel'); lift($('.nut-body')); assert(a.matches('.open'), 'scroll and inside tap keep the box')
+    lift(outside); await closed() }
+  tap(a); tap($('.title')); await closed() })
 
 t('Nutshell: reopen mid-fold and join two cuts without losing the tail', { article: 'Before [:one] between [:two] after. ' + 'more '.repeat(25) + '\n\n[^one]: first\n[^two]: second' }, async () => {
   const d = fr.contentDocument, one = d.querySelector('.pane [data-ref=one]'), two = d.querySelector('.pane [data-ref=two]')
@@ -169,6 +193,28 @@ t('旧话题: both banners resume the conversation; saved grep starts folded', a
   $('.arch .msg.c').click(); await until(() => $('.arch .msg.c pre'), 'expand archived grep')
   bottom.querySelector('button').click(); await until(() => !$('.arch') && $('.msg.c'), 'resume from bottom')
   assert(!$('.msg.c pre'), 'resumed grep is folded again') })
+t('Shift: keep the selected question in place when a read-only topic unfolds', async () => {
+  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
+  await sh.set('chat/' + DOC2 + '.md', ['first', 'middle', 'last'].map(q => `>> ${q}\n\n` + 'answer\n\n'.repeat(20)).join(''))
+  w.location.hash = '#' + DOC2
+  const arch = await until(() => $('.arch .msg.u')?.textContent === 'first' && $('.arch'), 'read-only questions')
+  const log = $('.main .log'), question = arch.querySelectorAll('.msg.u')[1], reply = arch.querySelector('.msg.a')
+  const shift = down => log.dispatchEvent(new w.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Shift', shiftKey: down, bubbles: true }))
+  const offset = () => question.getBoundingClientRect().top - log.getBoundingClientRect().top
+  shift(true); await until(() => log.scrollHeight === log.clientHeight && !reply.getAnimations().length, 'replies folded')
+  const before = offset()
+  question.dispatchEvent(new w.MouseEvent('mousedown', { shiftKey: true, bubbles: true, cancelable: true }))
+  shift(false); await until(() => reply.offsetHeight > log.clientHeight && !reply.getAnimations().length, 'replies expanded')
+  assert(!question.isContentEditable && Math.abs(offset() - before) < 2, 'read-only question stayed at the clicked position')
+  const writes = [], input = $('.main .say')
+  Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: s => writes.push(s) } })
+  const fold = () => { input.value = '>>fold'; input.dispatchEvent(new w.InputEvent('input', { inputType: 'insertReplacementText', bubbles: true })) }
+  fold(); await until(() => $('.main.fold') && log.scrollHeight === log.clientHeight, 'fold command')
+  const picked = offset(); question.click()
+  await until(() => !$('.main.fold') && reply.offsetHeight > log.clientHeight && !reply.getAnimations().length, 'tap unfolds')
+  assert(Math.abs(offset() - picked) < 2, 'tap holds the question'); same(writes, [])
+  fold(); await until(() => $('.main.fold'), 'fold again'); fold(); await until(() => !$('.main.fold'), 'repeat unfolds')
+  same(writes, ['first\n---\nmiddle\n---\nlast']) })
 t('行搜索: grep line mode (pi style)', async () => { const r = await send('行搜索'); same(names(r), ['grep']); same(failed(r), []); assert(/PNP\/forif的乱序执行\.md:\d+: /.test(r), 'a 分类/文.md:N: line: ' + r) })
 t('暂存: write tmp/a/b.md without mkdir, not in the drawer', async () => { const r = await send('暂存'); same(names(r), ['write']); same(failed(r), []); has(await sh.cat('doc/tmp/草稿/第一步.md'), '暂存的草稿'); assert(!fr.contentDocument.querySelector('.drawer')?.textContent.includes('草稿'), 'tmp stays out of the drawer') })
 t('打开: grep → viewer', async () => { const r = await send('打开'); same(names(r), ['grep', 'viewer']); same(failed(r), []); has(r, '已打开(mock): opened PNP/') })

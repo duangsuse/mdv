@@ -30,7 +30,7 @@ export const
       const a = e.pointerType === 'mouse' && e.target.closest('a.nut:is([data-nut],[data-ref]):not([data-ask])')
       if (a && !a.contains(e.relatedTarget) && !(v.attrs.live && typed(a))) cfg.peek?.(a, v.attrs.src) },
     onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
-      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src); return }
+      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src, e); return }
       const go = e.target.closest('a[data-go]')
       if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`)
         if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' })
@@ -317,7 +317,7 @@ export const
 // cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
 // cfg.mark(dom, src) decorates the bare `[:词]` links after a render (pyexpander.js) · cfg.send(text): a quick-reply link sends it as the reader's chat message · cfg.cached(note, src) → Promise<kept AI answer?>
 // cfg.words: a RegExp (pyexpander.js addNutWords, built from cfg.gloss: term → note) whose matches in the text become `[:词]` links on their own
-// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src) toggles a Nutshell link (pyexpander.js)
+// cfg.zoom(imgs, i) shows the lightbox (kit.js) · cfg.expand(link, src, event) toggles a Nutshell link (pyexpander.js)
 , cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, gloss: new Map(), mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
 
 const
