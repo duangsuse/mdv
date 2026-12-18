@@ -1,0 +1,19 @@
+#xk 2
+=canvas	518x588
+=title	[353] Python
+=label	Python
+=tip	输入 import antigravity 即可飞行。
+=credit	[xkcd #353](https://xkcd.com/353/) · Python · Randall Munroe · 非官方中文翻译／重排 · [CC BY-NC 2.5](https://creativecommons.org/licenses/by-nc/2.5/)
+@176,178	你在飞！|怎么做到的？	20/26
+@385,97	Python！	20/26
+@12,456	我昨晚才学会的！|一切都那么简单！	.s 14/20
+@10,527	Hello World 只需要一行：|print "Hello, world!"	.s 12/18
+@180,353	嗯……动态类型？|空白符？	.s 13/18
+@198,412	快来加入我们！|编程又变得有趣了！|这里是一个|全新的世界，	.s 13/18
+@222,540	就在这上面！	.s 12/18
+@220,558	可你是怎么飞的？	.s 12/18
+@344,372	我刚输入了|import [:antigravity]	.s 13/18
+@366,418	就这样？	.s 13/18
+@366,438	……我把药柜里的|东西全都试了一遍，|做个对比。	.s 13/18
+@372,510	但我觉得这就是|Python了。	.s 13/18
+[^antigravity]:	antigravity 是 xkcd 的彩蛋。Python 标准库里真有这个模块：执行 import antigravity 会在浏览器中打开 xkcd 353 这幅漫画。

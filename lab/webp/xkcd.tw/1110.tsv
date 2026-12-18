@@ -1,0 +1,18 @@
+#xk 2
+=canvas	740x694
+=title	[1110] 点击拖动
+=label	点击拖动
+=tip	点击并拖动。
+=credit	[xkcd #1110](https://xkcd.com/1110/) · Click and Drag · Randall Munroe · 非官方中文翻译／重排 · [CC BY-NC 2.5](https://creativecommons.org/licenses/by-nc/2.5/)
+=credit	最下方的地图是原交互式地图的横向节选，并非完整地图。
+@56,26	从故事里读到	.s 18
+@78,52	我以为世界	.s 16
+@78,70	会很悲伤	.s 16
+@118,190	结果真是如此	.s 14
+@234,24	我还以为它	.s 18
+@234,42	会很美好。	.s 18
+@498,190	确实。	.s 16
+scroll	landscape	@3,223+734x467	@@0,0
+@104,40	我没想到	.s 20
+@104,62	它会这么大。	.s 20
+layer

@@ -50,11 +50,11 @@ main{view-transition-name:comic}
 :where(#s) text.sel{fill:var(--xk-sel,var(--xk-accent));stroke:var(--xk-sel-halo,var(--xk-halo));-webkit-user-drag:element}
 :where(#s) .nut{fill:var(--xk-accent);text-decoration:underline dotted;cursor:pointer}
 :where(.xk-scroll){width:100%;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
-:where(.xk-nut){position:absolute;z-index:2;box-sizing:border-box;max-width:min(24em,calc(100vw - 16px));padding:.6em .8em;background:white;border:1px solid #d4d4d4;border-radius:8px;box-shadow:0 4px 16px #0002;line-height:1.6;text-align:left}
+:where(.xk-nut){position:absolute;z-index:2;box-sizing:border-box;max-width:min(24em,calc(100vw - 16px));padding:.6em .8em;background:light-dark(white,#1c1c1c);border:1px solid light-dark(#d4d4d4,#444);border-radius:8px;box-shadow:0 4px 16px #0002;line-height:1.6;text-align:left}
 :where(.xk-nut-key){all:unset;color:var(--xk-accent);border-bottom:1px dotted;cursor:pointer}
 :where(.xk-nut-key[aria-expanded=true]){border-bottom-style:solid}
 :where(.xk-nut){transform-origin:50% 0;animation:xk-pop .2s ease-out}
-:where(.xk-nut-open){display:grid;grid-template-rows:1fr;margin:.4em 0;border-left:3px solid var(--xk-halo);background:#f8fafc;animation:xk-drop .22s ease-out}
+:where(.xk-nut-open){display:grid;grid-template-rows:1fr;margin:.4em 0;border-left:3px solid var(--xk-halo);background:light-dark(#f8fafc,#242424);animation:xk-drop .22s ease-out}
 :where(.xk-nut-open)>span{display:block;min-height:0;overflow:hidden;padding:0 .6em}
 :where(.xk-nut-open)>span::before,:where(.xk-nut-open)>span::after{content:"";display:block;height:.3em}
 @keyframes xk-pop{from{opacity:0;transform:translateY(-8px) scaleY(.85)}}
@@ -212,8 +212,226 @@ const XkFS=(()=>{
     if(/\.(zip|cbz)$/i.test(s.split(/[?#]/)[0]))return zipUrl(s)
     return Promise.reject(Error(T`docRoot 须为 .zip / .cbz 链接，或 gh:用户/仓库[@分支][/子目录]`))
   }
-  return {isPage,archive,hasZip,pages,collect,entry,remembered,openRoot}
+  async function ctrlc(text){return navigator.clipboard.writeText(text)}
+  const WORK='.xk-agent',CONTROL='control.txt',COMMAND='command',PREVIEW='preview.png'
+  const controlPath=WORK+'/'+CONTROL,commandPath=WORK+'/'+COMMAND
+  const workspace=async dir=>folder(null,await dir.getDirectoryHandle(WORK,{create:true}))
+  const sig=files=>files.map(f=>f&&`${f.lastModified}:${f.size}`).join('|')
+  // Read once for immutable sources. A folder keeps polling, with writes and cleanup on the same queue.
+  async function poll(s,{active,update,preview,report}){
+    const {page:p}=s,made=new Set()
+    let scratch,last,lock=Promise.resolve()
+    const run=fn=>lock=lock.catch(()=>{}).then(fn)
+    const source=name=>scratch?.has(name)?s.agent.work:p.source
+    const snapshot=()=>Promise.all(p.names.map(name=>source(name).read(name)))
+    async function save(name,data,dest=source(name)){
+      const handle=await dest.dir.getFileHandle(name,{create:true})
+      const writer=await handle.createWritable()
+      try{
+        await writer.write(data)
+        if(!active())return writer.abort()
+        await writer.close()
+      }catch(e){await writer.abort().catch(()=>{});throw e}
+    }
+    // Only missing sidecars go to the workspace. Never remove a pre-existing file.
+    async function sync(){
+      const files=await snapshot(),stamp=sig(files)
+      if(!active()||stamp===s.stamp)return
+      s.stamp=null
+      const edits=await update(s,files)
+      if(!active())return
+      if(s.agent){
+        if(sig(await snapshot())!==stamp)return
+        const {layout,css,bytes}=edits
+        for(const [i,data] of [[1,layout],[2,css]])if(!files[i]){
+          const name=p.names[i]
+          await save(name,data)
+          if(scratch.has(name))made.add(name)
+        }
+        if(bytes){
+          if(sig([await p.source.read(p.name)])!==sig([files[0]]))return
+          await save(p.name,bytes)
+          report(T`${p.path} · 已写回 EXIF`)
+        }
+        if(bytes||!files[1]||!files[2])return // re-read after writing, including any concurrent edits
+      }
+      s.stamp=stamp
+      return files
+    }
+    // The reader owns the status block. The agent only appends a command to a ready revision.
+    async function reply(state,error=''){
+      const a=s.agent
+      const path=name=>(scratch?.has(name)?WORK+'/':'')+name
+      const lines=[`${state} ${a.index+1}/${a.pages.length}`,`image: ${p.name}`]
+      for(const q of a.pages.slice(a.index+1))lines.push(`pending: ${q.name}`)
+      if(state==='ready'||error)lines.push(`tsv: ${path(p.names[1])}`,`css: ${path(p.names[2])}`)
+      if(state==='ready')lines.push(`preview: ${WORK}/${PREVIEW}`,`revision: ${++a.revision}`)
+      if(error)lines.push(`error: ${error}`)
+      const text=lines.join('\n')+'\n'
+      if(text===last)return
+      await save(CONTROL,text,a.work);last=text
+      a.ready=state==='ready'?a.revision:0 // the only revision a command may retire
+    }
+    async function release(cmd){
+      const a=s.agent
+      if(!a)return
+      if(cmd){
+        // Retire only the exact revision the agent saw.
+        if(!s.stamp||sig(await snapshot())!==s.stamp){s.stamp=null;return}
+      }else if(scratch){
+        s.stamp=null
+        for(let i=0;i<3&&!s.stamp;i++)await sync()
+        if(!s.stamp)throw Error(T`同步未完成，临时文件已保留`)
+      }
+      const more=cmd==='next'&&a.index+1<a.pages.length
+      if(more){
+        for(const name of made){
+          await a.work.dir.removeEntry(name).catch(e=>{if(e.name!=='NotFoundError')throw e})
+          made.delete(name)
+        }
+        await reply('advancing')
+      }else{ // finished: the workspace goes too; its disappearance is the agent's end signal
+        await p.source.dir.removeEntry(WORK,{recursive:true}).catch(e=>{if(e.name!=='NotFoundError')throw e})
+        made.clear()
+      }
+      s.agent=s.stamp=scratch=null
+      return more
+    }
+    async function tick(){
+      const a=s.agent
+      if(!a){await sync();return}
+      try{
+        if(!scratch){
+          const names=p.names.slice(1,3),files=await Promise.all(names.map(p.source.read))
+          scratch=new Set(names.filter((_,i)=>!files[i]))
+          await reply('loading')
+        }
+        const files=await sync()
+        if(!active()||!s.stamp)return
+        if(files){
+          const png=await preview(files)
+          if(sig(await snapshot())!==s.stamp){s.stamp=null;return}
+          await save(PREVIEW,png,a.work)
+          return reply('ready')
+        }
+        // "next REV" / "stop REV": consumed once; only the revision the agent inspected counts.
+        const file=await a.work.read(COMMAND)
+        const text=file?(await file.text()).trim():''
+        const m=/^(next|stop)\s+(\d+)$/.exec(text)
+        if(!m)return // absent or half-written; a malformed file stays until the agent rewrites it
+        await a.work.dir.removeEntry(COMMAND)
+        if(+m[2]===a.ready)return await release(m[1])
+      }catch(e){
+        if(active())await reply('error',e.message)
+        throw e
+      }
+    }
+    s.release=()=>run(release)
+    do{
+      try{if(await run(tick))return true}
+      catch(e){s.stamp=null;report(p.path+'：'+e.message)}
+      if(!p.source.dir)return
+      await new Promise(resolve=>setTimeout(resolve,700))
+    }while(active())
+  }
+  return {isPage,archive,hasZip,pages,collect,entry,remembered,openRoot,ctrlc,workspace,controlPath,commandPath,poll}
 })()
+</script>
+<script>
+// Runs of indices in [0,n) for which filled(i) holds -> [[start,end)]
+function runs(n,filled){
+  const out=[];let s=-1;
+  for(let i=0;i<=n;i++){const f=i<n&&filled(i);if(f&&s<0)s=i;else if(!f&&s>=0){out.push([s,i]);s=-1}}
+  return out;
+}
+function XkImage(root,inverse,el){
+  const svg=root.getElementById('s'),view=root.getElementById('v'),neg=root.getElementById('neg')
+  // Split on white gutters. Count filled interiors, not antialiased edges or thin frames.
+  function protectedPanels(image){
+    const W=image.width.baseVal.value,H=image.height.baseVal.value
+    const w=Math.ceil(W/3),h=Math.ceil(H/3),ctx=new OffscreenCanvas(w,h).getContext('2d')
+    ctx.drawImage(image,0,0,w,h)
+    const {data}=ctx.getImageData(0,0,w,h),panels=[]
+    const ink=(x,y)=>data[4*(y*w+x)+1]<235
+    const bands=runs(h,y=>{
+      for(let x=0;x<w;x++)if(ink(x,y))return true
+      return false
+    })
+    for(const [top,bottom] of bands){
+      if(bottom-top<8)continue
+      const cells=runs(w,x=>{
+        for(let y=top;y<bottom;y++)if(ink(x,y))return true
+        return false
+      })
+      let panel=null
+      for(const [left,right] of cells){
+        if(right-left<8)continue
+        let solid=0
+        for(let y=top+2;y<bottom-2;y++)for(let x=left+2;x<right-2;x++){
+          if(ink(x,y)&&ink(x-2,y)&&ink(x+2,y)&&ink(x,y-2)&&ink(x,y+2)&&
+             ink(x-1,y-1)&&ink(x+1,y-1)&&ink(x-1,y+1)&&ink(x+1,y+1))solid++
+        }
+        if(solid<=.06*(right-left)*(bottom-top)){panel=null;continue}
+        if(!panel){
+          panel={x:left*W/w,y:top*H/h,height:(bottom-top)*H/h}
+          panels.push(panel)
+        }
+        panel.width=right*W/w-panel.x
+      }
+    }
+    return panels
+  }
+  // The negative is an overlay blended with `difference` (the reader svg is an isolated group): white inverts line art,
+  // black leaves a protected panel untouched. An SVG <filter> over the whole tall comic exceeds the GPU texture limit on phones.
+  function applyFilter(){
+    const image=view.firstElementChild
+    if(!inverse.val||!image)return neg.replaceChildren()
+    if(!neg.firstChild){
+      if(image.onload)return // wait for the base bitmap before sampling it
+      const panels=protectedPanels(image),W=image.width.baseVal.value,H=image.height.baseVal.value
+      el('rect',{width:W,height:H,fill:'white'},neg)
+      for(const rect of panels)el('rect',{...rect,fill:'black'},neg)
+    }
+  }
+  // Reuse the rendered SVG, embedding its local bitmaps. A foreignObject would taint the
+  // canvas, so crop each scrolling tile to its first viewport with a nested SVG instead.
+  function dataURL(blob){
+    return new Promise((resolve,reject)=>{
+      const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error);r.readAsDataURL(blob)
+    })
+  }
+  async function preview([img,,,parts]){
+    if(inverse.val){await view.firstElementChild.decode();applyFilter()}
+    const copy=svg.cloneNode(true),{width:w,height:h}=svg.viewBox.baseVal
+    const scale=Math.min(1,8192/Math.max(w,h),Math.sqrt(16e6/(w*h)))
+    const canvas=new OffscreenCanvas(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)))
+    copy.setAttribute('width',canvas.width);copy.setAttribute('height',canvas.height)
+    const style=document.createElementNS(svg.namespaceURI,'style')
+    style.textContent=[...root.querySelectorAll('style')].map(e=>e.textContent.replaceAll(':host','#s')).join('\n')
+    copy.prepend(style)
+    for(const fo of copy.querySelectorAll('foreignObject')){
+      const tile=fo.querySelector('svg'),w=fo.getAttribute('width'),h=fo.getAttribute('height')
+      for(const a of fo.attributes)tile.setAttribute(a.name,a.value)
+      tile.setAttribute('viewBox',`0 0 ${w} ${h}`)
+      tile.setAttribute('class',fo.firstElementChild.className)
+      Object.assign(tile.style,{overflow:'hidden',width:w+'px',height:h+'px'})
+      fo.replaceWith(tile)
+    }
+    const images=copy.querySelectorAll('image')
+    images[0].setAttribute('href',await dataURL(img))
+    if(images.length>1){
+      const url=await dataURL(parts)
+      for(let i=1;i<images.length;i++)images[i].setAttribute('href',url)
+    }
+    const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(copy)],{type:'image/svg+xml'}))
+    try{
+      const image=new Image();image.src=url;await image.decode()
+      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0)
+      return await canvas.convertToBlob()
+    }finally{URL.revokeObjectURL(url)}
+  }
+  return {applyFilter,preview}
+}
 </script>
 <script type="module">
 import van from 'https://cdn.jsdelivr.net/npm/vanjs-core@1.6.2/src/van.min.js'
@@ -313,12 +531,6 @@ function pack(src,layout,css){
 }
 
 // ---- parts sidecar: tiles cut along fully transparent rows, then columns within each row band ----
-// Runs of indices in [0,n) for which filled(i) holds -> [[start,end)]
-function runs(n,filled){
-  const out=[];let s=-1;
-  for(let i=0;i<=n;i++){const f=i<n&&filled(i);if(f&&s<0)s=i;else if(!f&&s>=0){out.push([s,i]);s=-1}}
-  return out;
-}
 async function loadParts(blob){
   let bmp;try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none'})}catch{throw new FormatError(T`图块文件 无法解码`)}
   const{width:W,height:H}=bmp,cx=new OffscreenCanvas(W,H).getContext('2d');
@@ -340,7 +552,7 @@ async function loadParts(blob){
 //   layer⇥class⇥@tx,ty⇥clip d       group (clip optional); bare "layer" returns to root
 //   scroll⇥class⇥@x,y+WxH⇥@@row,col  scrollable viewport showing a parts tile; following @x,y are tile-relative
 // Skeleton for an image without layout: the commented header is only for the editable sidecar; comments never reach EXIF.
-const HEADER=`#xk 2
+const HEADER=String.raw`#xk 2
 # TAB-separated; "|" = line break; leading spaces of each column are ignored; trailing empty columns may be left out; lines starting with # are comments
 # =key⇥value                      meta: canvas(WxH) title label tip credit(repeatable, may contain [text](url))
 # [^key]:⇥explanation             definition; [:key] in any text shows as key, click to unfold the explanation ("|" = line break)
@@ -525,13 +737,13 @@ const linkDone=van.state(false)
 async function copyLink(){
   const h=fragHash(picked());if(!h)return
   const url=shareURL(h)
-  try{await navigator.clipboard.writeText(url);linkDone.val=true;setTimeout(()=>linkDone.val=false,1200)}
+  try{await XkFS.ctrlc(url);linkDone.val=true;setTimeout(()=>linkDone.val=false,1200)}
   catch{shown.value=url;shown.select()}
 }
 const google=()=>{const q=picked().replace(/\s+/g,' ').trim();if(q)open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener')}
 const shower=dialog(shown,button({onclick:searchShown},T`搜索`),button({onclick:google},T`谷歌搜索`),button({onclick:copyLink},()=>linkDone.val?T`已复制`:T`复制链接`))
 const showText=s=>{shown.value=s;shower.showModal();shown.select()}
-const copyText=async s=>{try{await navigator.clipboard.writeText(s);status.val=T`已复制`}catch{showText(s)}}
+const copyText=async s=>{try{await XkFS.ctrlc(s);status.val=T`已复制`}catch{showText(s)}}
 // ---- remembered positions: per file name, at most 8 numbers in all; ❶ is always the top of the page, ❷… are the remembered ones.
 // A position is the text fragment of the selection (the same start[,end] pair as a #:~:text= link), so jumping reuses the link logic and survives resizes. The top bar shows the numbers while carrying; releasing over one scrolls there.
 const NUMS=[...'❶❷❸❹❺❻❼❽'],POSKEY='xkMarks'
@@ -741,7 +953,7 @@ function choose({p,line}){
   const term=field.value.trim().toLowerCase()
   picker.close()
   if(current.val===p&&session.stamp)locate(term,line)
-  else select(p,false,term,undefined,line)
+  else select(p,{term,line})
 }
 // the text of that very line if it is drawn, else the first text holding the term
 function locate(term,line){
@@ -914,44 +1126,12 @@ let session,urls=[],mountId=0
 // Link parameters of this load: #<path> names the page a #:~:text= fragment belongs to; ?docRoot= opens that library without touching saved state.
 const params=new URLSearchParams(location.search)
 let linkPage=null,ephemeral=false,firstMount=true
-const sig=files=>files.map(f=>f&&`${f.lastModified}:${f.size}`).join('|')
-const snapshot=p=>Promise.all(p.names.map(p.source.read))
-// Updates of one session never overlap: polling, the final merge and the cleanup share a queue.
-const run=s=>{const p=(s.lock??Promise.resolve()).then(()=>update(s));s.lock=p.catch(()=>{});return p}
-// Stop syncing: merge the last edits into the WebP, then delete the sidecars this session created.
-// An invalid sidecar throws and is kept, so unmerged edits are never lost.
-function release(s){
-  const task=(s.lock??Promise.resolve()).then(async()=>{
-    if(!s.write)return
-    s.stamp=null
-    for(let i=0;i<3&&!s.stamp;i++)await update(s)
-    if(!s.stamp)throw Error(T`同步未完成，临时文件已保留`)
-    s.write=false
-    for(const name of [...s.made]){
-      await s.page.source.dir.removeEntry(name).catch(e=>{if(e.name!=='NotFoundError')throw e})
-      s.made.delete(name)
-    }
-    s.stamp=null
-  })
-  s.lock=task.catch(()=>{})
-  return task
-}
 async function stop(s){
-  try{await release(s);if(session===s)status.val=T`${s.page.path} · 已停止同步，临时文件已删除`}
+  try{await s.release();if(session===s)status.val=T`${s.page.path} · 已停止同步，临时文件已删除`}
   catch(e){if(session===s)status.val=s.page.path+'：'+e.message}
 }
-async function save(s,name,data){
-  const handle=await s.page.source.dir.getFileHandle(name,{create:true})
-  const writer=await handle.createWritable()
-  try{
-    await writer.write(data)
-    if(session!==s){await writer.abort();return}
-    await writer.close()
-  }catch(e){await writer.abort().catch(()=>{});throw e}
-}
-async function update(s){
-  const {page:p,write}=s,files=await snapshot(p),stamp=sig(files)
-  if(session!==s||stamp===s.stamp)return
+async function update(s,files){
+  const {page:p,agent:write}=s
   const [img,tsv,style,parts]=files
   if(!img)throw Error(T`找不到 ${p.name}`)
   const src=new Uint8Array(await img.arrayBuffer()),meta=readMeta(src),{w,h}=imageInfo(src)
@@ -983,23 +1163,10 @@ async function update(s){
   urls.forEach(URL.revokeObjectURL);urls=next
   indexPage(p,doc)
   if(picker.open)results()
-  if(write){
-    if(sig(await snapshot(p))!==stamp||session!==s)return
-    if(!tsv){await save(s,p.names[1],layout);s.made.add(p.names[1])}
-    if(!style){await save(s,p.names[2],css);s.made.add(p.names[2])}
-    if(session!==s)return
-    if(changed){
-      const bytes=pack(src,packed,css)
-      if(sig([await p.source.read(p.name)])!==sig([img])||session!==s)return
-      await save(s,p.name,bytes)
-      if(session===s)status.val=T`${p.path} · 已写回 EXIF`
-      return // re-read the next snapshot, including any concurrent sidecar edits
-    }
-  }
-  if(session!==s)return
-  s.stamp=stamp
-  const mode=write?button({onclick:()=>stop(s),title:T`停止同步：合并最后的修改，并删除临时的 TSV / CSS`},T`正在同步（点击停止）`):!p.source.dir?T`在读`:button({onclick:translate,title:T`开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词`},T`在读`)
+  if(changed)return {layout,css,bytes:pack(src,packed,css)}
+  const mode=write?button({onclick:()=>stop(s),title:T`停止同步：合并最后的修改，并删除临时的 TSV / CSS 和 .xk-agent/`},T`正在同步（点击停止）`):!p.source.dir?T`在读`:button({onclick:translate,title:T`开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词`},T`在读`)
   status.val=span(p.path+' · ',mode)
+  if(write)return {layout,css}
 }
 // ---- reading position: one global record (last page path + scroll), restored by mount() when that page exists ----
 const POS='xkPos'
@@ -1012,17 +1179,17 @@ let posTimer
 addEventListener('scroll',()=>{clearTimeout(posTimer);posTimer=setTimeout(savePos,200)},{passive:true})
 addEventListener('pagehide',savePos)
 let picks=0
-async function select(page,write=false,term,y,line){
+async function select(page,{agent,term,y,line}={}){
   const tok=++picks,prev=session,turn=current.val!==page
   seen.add(page)
-  if(prev?.write)try{await release(prev)}catch(e){window.alert(T`临时文件未清理：${e.message}`)}
+  if(prev?.agent)try{await prev.release()}catch(e){window.alert(T`临时文件未清理：${e.message}`)}
   if(tok!==picks)return
-  const s=session={page,write,turn,made:new Set(),term:term??(turn?'':undefined),line,y};current.val=page;status.val=T`读取 ${page.path}`
-  do{
-    try{await run(s)}catch(e){if(session===s){s.stamp=null;status.val=page.path+'：'+e.message}}
-    if(!page.source.dir)return
-    await new Promise(resolve=>setTimeout(resolve,700))
-  }while(session===s)
+  const s=session={page,agent,turn,term:term??(turn?'':undefined),line,y};current.val=page;status.val=T`读取 ${page.path}`
+  const more=await XkFS.poll(s,{active:()=>session===s,update,preview,report:msg=>{if(session===s)status.val=msg}})
+  if(more&&tok===picks){
+    picker.close()
+    select(agent.pages[++agent.index],{agent})
+  }
 }
 // root: the docRoot spec to persist ('' forgets it; undefined leaves it). The last opened source wins on the next start.
 async function mount(source,remember,root,temp=false){
@@ -1037,13 +1204,13 @@ async function mount(source,remember,root,temp=false){
     linkPage=firstMount&&linkFile&&list.find(p=>p.path===linkFile)||null;firstMount=false
     if(!linkPage)pendingFrag=[] // a fragment without its file means nothing
     const pos=temp||linkPage?null:readPos(),start=linkPage||list.find(p=>p.path===pos?.path)
-    select(start||list[0],false,undefined,pos&&start?pos.y:undefined)
+    select(start||list[0],{y:pos&&start?pos.y:undefined})
     if(remember!==undefined)remembered(await remember).catch(e=>console.warn('未记住文件',e))
     if(root!==undefined&&!temp)root?localStorage.xkRoot=root:localStorage.removeItem('xkRoot')
   }catch(e){if(id===mountId)fail(e)}
 }
 // Best effort: the browser may cut the async merge/cleanup short; a leftover sidecar is harmless.
-addEventListener('pagehide',()=>{if(session?.write)release(session).catch(()=>{})})
+addEventListener('pagehide',()=>{if(session?.agent)session.release().catch(()=>{})})
 async function openDir(){
   if(!window.showDirectoryPicker)return fail(Error(T`请用 Chrome / Edge 在 localhost 或 HTTPS 打开`))
   try{const dir=await showDirectoryPicker();mount(collect(dir.values(),'',dir),dir,'')}
@@ -1055,10 +1222,17 @@ async function translate(){
   try{
     if(await dir.requestPermission({mode:'readwrite'})!=='granted')throw Error(T`未授权写入`)
     if(current.val!==p)return
-    select(p,true)
-    const prompt=`Translate ${p.path}. The reader watches ${p.names[1]} and ${p.names[2]} in the same folder and merges every save into the WebP. Do not touch the image. Confirm the target language first. Change only the body text, footnotes and title, adjusting font size, line height and font where needed. The TSV starts with #xk 2; the first column of each row is its type; columns are separated by TAB; | is a line break; keep [:key] references and [^key]:⇥explanation. =canvas⇥WxH; =title/label/tip/credit⇥value; @x,y[rTURNS]⇥text⇥style (style tokens: .class size size/leading /leading); ~textLength⇥text⇥path d⇥style; layer⇥class⇥@tx,ty⇥clip d, a bare layer line returns to the root; scroll⇥class⇥@x,y+WxH⇥@@row,col. Keep layer, scroll, clip paths and coordinates. For an empty layout, create the typesetting from the base image.`
-    await navigator.clipboard.writeText(prompt).catch(()=>window.prompt(T`复制给 Agent`,prompt))
-  }catch(e){if(current.val===p&&!session.write)window.alert(e.message);else fail(e)}
+    const work=await XkFS.workspace(dir)
+    if(current.val!==p||session.agent)return
+    const list=library.val.filter(q=>q.source===p.source),i=list.indexOf(p)
+    auto.val=''
+    select(p,{agent:{work,pages:list.slice(i).concat(list.slice(0,i)),index:0,revision:Date.now()}})
+    const prompt=`Translate ${p.name} in ${dir.name}. Confirm target language and scope first. No browser required.
+Read ${XkFS.controlPath} in that folder. At ready, edit only the listed TSV/CSS (paths relative to the folder). Saves merge into WebP. Fix errors; wait for a new ready revision and inspect the listed preview (first viewport; web fonts may fall back). Repeat until it fits.
+Then write one line to ${XkFS.commandPath}: "next REV" for another page, or "stop REV" to finish; REV is the revision: of the ready status you inspected (a command for any other revision is discarded and an edit makes a new revision). The pending: lines list the images still to do, in order (same folder, wraps once). Wait for ready on the next image before editing again. When .xk-agent/ disappears, the session is over.
+Translate body, footnotes and title. Adjust typography, not geometry. #xk 2 TSV: TAB separates fields, | breaks lines. Keep [:key] and [^key]:⇥explanation, layers, clips and scroll regions. @x,y[rTURNS]⇥text⇥style or ~textLength⇥text⇥path d⇥style; style tokens: .class size size/leading /leading. For an empty layout, typeset from the image.`
+    await XkFS.ctrlc(prompt).catch(()=>window.prompt(T`复制给 Agent`,prompt))
+  }catch(e){if(current.val===p&&!session.agent)window.alert(e.message);else fail(e)}
 }
 function fade(change){
   if(!document.startViewTransition||matchMedia('(prefers-reduced-motion: reduce)').matches)return change()
@@ -1147,53 +1321,7 @@ const menu=details({class:'menu'},summary(T`设置`),div({class:'panel'},
   button({onclick:resetAll,title:T`字体、选中颜色、黑白反转、阅读位置、记住的位置和记住的文件夹全部恢复初始`},()=>reset.val?T`已重置`:T`重置全部`)))
 addEventListener('pointerdown',e=>{for(const m of [menu,timer])if(m.open&&!e.composedPath().includes(m))m.open=false})
 addEventListener('keydown',e=>{if(e.key==='Escape')menu.open=timer.open=false})
-// Split on white gutters. Count filled interiors, not antialiased edges or thin frames.
-function protectedPanels(image){
-  const W=image.width.baseVal.value,H=image.height.baseVal.value
-  const w=Math.ceil(W/3),h=Math.ceil(H/3),ctx=new OffscreenCanvas(w,h).getContext('2d')
-  ctx.drawImage(image,0,0,w,h)
-  const {data}=ctx.getImageData(0,0,w,h),panels=[]
-  const ink=(x,y)=>data[4*(y*w+x)+1]<235
-  const bands=runs(h,y=>{
-    for(let x=0;x<w;x++)if(ink(x,y))return true
-    return false
-  })
-  for(const [top,bottom] of bands){
-    if(bottom-top<8)continue
-    const cells=runs(w,x=>{
-      for(let y=top;y<bottom;y++)if(ink(x,y))return true
-      return false
-    })
-    let panel=null
-    for(const [left,right] of cells){
-      if(right-left<8)continue
-      let solid=0
-      for(let y=top+2;y<bottom-2;y++)for(let x=left+2;x<right-2;x++){
-        if(ink(x,y)&&ink(x-2,y)&&ink(x+2,y)&&ink(x,y-2)&&ink(x,y+2)&&
-           ink(x-1,y-1)&&ink(x+1,y-1)&&ink(x-1,y+1)&&ink(x+1,y+1))solid++
-      }
-      if(solid<=.06*(right-left)*(bottom-top)){panel=null;continue}
-      if(!panel){
-        panel={x:left*W/w,y:top*H/h,height:(bottom-top)*H/h}
-        panels.push(panel)
-      }
-      panel.width=right*W/w-panel.x
-    }
-  }
-  return panels
-}
-// The negative is an overlay blended with `difference` (the reader svg is an isolated group): white inverts line art,
-// black leaves a protected panel untouched. An SVG <filter> over the whole tall comic exceeds the GPU texture limit on phones.
-function applyFilter(){
-  const image=view.firstElementChild,neg=$('neg')
-  if(!inverse.val||!image)return neg.replaceChildren()
-  if(!neg.firstChild){
-    if(image.onload)return // wait for the base bitmap before sampling it
-    const panels=protectedPanels(image),W=image.width.baseVal.value,H=image.height.baseVal.value
-    el('rect',{width:W,height:H,fill:'white'},neg)
-    for(const rect of panels)el('rect',{...rect,fill:'black'},neg)
-  }
-}
+const {applyFilter,preview}=XkImage(root,inverse,el)
 function toggleFilter(){
   fade(()=>{inverse.val=!inverse.val;localStorage.xkInverse=inverse.val?'1':'';applyFilter()})
 }
