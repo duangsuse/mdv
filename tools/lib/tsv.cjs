@@ -14,22 +14,35 @@ const rel = f => path.relative(process.cwd(), f) || f
 const slots = s => (s.match(/\{\}/g) || []).length
 const name = f => path.basename(f, '.tsv')
 
-// [{ lit, key, sloc: ['file:line', …] }] in order of first appearance; a parse error is returned in `bad`
-const scan = files => { const byLit = new Map(), bad = []
-  for (const file of files) { let progs; try { progs = programs(file) } catch (e) { bad.push({ file, line: 1, col: 1, msg: e.message }); continue }
-    for (const src of progs) { let ast; try { ast = parse(src) } catch (e) { bad.push({ file, line: e.loc?.line || 1, col: (e.loc?.column ?? 0) + 1, msg: e.message.replace(/ \(\d+:\d+\)$/, '') }); continue }
-      walk(ast, n => { if (n.type !== 'TaggedTemplateExpression' || n.tag.type !== 'Identifier' || n.tag.name !== 'T') return
-        const lit = n.quasi.quasis.map(q => q.value.cooked ?? q.value.raw).join('{}'), at = `${rel(file)}:${n.loc.start.line}`
-        if (!byLit.has(lit)) byLit.set(lit, { lit, key: hash(lit), sloc: [] })
-        const e = byLit.get(lit); if (!e.sloc.includes(at)) e.sloc.push(at) }) } }
+// the T literals of one file: { found: [{ lit, at: 'file:line' }], bad } (a parse error is returned in `bad`)
+const scanFile = file => { const found = [], bad = []; let progs
+  try { progs = programs(file) } catch (e) { return { found, bad: [{ file, line: 1, col: 1, msg: e.message }] } }
+  for (const src of progs) { let ast; try { ast = parse(src) } catch (e) { bad.push({ file, line: e.loc?.line || 1, col: (e.loc?.column ?? 0) + 1, msg: e.message.replace(/ \(\d+:\d+\)$/, '') }); continue }
+    walk(ast, n => { if (n.type !== 'TaggedTemplateExpression' || n.tag.type !== 'Identifier' || n.tag.name !== 'T') return
+      found.push({ lit: n.quasi.quasis.map(q => q.value.cooked ?? q.value.raw).join('{}'), at: `${rel(file)}:${n.loc.start.line}` }) }) }
+  return { found, bad } }
+// [{ lit, key, sloc: ['file:line', …] }] in order of first appearance; `cache` (file → scanFile) lets one run read every file once
+const scan = (files, cache = new Map()) => { const byLit = new Map(), bad = []
+  for (const file of files) { let r = cache.get(file); if (!r) cache.set(file, r = scanFile(file)); bad.push(...r.bad)
+    for (const { lit, at } of r.found) { if (!byLit.has(lit)) byLit.set(lit, { lit, key: hash(lit), sloc: [] })
+      const e = byLit.get(lit); if (!e.sloc.includes(at)) e.sloc.push(at) } }
   return { lits: [...byLit.values()], bad } }
 
-// the language files: those named, else every *.tsv in the working directory and under the given folders (no node_modules / dot dirs)
+// the language files: those named, else every *.tsv in the working directory and under the given folders (no node_modules / dot dirs).
+// A *.tsv whose first line starts with # is some other table (a comic's layout sidecar, say), never a language file: skipped (`--lang=` still names one explicitly).
+const other = f => fs.readFileSync(f, 'utf8').startsWith('#')
 const findLangs = paths => { const out = new Set(), go = (p, deep) => { let st; try { st = fs.statSync(p) } catch { return }
-    if (!st.isDirectory()) { if (p.endsWith('.tsv')) out.add(path.resolve(p)); return }
+    if (!st.isDirectory()) { if (p.endsWith('.tsv') && !other(p)) out.add(path.resolve(p)); return }
     for (const e of fs.readdirSync(p, { withFileTypes: true })) { if (/^(node_modules|\..*)$/.test(e.name)) continue
-      const f = path.join(p, e.name); if (e.isDirectory()) { if (deep) go(f, deep) } else if (e.name.endsWith('.tsv')) out.add(path.resolve(f)) } }
+      const f = path.join(p, e.name); if (e.isDirectory()) { if (deep) go(f, deep) } else if (e.name.endsWith('.tsv') && !other(f)) out.add(path.resolve(f)) } }
   go('.', false); paths.forEach(p => go(p, true)); return [...out].map(rel).sort() }
+
+// A language file serves the sources beside it and below it, except those a nearer file of the same name serves (lab/webp/en.tsv serves the comic page, ./en.tsv the rest): language file → its sources.
+const owners = (langs, srcs) => { const dirs = langs.map(f => ({ f, name: path.basename(f), dir: path.dirname(path.resolve(f)) + path.sep })), out = new Map(langs.map(f => [f, []]))
+  for (const s of srcs) { const a = path.resolve(s), best = new Map()
+    for (const d of dirs) if (a.startsWith(d.dir) && d.dir.length > (best.get(d.name)?.dir.length ?? -1)) best.set(d.name, d)
+    for (const d of best.values()) out.get(d.f).push(s) }
+  return out }
 
 // the rows of a language file: [{ key, disp, lit }] (CRLF and blank lines tolerated); `err` when the header is not key⇥disp⇥lit
 const readLang = f => { const lines = fs.readFileSync(f, 'utf8').split('\n').map(l => l.replace(/\r$/, '')).filter(l => l.trim())
@@ -49,16 +62,16 @@ const sync = (rows, lits, drop) => { const used = new Set(lits.map(l => l.lit)),
 const todo = (rows, lits) => { const have = new Map(rows.map(r => [r.lit, r])); return lits.filter(l => !have.get(l.lit)?.disp) }
 
 // ---- the command ----
-// tsv [files / folders]   list the literals: key⇥lit⇥file:line… (+ ⇥!<langs> that lack it); then problems: untranslated, unused rows, stale keys. Exit 1 on any; untranslated ones end with a note for the AI.
+// tsv [files / folders]   list the literals (a language file is compared with its own sources only, see owners): key⇥lit⇥file:line… (+ ⇥!<langs> that lack it); then problems: untranslated, unused rows, stale keys. Exit 1 on any; untranslated ones end with a note for the AI.
 //   --todo  only the untranslated · --lang=a.tsv,b.tsv  only these language files · --write  sync the files (see sync) · --json
-const tsv = (files, o, args = []) => { const srcs = files.filter(f => !f.endsWith('.tsv')), { lits, bad } = scan(srcs), problems = bad.map(b => `${b.file}:${b.line}:${b.col}: ${b.msg}`), out = [], data = { lits, langs: {}, problems }
+const tsv = (files, o, args = []) => { const srcs = files.filter(f => !f.endsWith('.tsv')), cache = new Map(), { lits, bad } = scan(srcs, cache), problems = bad.map(b => `${b.file}:${b.line}:${b.col}: ${b.msg}`), out = [], data = { lits, langs: {}, problems }
   const seen = new Map(); for (const l of lits) { const o2 = seen.get(l.key); if (o2) problems.push(`key collision ${l.key}: ${JSON.stringify(o2)} / ${JSON.stringify(l.lit)}`); seen.set(l.key, l.lit) }
-  const langs = typeof o.lang === 'string' ? o.lang.split(',') : [...new Set([...files.filter(f => f.endsWith('.tsv')).map(rel), ...findLangs(args)])]
-  const lacks = new Map(lits.map(l => [l.lit, []])), tail = [], fixes = []
+  const langs = typeof o.lang === 'string' ? o.lang.split(',') : [...new Set([...files.filter(f => f.endsWith('.tsv') && !other(f)).map(rel), ...findLangs(args)])]
+  const lacks = new Map(lits.map(l => [l.lit, []])), tail = [], fixes = [], mine = owners(langs, srcs)
   for (const f of langs) { let r; try { r = readLang(f) } catch (e) { problems.push(`${f}: ${e.message}`); continue }
     if (r.err) { problems.push(r.err); continue }
-    const s = sync(r.rows, lits, !!o.write), d = data.langs[f] = { missing: todo(r.rows, lits).map(l => l.lit), notes: s.notes }
-    if (o.write) { const text = lang(s.rows); if (text !== fs.readFileSync(f, 'utf8')) fs.writeFileSync(f, text); fixes.push(`${f}: ${s.notes.length ? s.notes.join('; ') : 'unchanged'}`); r.rows = s.rows; d.missing = todo(s.rows, lits).map(l => l.lit) }
+    const own = scan(mine.get(f), cache).lits, s = sync(r.rows, own, !!o.write), d = data.langs[f] = { missing: todo(r.rows, own).map(l => l.lit), notes: s.notes }
+    if (o.write) { const text = lang(s.rows); if (text !== fs.readFileSync(f, 'utf8')) fs.writeFileSync(f, text); fixes.push(`${f}: ${s.notes.length ? s.notes.join('; ') : 'unchanged'}`); r.rows = s.rows; d.missing = todo(s.rows, own).map(l => l.lit) }
     else { for (const n of s.notes) if (!n.startsWith('added')) problems.push(`${f}: ${n}`); for (const lit of s.unused) problems.push(`unused/${f}: ${lit}`) }
     for (const x of r.rows) if (x.disp && slots(x.disp) !== slots(x.lit)) problems.push(`slots/${f}: ${x.lit} → ${x.disp}`)
     for (const lit of d.missing) lacks.get(lit)?.push(name(f)) }
@@ -70,11 +83,11 @@ const tsv = (files, o, args = []) => { const srcs = files.filter(f => !f.endsWit
 
 // --watch: stay open while a person edits the *.tsv (the disp column): keys are recomputed and a row is added for each new literal in the sources, on every save. Unused rows are left alone. Ctrl-C ends.
 const watch = (resolve, o, args) => { let timer, last = ''
-  const pass = () => { const { files } = resolve(), srcs = files.filter(f => !f.endsWith('.tsv')), { lits } = scan(srcs), langs = typeof o.lang === 'string' ? o.lang.split(',') : findLangs(args), say = []
+  const pass = () => { const { files } = resolve(), srcs = files.filter(f => !f.endsWith('.tsv')), cache = new Map(), langs = typeof o.lang === 'string' ? o.lang.split(',') : findLangs(args), mine = owners(langs, srcs), say = []
     for (const f of langs) { let r; try { r = readLang(f) } catch { continue } if (r.err) { say.push(r.err); continue }
-      const s = sync(r.rows, lits, false), text = lang(s.rows)
+      const own = scan(mine.get(f), cache).lits, s = sync(r.rows, own, false), text = lang(s.rows)
       if (text !== fs.readFileSync(f, 'utf8')) { fs.writeFileSync(f, text); say.push(...s.notes.filter(n => !n.startsWith('unused')).map(n => `${f}: ${n}`)) }
-      const open = todo(s.rows, lits).length; say.push(`${f}: ${open ? open + ' untranslated' : 'complete'}`) }
+      const open = todo(s.rows, own).length; say.push(`${f}: ${open ? open + ' untranslated' : 'complete'}`) }
     const msg = say.join('\n'); if (msg !== last) console.log(msg), last = msg }
   const again = () => { clearTimeout(timer); timer = setTimeout(() => { try { pass() } catch (e) { console.error(e.message) } }, 250) }
   const dirs = new Set([process.cwd(), ...args.map(a => path.resolve(a)).filter(a => fs.existsSync(a)).map(a => fs.statSync(a).isDirectory() ? a : path.dirname(a)), ...(typeof o.lang === 'string' ? o.lang.split(',').map(f => path.dirname(path.resolve(f))) : [])])

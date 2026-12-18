@@ -5,22 +5,36 @@
 <title>漫画排字</title>
 <style>
 body{margin:1em auto;max-width:880px;padding:0 10px;font:15px/1.6 system-ui;color:#222}
+/* the comic's filter turns paper black, so the page around it follows (canvas included, for overscroll) */
+html.night{color-scheme:dark;background:#000}html.night body{color:#ddd}
+html.night button:hover,html.night button:focus-visible,html.night .active,html.night .menu summary:hover,html.night .menu[open] summary{background:#2a3350}
+html.night small,html.night footer .tip,html.night .num{color:#999}html.night output{color:#c9a}
 button,input{font:inherit;color:inherit}button{background:none;border:0;cursor:pointer;padding:.2em .45em}
 button:hover,button:focus-visible,.active{background:#e8efff;border-radius:5px}
 nav,footer{text-align:center;margin:1em auto}footer .tip{color:#555;margin-bottom:.6em}output{display:block;color:#655;white-space:pre-wrap;overflow-wrap:anywhere}
 body.drop{outline:3px dashed royalblue}dialog{width:min(520px,85vw);padding:12px;border:1px solid #ccc;border-radius:12px;box-shadow:0 10px 40px #0002}
 dialog::backdrop{background:#0004}input{width:100%;padding:8px;box-sizing:border-box;border:1px solid #aaa;border-radius:6px}
-.results{max-height:50vh;overflow:auto}.results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}
+.results{max-height:50vh;overflow:auto}.results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}.results .more{padding-left:1.5em}
 .menu{display:inline-block;position:relative}.menu summary{display:inline-block;cursor:pointer;padding:.2em .45em;list-style:none;user-select:none}
 .menu summary::-webkit-details-marker{display:none}.menu summary:hover,.menu[open] summary{background:#e8efff;border-radius:5px}
-.panel{position:absolute;z-index:5;top:100%;left:50%;translate:-50% 4px;width:max-content;max-width:90vw;padding:10px 14px;text-align:left;background:#fff;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 24px #0003}
+.panel{position:absolute;z-index:5;top:100%;left:50%;translate:-50% 4px;width:max-content;max-width:90vw;padding:10px 14px;text-align:left;background:Canvas;color:CanvasText;border:1px solid #ccc;border-radius:10px;box-shadow:0 6px 24px #0003}
+.timer .panel{left:0;translate:0 4px}
+.timer .panel div{display:flex;gap:.6em}
+.mark{font-size:.75em;font-weight:700;color:var(--c);text-decoration:double underline;text-underline-offset:.2em}.m1{--c:#e8590c}.m2{--c:#7048e8}
+html.night .m1{--c:#ffa94d}html.night .m2{--c:#b197fc}
 .panel label{display:flex;align-items:center;justify-content:space-between;gap:1.5em;margin:.4em 0}
-.panel select{font:inherit;padding:4px;max-width:14em;border:1px solid #aaa;border-radius:6px;background:#fff}
+.panel select{font:inherit;padding:4px;max-width:14em;border:1px solid #aaa;border-radius:6px;background:Canvas;color:CanvasText}
 .panel input[type=text]{width:20em;padding:4px 6px}.panel input[type=color]{width:3.5em;height:2em;padding:2px;cursor:pointer}.panel button{display:block;margin-top:.6em}
 small{color:#777;font-weight:400;margin-left:.6em}.grid{columns:250px 3;margin:8px 0;padding-left:1em;border-left:2px solid #def}
 .grid>div{break-inside:avoid;overflow-wrap:anywhere}.grid button{text-align:left}.grid .expanded{column-span:all}
 .num{display:inline-block;min-width:6ch;color:#888}main{display:block}
 main{view-transition-name:comic}
+.sel-bar{position:fixed;z-index:20;left:0;right:0;bottom:0;height:72px;display:flex;background:Canvas;color:CanvasText;border-top:1px solid #8886;box-shadow:0 -4px 16px #0003}
+.sel-bar[hidden]{display:none}
+.sel-top{bottom:auto;top:0;height:56px;font-size:1.5em;border-top:0;border-bottom:1px solid #8886;box-shadow:0 4px 16px #0003}
+.marks{margin:.4em 0}.marks small{display:block;margin:0}
+.sel-bar>div{flex:1;display:grid;place-items:center;border-left:1px solid #8884;transition:background .12s}.sel-bar>div:first-child{border-left:0}
+.sel-bar>.hot{background:#2563eb;color:#fff}
 ::view-transition-group(comic){animation-duration:.25s}
 </style>
 <nav></nav><section></section><main></main><footer></footer>
@@ -29,9 +43,11 @@ main{view-transition-name:comic}
 :where(svg){font:16px sans-serif;text-anchor:middle}
 .xk-marquee{position:absolute;pointer-events:none;box-sizing:border-box;border:1px solid #2563eb;background:#2563eb22;opacity:1;transition:opacity .4s ease-out}
 .xk-marquee.out{opacity:0}
-:where(#s){display:block;width:100%;user-select:none;-webkit-user-select:none}
+:where(#s){display:block;width:100%;isolation:isolate;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+/* bitmaps are backdrop only: never a hit target, so no image context menu / long-press callout / native image drag competes with text selection */
+:where(#s) image{pointer-events:none}
 :where(#s) text{paint-order:stroke;stroke:#fff0;stroke-width:5px;stroke-linejoin:round;transition:fill .25s,stroke .25s}
-:where(#s) text.sel{fill:var(--xk-sel,var(--xk-accent));stroke:var(--xk-sel-halo,var(--xk-halo))}
+:where(#s) text.sel{fill:var(--xk-sel,var(--xk-accent));stroke:var(--xk-sel-halo,var(--xk-halo));-webkit-user-drag:element}
 :where(#s) .nut{fill:var(--xk-accent);text-decoration:underline dotted;cursor:pointer}
 :where(.xk-scroll){width:100%;height:100%;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 :where(.xk-nut){position:absolute;z-index:2;box-sizing:border-box;max-width:min(24em,calc(100vw - 16px));padding:.6em .8em;background:white;border:1px solid #d4d4d4;border-radius:8px;box-shadow:0 4px 16px #0002;line-height:1.6;text-align:left}
@@ -52,11 +68,29 @@ main{view-transition-name:comic}
 <style id="xk-css"></style>
 <style id="xk-user"></style>
 <svg id="s">
-<defs><filter id="negative" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%"></filter></defs>
-<g id="v"></g></svg>
+<g id="v"></g><g id="neg" style="mix-blend-mode:difference;pointer-events:none"></g></svg>
 <div id="nut" class="xk-nut" hidden></div></template>
 <script src="../../vendor/zip-native.min.js"></script>
 <script>
+// ---- i18n: T`中文${n}` looks the text up in <lang>.tsv beside this page ({} stands for a ${} slot; Chinese is the source language); a missing file, key or translation shows the literal.
+// ?lang= (default: the browser's language) picks <lang>.tsv beside this page, then its short form (en-US → en). A row is key⇥disp⇥lit under that header, looked up by lit; \\ \n \t escape.
+// Only text the reader shows in its normal flows (opening a source, the nav buttons and settings, search, dragging a selection) goes through T; text for the comic's author or an agent (TSV syntax errors, the sidecar skeleton, the agent prompt, console warnings) is a plain English literal.
+// `node tools/fira-js tsv lab/webp` lists the literals of this page and keeps the keys of lab/webp/<lang>.tsv right (that file serves this page, the project's own <lang>.tsv does not).
+// The dictionary is read by loadLang(), the first statement of the module below: this script only calls T from functions, the module may call it anywhere after that line.
+const dict=new Map()
+const T=(parts,...vals)=>{const lit=parts.join('{}');let i=0;return(dict.get(lit)??lit).replace(/\{\}/g,()=>vals[i++])}
+async function loadLang(){
+  const want=new URLSearchParams(location.search).get('lang')||navigator.language
+  if(want.split('-')[0]==='zh')return
+  for(const l of new Set([want,want.split('-')[0]])){
+    const r=await fetch(l+'.tsv').catch(()=>null);if(!r?.ok)continue
+    for(const row of(await r.text()).split('\n').slice(1)){
+      const[,disp,lit]=row.replace(/\r$/,'').split('\t').map(c=>c.replace(/\\([\\nt])/g,(_,x)=>x==='n'?'\n':x==='t'?'\t':'\\'))
+      if(disp&&lit)dict.set(lit,disp)
+    }
+    document.documentElement.lang=l;return
+  }
+}
 // ---- File access layer. Every way pages come in (folder, dropped files, zip/cbz, zip URL, GitHub repo) ends as the same page list:
 //   page = {name, stem, path, names:[webp, tsv, css, parts.webp], source:{dir, read(name) -> Blob|null}}
 // `dir` is a writable FileSystemDirectoryHandle or null (read-only). Zip support needs the `zip` global (vendor/zip-native);
@@ -64,7 +98,7 @@ main{view-transition-name:comic}
 const XkFS=(()=>{
   'use strict'
   const hasZip=()=>typeof zip!=='undefined'
-  const NOZIP='未加载 zip 模块（vendor/zip-native.min.js），无法读取 zip / cbz'
+  const nozip=()=>T`未加载 zip 模块（vendor/zip-native.min.js），无法读取 zip / cbz`
   const isPage=name=>/\.webp$/i.test(name)&&! /\.parts\.webp$/i.test(name)
   const archive=name=>/\.(zip|cbz)$/i.test(name)
   function folder(files,dir){
@@ -83,7 +117,7 @@ const XkFS=(()=>{
     })
   }
   async function unzip(source,path){
-    if(!hasZip())throw Error(NOZIP)
+    if(!hasZip())throw Error(nozip())
     const reader=new zip.ZipReader(source,{useWebWorkers:false})
     const files=new Map()
     try{
@@ -102,7 +136,7 @@ const XkFS=(()=>{
         const read=()=>item.kind==='file'?item.getFile():item
         if(!archive(name))files.set(name,read)
         else if(hasZip())out.push(...await unzip(new zip.BlobReader(await read()),path+name))
-        else console.warn(NOZIP+'：已跳过 '+name)
+        else console.warn('zip module not loaded, skipped '+name)
       }
     }
     return [...pages(files,path,dir),...out]
@@ -138,13 +172,13 @@ const XkFS=(()=>{
   // ---- docRoot: a remote zip/cbz, or a GitHub repository listed through its API ----
   // Range requests keep a big zip lazy; servers without Range/CORS support fall back to one full download.
   async function zipUrl(spec){
-    if(!hasZip())throw Error(NOZIP)
+    if(!hasZip())throw Error(nozip())
     const url=new URL(spec,location.href).href
     const name=decodeURIComponent(url.split(/[?#]/)[0].split('/').pop())
     try{return await unzip(new zip.HttpRangeReader(url),name)}
     catch{
       const r=await fetch(url)
-      if(!r.ok)throw Error(`下载失败 ${r.status} ${url}`)
+      if(!r.ok)throw Error(T`下载失败 ${r.status} ${url}`)
       return unzip(new zip.BlobReader(await r.blob()),name)
     }
   }
@@ -156,16 +190,16 @@ const XkFS=(()=>{
   }
   async function githubPages({owner,repo,ref,dir}){
     const r=await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`,{headers:{Accept:'application/vnd.github+json'}})
-    if(!r.ok)throw Error(r.status===404?`找不到 GitHub 仓库或分支 ${owner}/${repo}@${ref}`:r.status===403||r.status===429?'GitHub API 请求过于频繁，稍后再试':`GitHub API ${r.status}`)
+    if(!r.ok)throw Error(r.status===404?T`找不到 GitHub 仓库或分支 ${owner}/${repo}@${ref}`:r.status===403||r.status===429?T`GitHub API 请求过于频繁，稍后再试`:`GitHub API ${r.status}`)
     const tree=await r.json()
-    if(tree.truncated)throw Error('仓库文件过多，GitHub API 列表被截断')
+    if(tree.truncated)throw Error(T`仓库文件过多，GitHub API 列表被截断`)
     const prefix=dir&&dir+'/',files=new Map()
     for(const {type,path} of tree.tree){
       if(type!=='blob'||!path.startsWith(prefix)||!/\.(webp|tsv|css)$/i.test(path))continue
       const raw=`https://raw.githubusercontent.com/${owner}/${repo}/${encodeURIComponent(ref)}/${path.split('/').map(encodeURIComponent).join('/')}`
       files.set(path.slice(prefix.length),async()=>{
         const f=await fetch(raw)
-        if(!f.ok)throw Error(`读取失败 ${f.status} ${path}`)
+        if(!f.ok)throw Error(T`读取失败 ${f.status} ${path}`)
         const b=await f.blob()
         return /\.webp$/i.test(path)?new Blob([b],{type:'image/webp'}):b
       })
@@ -176,13 +210,15 @@ const XkFS=(()=>{
     const s=spec.trim(),g=parseGithub(s)
     if(g)return githubPages(g)
     if(/\.(zip|cbz)$/i.test(s.split(/[?#]/)[0]))return zipUrl(s)
-    return Promise.reject(Error('docRoot 须为 .zip / .cbz 链接，或 gh:用户/仓库[@分支][/子目录]'))
+    return Promise.reject(Error(T`docRoot 须为 .zip / .cbz 链接，或 gh:用户/仓库[@分支][/子目录]`))
   }
   return {isPage,archive,hasZip,pages,collect,entry,remembered,openRoot}
 })()
 </script>
 <script type="module">
 import van from 'https://cdn.jsdelivr.net/npm/vanjs-core@1.6.2/src/van.min.js'
+await loadLang()
+document.title=T`漫画排字`
 const {button,div,span,input,dialog,small,output}=van.tags
 const root=document.querySelector('main').attachShadow({mode:'open'})
 root.append(document.querySelector('#reader').content.cloneNode(true))
@@ -193,11 +229,11 @@ class FormatError extends Error{}
 const tag=(u,o)=>String.fromCharCode(u[o],u[o+1],u[o+2],u[o+3]),u32=(u,o)=>(u[o]|u[o+1]<<8|u[o+2]<<16|u[o+3]<<24)>>>0,u24=(u,o)=>u[o]|u[o+1]<<8|u[o+2]<<16;
 const enc=new TextEncoder(),dec=new TextDecoder();
 function* chunks(u){
-  if(u.length<12||tag(u,0)!=='RIFF'||tag(u,8)!=='WEBP')throw new FormatError('base.webp 不是有效的 WebP 文件');
-  if(u32(u,4)+8!==u.length)throw new FormatError('base.webp 已损坏或不完整（RIFF 长度与文件大小不符）');
+  if(u.length<12||tag(u,0)!=='RIFF'||tag(u,8)!=='WEBP')throw new FormatError(T`base.webp 不是有效的 WebP 文件`);
+  if(u32(u,4)+8!==u.length)throw new FormatError(T`base.webp 已损坏或不完整（RIFF 长度与文件大小不符）`);
   for(let p=12;p+8<=u.length;){
     const n=u32(u,p+4);
-    if(p+8+n>u.length)throw new FormatError('base.webp 已损坏或不完整（块长度越界）');
+    if(p+8+n>u.length)throw new FormatError(T`base.webp 已损坏或不完整（块长度越界）`);
     yield[tag(u,p),u.subarray(p+8,p+8+n)];p+=8+n+(n&1);
   }
 }
@@ -206,7 +242,7 @@ function* chunks(u){
 function directory(b){
   const t=b.subarray(tag(b,0)==='Exif'?6:0), d=new DataView(t.buffer,t.byteOffset,t.length)
   const le=t[0]===73, u16=p=>d.getUint16(p,le), u32=p=>d.getUint32(p,le)
-  if((!le&&t[0]!==77)||t[1]!==t[0]||u16(2)!==42)throw new FormatError('无效 TIFF')
+  if((!le&&t[0]!==77)||t[1]!==t[0]||u16(2)!==42)throw new FormatError(T`无效 TIFF`)
   const start=u32(4), end=start+2+12*u16(start), next=u32(end), entries=new Map()
   for(let p=start+2;p<end;p+=12)entries.set(u16(p),t.subarray(p,p+12))
   return {t,le,start,next,entries,u32}
@@ -217,7 +253,7 @@ function readMeta(src){
     const get=id=>{
       const e=entries.get(id);if(!e)return ''
       const p=e.byteOffset-t.byteOffset,n=u32(p+4),a=n<=4?p+8:u32(p+8)
-      if(a+n>t.length)throw new FormatError('EXIF 数据越界')
+      if(a+n>t.length)throw new FormatError(T`EXIF 数据越界`)
       return dec.decode(t.subarray(a,a+n))
     }
     return {layout:get(TAG_LAYOUT),css:get(TAG_CSS)}
@@ -229,7 +265,7 @@ function imageInfo(u){
   let vp8x=null,img=null;
   for(const[f,b]of chunks(u)){if(f==='VP8X')vp8x=b;else if(!img&&(f==='VP8 '||f==='VP8L'))img=[f,b]}
   if(vp8x)return{w:u24(vp8x,4)+1,h:u24(vp8x,7)+1,flags:vp8x[0]};
-  if(!img)throw new FormatError('base.webp 中没有图像数据');
+  if(!img)throw new FormatError(T`base.webp 中没有图像数据`);
   const[f,b]=img;
   if(f==='VP8 ')return{w:(b[6]|b[7]<<8)&0x3fff,h:(b[8]|b[9]<<8)&0x3fff,flags:0};
   const v=u32(b,1);return{w:(v&0x3fff)+1,h:((v>>>14)&0x3fff)+1,flags:(v>>>28)&1?0x10:0};
@@ -284,7 +320,7 @@ function runs(n,filled){
   return out;
 }
 async function loadParts(blob){
-  let bmp;try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none'})}catch{throw new FormatError(`图块文件 无法解码`)}
+  let bmp;try{bmp=await createImageBitmap(blob,{premultiplyAlpha:'none'})}catch{throw new FormatError(T`图块文件 无法解码`)}
   const{width:W,height:H}=bmp,cx=new OffscreenCanvas(W,H).getContext('2d');
   cx.drawImage(bmp,0,0);bmp.close();
   const{data}=cx.getImageData(0,0,W,H),opaque=(x0,x1,y0,y1)=>{for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)if(data[(y*W+x)*4+3])return true;return false};
@@ -305,14 +341,14 @@ async function loadParts(blob){
 //   scroll⇥class⇥@x,y+WxH⇥@@row,col  scrollable viewport showing a parts tile; following @x,y are tile-relative
 // Skeleton for an image without layout: the commented header is only for the editable sidecar; comments never reach EXIF.
 const HEADER=`#xk 2
-# TAB 分隔；"|" = 换行；各列开头的空格忽略；末尾为空的列省略；# 开头为注释
-# =key⇥value                      元信息：canvas(宽x高) title label tip credit(可重复，可含 [文字](网址))
-# [^key]:⇥解释                    定义；任何文本里的 [:key] 显示为 key，点击展开解释（"|" = 换行）
-# @x,y[r圈数]⇥文本⇥样式           文本；r.50 = 半圈 = 180°，r-.25 = 逆时针 90°
-# ~textLength⇥文本⇥路径d⇥样式     沿路径的文本，属于当前 layer
-# 样式 = 空格分隔的记号：.类名  字号  字号/行距  /行距（行距默认 18）
-# layer⇥类名⇥@tx,ty⇥裁剪d         打开 <g>（裁剪可省）；单独一行 layer 回到根
-# scroll⇥类名⇥@x,y+宽x高⇥@@行,列  可滚动视口（底图像素），内容为 base.parts.webp 的图块；其后文本坐标相对图块；单独一行 layer 回到根
+# TAB-separated; "|" = line break; leading spaces of each column are ignored; trailing empty columns may be left out; lines starting with # are comments
+# =key⇥value                      meta: canvas(WxH) title label tip credit(repeatable, may contain [text](url))
+# [^key]:⇥explanation             definition; [:key] in any text shows as key, click to unfold the explanation ("|" = line break)
+# @x,y[rTURNS]⇥text⇥style         text; r.50 = half a turn = 180°, r-.25 = 90° counter-clockwise
+# ~textLength⇥text⇥path d⇥style   text along a path, belongs to the current layer
+# style = space-separated tokens: .class  size  size/leading  /leading (leading defaults to 18)
+# layer⇥class⇥@tx,ty⇥clip d       opens a <g> (clip optional); "layer\n" = returns root
+# scroll⇥class⇥@x,y+WxH⇥@@row,col scrollable viewport (base image pixels) showing a tile of base.parts.webp; the @x,y that follow are tile-relative; "layer\n" = returns root
 `
 // EXIF copy: keep the "#xk 2" version line, drop every other comment line
 const bare=s=>s.split(/\r?\n/).filter((l,i)=>!i||!/^\s*#/.test(l)).join('\n')
@@ -332,10 +368,10 @@ const RE={
 function parseLayout(source){
   const ops=[],defs=new Map(),refs=[],meta={credit:[]}
   let canvas,line
-  const bad=msg=>{throw new FormatError(`TSV 第 ${line} 行：${msg}`)}
-  const match=(re,v,what)=>re.exec(v??'')||bad(`无效${what} ${v??''}`)
+  const bad=msg=>{throw new FormatError(`TSV line ${line}: ${msg}`)}
+  const match=(re,v,what)=>re.exec(v??'')||bad(`invalid ${what} ${v??''}`)
   const text=s=>{
-    if(!s)bad('缺少文本')
+    if(!s)bad('missing text')
     for(const [,key] of s.matchAll(REF))refs.push([key,line])
     return s
   }
@@ -343,7 +379,7 @@ function parseLayout(source){
     const o={size:0,dy:18,cls:[]}
     for(const t of (s??'').split(' ')){
       if(!t)continue
-      const m=match(RE.token,t,'样式')
+      const m=match(RE.token,t,'style')
       if(m[1])o.cls.push(m[1])
       if(m[2])o.size=+m[2]
       if(m[3])o.dy=+m[3]
@@ -352,39 +388,39 @@ function parseLayout(source){
     return o
   }
   const rows=source.replace(/^\uFEFF/,'').split(/\r?\n/)
-  if(rows[0].trimEnd()!=='#xk 2'){line=1;bad('首行须为 #xk 2')}
+  if(rows[0].trimEnd()!=='#xk 2'){line=1;bad('the first line must be #xk 2')}
   for(const [i,s] of rows.entries()){
     line=i+1;if(/^\s*(#|$)/.test(s))continue
     const c=s.split('\t').map(x=>x.replace(/^ +/,'')),head=c[0]
     let m
     if(head==='=canvas'){
-      if(canvas)bad('重复 canvas')
-      m=match(RE.canvas,c[1],'画布');canvas={w:+m[1],h:+m[2]}
+      if(canvas)bad('duplicate canvas')
+      m=match(RE.canvas,c[1],'canvas');canvas={w:+m[1],h:+m[2]}
     }else if(head[0]==='='){
       const k=head.slice(1)
-      if(!META.has(k)||!c[1])bad(`无效元信息 ${head}`)
+      if(!META.has(k)||!c[1])bad(`invalid meta ${head}`)
       if(k==='credit')meta.credit.push(c[1]);else meta[k]=c[1]
     }else if(m=RE.def.exec(head)){
-      if(defs.has(m[1]))bad('重复脚注')
+      if(defs.has(m[1]))bad('duplicate footnote')
       defs.set(m[1],text(c[1]))
     }else if(head[0]==='@'){
-      m=match(RE.pos,head,'坐标')
+      m=match(RE.pos,head,'coordinates')
       ops.push({k:'text',x:+m[1],y:+m[2],rot:m[3]?m[3]*360:0,text:text(c[1]),...style(c[2])})
     }else if(head[0]==='~'){
-      m=match(RE.curve,head,'曲线')
-      if(!/^[Mm]/.test(c[2]??''))bad('曲线需要路径 d')
+      m=match(RE.curve,head,'curve')
+      if(!/^[Mm]/.test(c[2]??''))bad('a curve needs a path d')
       ops.push({k:'curve',len:+(m[1]||0),text:text(c[1]),d:c[2],...style(c[3])})
     }else if(head==='layer'){
       if(c.every((x,j)=>!j||!x)){ops.push({k:'root'});continue}
-      m=match(RE.xy,c[2],'坐标')
-      ops.push({k:'layer',cls:c[1]||bad('缺少类名'),tx:+m[1],ty:+m[2],clip:c[3]})
+      m=match(RE.xy,c[2],'coordinates')
+      ops.push({k:'layer',cls:c[1]||bad('missing class name'),tx:+m[1],ty:+m[2],clip:c[3]})
     }else if(head==='scroll'){
-      m=match(RE.port,c[2],'滚动区');const t=match(RE.tile,c[3],'图块')
-      ops.push({k:'scroll',cls:c[1]||bad('缺少类名'),x:+m[1],y:+m[2],w:+m[3],h:+m[4],row:+t[1],col:+t[2],line})
-    }else bad(`未知指令 ${head}`)
+      m=match(RE.port,c[2],'scroll area');const t=match(RE.tile,c[3],'tile')
+      ops.push({k:'scroll',cls:c[1]||bad('missing class name'),x:+m[1],y:+m[2],w:+m[3],h:+m[4],row:+t[1],col:+t[2],line})
+    }else bad(`unknown directive ${head}`)
   }
-  if(!canvas)bad('缺少 canvas')
-  for(const [key,n] of refs)if(!defs.has(key)){line=n;bad(`未定义 [:${key}]`)}
+  if(!canvas)bad('missing canvas')
+  for(const [key,n] of refs)if(!defs.has(key)){line=n;bad(`undefined [:${key}]`)}
   return {canvas,meta,defs,ops}
 }
 const el=(name,attrs,parent)=>parent.appendChild(S[name](attrs))
@@ -439,7 +475,7 @@ svg.addEventListener('click',e=>{const r=e.target.closest('.nut');if(r)openNut(r
 addEventListener('pointerdown',e=>{if(!nut.hidden&&!e.composedPath().includes(nut)&&!e.composedPath().some(n=>n.classList?.contains('nut')))closeNut()});
 
 // ---- pointer selection: marquee, or click = nearest text within 4em ----
-const sel=new Set();let items=[],drag=null;
+const sel=new Set();let items=[],drag=null,lifting=false;
 const setSel=(t,on)=>{t.classList.toggle('sel',on);on?sel.add(t):sel.delete(t)};
 const clear=()=>[...sel].forEach(t=>setSel(t,false));
 // page-coordinate rects of a text; textPath texts use per-glyph extents (their bbox spans the whole curve);
@@ -464,23 +500,116 @@ function onScrollbar(e){
   const r=p.getBoundingClientRect(),k=r.width/p.offsetWidth;
   return(e.clientX-r.left)/k>p.clientWidth||(e.clientY-r.top)/k>p.clientHeight;
 }
-svg.addEventListener('pointerdown',e=>{
-  if(e.button||e.pointerType==='touch'||e.target.closest('.nut')||onScrollbar(e))return;
-  svg.setPointerCapture(e.pointerId);
-  const base=e.shiftKey?new Set(sel):new Set();if(!e.shiftKey)clear();
+// Mouse/pen: press starts at once. Touch must keep scrolling the page, so a drag only becomes a marquee after a long press;
+// a short tap selects the nearest text, and moving before the hold ends is a scroll (selection untouched).
+const HOLD=350,SLOP=10;
+function begin(){
+  if(drag.base)return;
+  if(drag.armed)svg.setPointerCapture(drag.id); // not on a tap: its pointer is already released
+  drag.base=drag.shift?new Set(sel):new Set();if(!drag.shift)clear();
   const px=svg.getScreenCTM().a;
   items=[...svg.querySelectorAll('text')].map(t=>({t,rs:measure(t),em:parseFloat(getComputedStyle(t).fontSize)*px})).filter(i=>i.rs.length);
-  drag={x:e.pageX,y:e.pageY,box:null,base};
+}
+// ---- carrying the selection: dragging from an already selected text (mouse: move; touch: long press, then move) lifts it onto a bar of
+// drop zones at the bottom of the screen; releasing over a zone runs its action. Without the needed API (clipboard, share) the text goes to a dialog.
+// "|" inside a text is only where the drawing wraps. joined (the copy zone): the lines are glued back, with a space only between two ASCII words (not after a hyphen);
+// texts stay on their own lines either way
+const glue=s=>s.split('|').reduce((a,b)=>a+(/[\w.,;:!?)]$/.test(a)&&/^[\w(]/.test(b)?' ':'')+b)
+const selText=(joined=false)=>[...view.querySelectorAll('text')].filter(t=>sel.has(t)).map(t=>joined?glue(t.dataset.t):t.dataset.t.replaceAll('|','\n')).join('\n')
+const shown=van.tags.textarea({readonly:true,rows:6,style:'width:100%;box-sizing:border-box;font:inherit'})
+// the search button looks up what is selected in the box, else all of it, in the same search as Ctrl+K
+const searchShown=()=>{const q=(shown.value.slice(shown.selectionStart,shown.selectionEnd)||shown.value).replace(/\s+/g,' ').trim();shower.close();field.value=q;search()}
+// the link button copies the same words the search button would use (the part selected in the box, else all of it)
+const picked=()=>shown.value.slice(shown.selectionStart,shown.selectionEnd)||shown.value
+const linkDone=van.state(false)
+async function copyLink(){
+  const h=fragHash(picked());if(!h)return
+  const url=shareURL(h)
+  try{await navigator.clipboard.writeText(url);linkDone.val=true;setTimeout(()=>linkDone.val=false,1200)}
+  catch{shown.value=url;shown.select()}
+}
+const google=()=>{const q=picked().replace(/\s+/g,' ').trim();if(q)open('https://www.google.com/search?q='+encodeURIComponent(q),'_blank','noopener')}
+const shower=dialog(shown,button({onclick:searchShown},T`搜索`),button({onclick:google},T`谷歌搜索`),button({onclick:copyLink},()=>linkDone.val?T`已复制`:T`复制链接`))
+const showText=s=>{shown.value=s;shower.showModal();shown.select()}
+const copyText=async s=>{try{await navigator.clipboard.writeText(s);status.val=T`已复制`}catch{showText(s)}}
+// ---- remembered positions: per file name, at most 8 numbers in all; ❶ is always the top of the page, ❷… are the remembered ones.
+// A position is the text fragment of the selection (the same start[,end] pair as a #:~:text= link), so jumping reuses the link logic and survives resizes. The top bar shows the numbers while carrying; releasing over one scrolls there.
+const NUMS=[...'❶❷❸❹❺❻❼❽'],POSKEY='xkMarks'
+const marks=van.state([]) // [{f:[start,end?], t}] of the current page
+const allMarks=()=>{try{return JSON.parse(localStorage[POSKEY]||'{}')}catch{return{}}}
+function setMarks(list){
+  const path=current.val?.path;if(!path)return
+  marks.val=list
+  const all=allMarks();list.length?all[path]=list:delete all[path]
+  Object.keys(all).length?localStorage[POSKEY]=JSON.stringify(all):localStorage.removeItem(POSKEY)
+}
+function remember(){
+  if(marks.val.length+1>=NUMS.length)return
+  const text=selText(),f=fragParts(text);if(!f)return
+  if(marks.val.some(m=>m.f.join('\0')===f.join('\0')))return
+  setMarks([...marks.val,{f,t:text.replace(/\s+/g,' ').slice(0,12)}])
+  status.val=T`已记住为 ${NUMS[marks.val.length]}`
+}
+const jump=i=>{
+  const m=marks.val[i-1]
+  if(!m)return scrollTo({top:0,behavior:'smooth'})
+  if(!reveal([m.f],true))status.val=T`找不到该位置的文字`
+}
+const ACTIONS=[
+  [T`复制`,()=>copyText(selText(true))],
+  [T`菜单`,()=>showText(selText())],
+  [()=>marks.val.length+1>=NUMS.length?T`位置已满，请在设置中删除`:T`记住此位置`,remember],
+]
+const bar=div({class:'sel-bar',hidden:true},...ACTIONS.map(([name])=>div(name)))
+const topBar=div({class:'sel-bar sel-top',hidden:true})
+van.add(document.body,bar,topBar,shower)
+// -> [bar, zone index] under the pointer, or null
+function zoneAt(e){
+  for(const b of [bar,topBar]){
+    const r=b.getBoundingClientRect(),n=b.children.length
+    if(e.clientY>=r.top&&e.clientY<=r.bottom)return [b,Math.min(n-1,Math.floor((e.clientX-r.left)/r.width*n))]
+  }
+  return null
+}
+function aim(e){
+  const z=zoneAt(e);for(const b of [bar,topBar])[...b.children].forEach((c,i)=>c.classList.toggle('hot',!!z&&z[0]===b&&i===z[1]))
+}
+// Native drag: a selected text is itself draggable (-webkit-user-drag:element), so the browser's own drag image is that text on a transparent
+// background. The bars then take drag events instead of pointer events (a drag start cancels the pointer).
+const endLift=()=>{lifting=false;bar.hidden=topBar.hidden=true}
+svg.addEventListener('dragstart',e=>{
+  if(e.shiftKey||!e.target.closest?.('text.sel'))return e.preventDefault() // shift + press extends the selection
+  e.dataTransfer.setData('text/plain',selText());e.dataTransfer.effectAllowed='copy'
+  lifting=true;topBar.replaceChildren(...[{t:T`屏顶`},...marks.val].map((m,i)=>div({title:m.t},NUMS[i])))
+  bar.hidden=topBar.hidden=false;aim(e)
+})
+svg.addEventListener('dragend',endLift)
+svg.addEventListener('pointerdown',e=>{
+  if(e.button||e.target.closest('.nut')||onScrollbar(e))return;
+  const touch=e.pointerType==='touch',chosen=!e.shiftKey&&!!e.target.closest('text.sel');
+  drag={x:e.pageX,y:e.pageY,box:null,base:null,id:e.pointerId,shift:e.shiftKey,touch,armed:!touch,pend:!touch&&chosen};
+  if(!touch){if(!drag.pend)begin();return}
+  if(!chosen)drag.timer=setTimeout(()=>{drag.armed=true;navigator.vibrate?.(10);begin()},HOLD); // a long press on a selected text is the browser's own drag
 });
+// once armed, the finger drags the marquee instead of the page (preventDefault is only honoured before a scroll has started)
+svg.addEventListener('touchmove',e=>{if(drag?.armed)e.preventDefault()},{passive:false});
+svg.addEventListener('contextmenu',e=>{if(drag?.touch)e.preventDefault()}); // the marquee long press must not also open the menu
 svg.addEventListener('pointermove',e=>{
   if(!drag)return;
+  if(drag.pend)return // mouse press on a selected text: a click, or the browser's own drag
+  if(!drag.armed){if(Math.hypot(e.pageX-drag.x,e.pageY-drag.y)>=SLOP){clearTimeout(drag.timer);drag=null}return}
   if(!drag.box){if(Math.hypot(e.pageX-drag.x,e.pageY-drag.y)<4)return;drag.box=document.querySelector('main').shadowRoot.appendChild(document.createElement('div'));drag.box.className='xk-marquee'}
   const l=Math.min(drag.x,e.pageX),r=Math.max(drag.x,e.pageX),t=Math.min(drag.y,e.pageY),b=Math.max(drag.y,e.pageY);
   Object.assign(drag.box.style,{left:l+'px',top:t+'px',width:r-l+'px',height:b-t+'px'});
   for(const i of items)setSel(i.t,drag.base.has(i.t)||i.rs.some(([a,c,d,f])=>a<r&&d>l&&c<b&&f>t));
 });
 const end=e=>{
-  if(!drag)return;const{box,base,x,y}=drag;drag=null;
+  if(!drag)return;clearTimeout(drag.timer);
+  // with a search keyword in the field, a plain click / tap on the comic (no marquee, no shift) reopens the result list, without focusing the field
+  // (opened from the click that follows: a modal opened in between would receive that click as a backdrop click and close at once)
+  if(e.type==='pointerup'&&(drag.touch?!drag.armed:!drag.box&&!drag.shift)&&field.value.trim()){drag=null;tapSearch=true;setTimeout(()=>tapSearch=false,600);return}
+  if(e.type==='pointerup')begin(); // a touch tap never armed: select now
+  const{box,base,x,y}=drag;drag=null;
   if(box){box.getBoundingClientRect();box.classList.add('out');Promise.allSettled(box.getAnimations().map(a=>a.finished)).then(()=>box.remove())}
   else if(e.type==='pointerup'){
     let best=null,bd=Infinity;
@@ -493,6 +622,8 @@ const end=e=>{
   }
   items=[];
 };
+let tapSearch=false
+svg.addEventListener('click',()=>{if(tapSearch){tapSearch=false;search(false)}})
 svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);
 addEventListener('keydown',e=>{if(e.key==='Escape'){clear();closeNut()}});
 // Ctrl+C also writes a text fragment (#:~:text=…) into the URL, so the address bar becomes a link to the copied words.
@@ -500,16 +631,20 @@ addEventListener('keydown',e=>{if(e.key==='Escape'){clear();closeNut()}});
 const frag=s=>encodeURIComponent(s).replaceAll('-','%2D')
 // Text fragments never match inside the shadow SVG, so the browser cannot restore them; resolve #:~:text=[prefix-,]start[,end][,-suffix] here.
 // The directive is hidden from location.hash but kept in the navigation entry URL. Cite escapes "-", so a literal "-" marks prefix/suffix.
+const decURI=s=>{try{return decodeURIComponent(s)}catch{return s}}
+const entryURL=performance.getEntriesByType('navigation')[0]?.name||'',hashAt=entryURL.indexOf('#')
+// the part of the hash before the directive, minus the "#" that separates them, names the page
+const linkHash=hashAt<0?'':entryURL.slice(hashAt+1)
+const linkFile=decURI(linkHash.split(':~:')[0].replace(/#$/,''))
 let pendingFrag=(()=>{
-  const url=performance.getEntriesByType('navigation')[0]?.name||'',i=url.indexOf(':~:'),out=[]
+  const i=entryURL.indexOf(':~:'),out=[]
   if(i<0)return out
-  const dec=s=>{try{return decodeURIComponent(s)}catch{return s}}
-  for(const d of url.slice(i+3).split('&')){
+  for(const d of entryURL.slice(i+3).split('&')){
     if(!d.startsWith('text='))continue
     let p=d.slice(5).split(',')
     if(p.length>1&&p[0].endsWith('-'))p.shift()
     if(p.length>1&&p.at(-1).startsWith('-'))p.pop()
-    out.push(p.slice(0,2).map(dec))
+    out.push(p.slice(0,2).map(decURI))
   }
   return out
 })()
@@ -527,23 +662,43 @@ function findFragment(list){
   }
   return hits
 }
+// [start] or [start,end] (first / last 30 characters of a long text), or null for blank text
+const fragParts=text=>{
+  const c=[...text.replace(/\s+/g,' ').trim()];if(!c.length)return null
+  return c.length>80?[c.slice(0,30).join(''),c.slice(-30).join('')]:[c.join('')]
+}
+const fragHash=text=>{const p=fragParts(text);return p?'#:~:text='+p.map(frag).join(','):''}
+// A text fragment only means something on its own page, so a link reads #<page path>#:~:text=… and, for a remote library, carries ?docRoot=.
+function shareURL(hash){
+  const u=new URL(location.href),path=current.val?.path
+  origin.val?u.searchParams.set('docRoot',origin.val):u.searchParams.delete('docRoot')
+  u.searchParams.delete('file')
+  u.hash=''
+  return u.href+(path?'#'+encodeURI(path).replaceAll('#','%23'):'')+hash
+}
+// Selects the texts a fragment list matches and scrolls to the first; false when nothing matches
+function reveal(list,smooth){
+  const hits=findFragment(list);if(!hits.size)return false
+  clear();hits.forEach(t=>setSel(t,true))
+  hits.values().next().value.scrollIntoView({block:'center',behavior:smooth?'smooth':'auto'})
+  return true
+}
 function cite(text){
-  const c=[...text.replace(/\s+/g,' ').trim()];if(!c.length)return
-  const d=c.length>80?frag(c.slice(0,30).join(''))+','+frag(c.slice(-30).join('')):frag(c.join(''))
-  history.replaceState(null,'',location.pathname+location.search+'#:~:text='+d)
+  const h=fragHash(text);if(h)history.replaceState(null,'',shareURL(h))
 }
 addEventListener('copy',e=>{
   if(picker.open)return
   let text=String(getSelection())
   if(!text&&sel.size){
-    text=[...view.querySelectorAll('text')].filter(t=>sel.has(t)).map(t=>t.dataset.t.replaceAll('|','\n')).join('\n')
+    text=selText()
     e.clipboardData.setData('text/plain',text);e.preventDefault()
   }
   if(text)cite(text)
 });
 // Sources expose lazy reads. Only directory entries can acquire write access.
-const library=van.state([]),current=van.state(null),status=van.state('拖入文件夹、WebP、CBZ 或 ZIP')
+const library=van.state([]),current=van.state(null),status=van.state(T`拖入文件夹、WebP、CBZ 或 ZIP`)
 const {isPage,archive,pages,collect,entry,remembered,openRoot}=XkFS
+van.derive(()=>{marks.val=(allMarks()[current.val?.path]||[]).filter(m=>m.f)})
 const origin=van.state('') // docRoot spec of the mounted library; '' for a local folder / files
 const compare=new Intl.Collator(undefined,{numeric:true}).compare
 const fail=e=>status.val=e.message
@@ -572,7 +727,7 @@ function wantTitle(p){
 async function buildIndex(){
   const token=++indexRun,list=library.val
   let failed=0,paint=performance.now()
-  progress.textContent='正在检索…'
+  progress.textContent=T`正在检索…`
   for(const p of list){
     if(token!==indexRun||!picker.open)return
     if(p.lines&&!p.source.dir)continue
@@ -580,17 +735,19 @@ async function buildIndex(){
     if(token!==indexRun)return
     if(performance.now()-paint>120){results();paint=performance.now()}
   }
-  if(token===indexRun){progress.textContent=failed?`${failed} 篇无法索引`:'';results()}
+  if(token===indexRun){progress.textContent=failed?T`${failed} 篇无法索引`:'';results()}
 }
-function choose(p){
+function choose({p,line}){
   const term=field.value.trim().toLowerCase()
   picker.close()
-  if(current.val===p&&session.stamp)locate(term)
-  else select(p,false,term)
+  if(current.val===p&&session.stamp)locate(term,line)
+  else select(p,false,term,undefined,line)
 }
-function locate(term){
+// the text of that very line if it is drawn, else the first text holding the term
+function locate(term,line){
   clear()
-  const hit=term&&[...view.querySelectorAll('text')].find(t=>t.dataset.t.replaceAll('|','').toLowerCase().includes(term))
+  const flat=t=>t.dataset.t.replaceAll('|','').toLowerCase(),texts=term?[...view.querySelectorAll('text')]:[]
+  const hit=texts.find(t=>line&&flat(t)===line.toLowerCase())||texts.find(t=>flat(t).includes(term))
   if(hit){setSel(hit,true);hit.scrollIntoView({block:'center'})}
   else scrollTo(0,0)
 }
@@ -600,32 +757,44 @@ function move(i){
   rows[active]?.classList.remove('active')
   active=(i+n)%n;rows[active].classList.add('active');rows[active].scrollIntoView({block:'nearest'})
 }
+const MAX_ROWS=300
 function results(reset=false){
-  const q=field.value.trim().toLowerCase(),prev=reset?null:hits[active]
+  const q=field.value.trim().toLowerCase(),prev=hits[active]
   hits=[]
   const rows=[]
   for(const p of library.val){
-    const line=q&&p.lines?.find(s=>s.toLowerCase().includes(q))
-    if(!line&&!(p.path+' '+(p.title||'')).toLowerCase().includes(q))continue
-    hits.push(p)
-    const row=button({onclick:()=>choose(p)},p.title||p.stem.split('/').pop(),small(p.path))
-    if(line){
-      const i=line.toLowerCase().indexOf(q),end=i+q.length
-      row.append(div(i>24?'…':'',line.slice(Math.max(0,i-24),i),van.tags.mark(line.slice(i,end)),line.slice(end,end+36),line.length>end+36?'…':''))
+    const lines=q&&p.lines?[...new Set(p.lines.filter(l=>l.toLowerCase().includes(q)))]:[]
+    if(!lines.length&&!(p.path+' '+(p.title||'')).toLowerCase().includes(q))continue
+    if(hits.length>=MAX_ROWS)break
+    // every matching line is a result of its own; the first row of a file carries its title and path
+    for(const [n,line] of (lines.length?lines:[null]).entries()){
+      const hit={p,line};hits.push(hit)
+      const row=button({onclick:()=>choose(hit),class:n?'more':''},n?'':[p.title||p.stem.split('/').pop(),small(p.path)])
+      if(line){
+        const i=line.toLowerCase().indexOf(q),end=i+q.length
+        row.append(div(i>24?'…':'',line.slice(Math.max(0,i-24),i),van.tags.mark(line.slice(i,end)),line.slice(end,end+36),line.length>end+36?'…':''))
+      }
+      rows.push(row)
     }
-    rows.push(row)
   }
   resultBox.replaceChildren(...rows)
-  if(!hits.length)resultBox.append('无结果')
-  move(Math.max(0,hits.indexOf(prev)))
+  if(!hits.length)resultBox.append(T`无结果`)
+  move(reset?0:Math.max(0,hits.findIndex(h=>h.p===prev?.p&&h.line===prev?.line)))
 }
-const field=input({type:'search',placeholder:'搜索文件、标题、正文或脚注',oninput:()=>results(true),onkeydown:e=>{
+const field=input({type:'search',placeholder:T`搜索文件、标题、正文或脚注`,oninput:()=>results(true),onkeydown:e=>{
   if(e.isComposing)return
   if(e.key==='Enter'&&hits[active])choose(hits[active])
   if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();move(active+(e.key==='ArrowDown'?1:-1))}
 }})
 const picker=dialog(field,progress,resultBox)
-function search(){picker.showModal();results(true);field.select();buildIndex()}
+// a click outside the box (backdrop; the dialog element itself covers its padding, so test the rect) closes it
+for(const d of [picker,shower])d.addEventListener('click',e=>{
+  if(e.target!==d)return
+  const r=d.getBoundingClientRect()
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()
+})
+// A tap on the comic opens the list without focusing the field (no on-screen keyboard): the dialog itself takes the focus.
+function search(focus=true){picker.tabIndex=-1;picker.showModal();results(true);if(focus)field.select();else picker.focus();buildIndex()}
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();search()}})
 function grid(items,prefix=''){
   const groups=new Map(),rows=[]
@@ -647,10 +816,10 @@ function grid(items,prefix=''){
 }
 function expand(label,list,prefix){
   const open=van.state(false)
-  const tip=()=>`${prefix||origin.val||'目录'} · ${list.length} 篇${prefix?'':'（Ctrl+K 搜索）'}`
+  const tip=()=>{const where=prefix||origin.val||T`目录`,n=list.length;return prefix?T`${where} · ${n} 篇`:T`${where} · ${n} 篇（Ctrl+K 搜索）`}
   return div({class:()=>open.val?'expanded':''},button({onclick:()=>open.val=!open.val,'aria-expanded':()=>String(open.val),title:tip},()=>open.val?'▾ ':'▸ ',label,small(list.length)),()=>open.val?grid(list,prefix):'')
 }
-van.add(document.querySelector('section'),()=>expand('目录',library.val,''))
+van.add(document.querySelector('section'),()=>expand(T`目录`,library.val,''))
 van.add(document.body,picker)
 // ---- layout -> SVG ----
 // appends text with [:key] references turned into <tspan class="nut">
@@ -670,6 +839,7 @@ const bulbs=new IntersectionObserver(es=>{
   if(calm())return;
   for(const e of es)if(e.isIntersecting)e.target.animate(BULB,{duration:800,easing:'linear'})
 },{threshold:.3})
+const xkFonts=document.head.appendChild(document.createElement('style'))
 function render(doc,css,url,parts){
   const{ops,canvas:{w:W,h:H},meta}=doc;
   const frag=document.createDocumentFragment();let cur=frag,nid=0;
@@ -683,7 +853,7 @@ function render(doc,css,url,parts){
       if(o.clip)clipped(cur,o.clip);
     }else if(o.k==='scroll'){
       const t=parts?.tiles[o.row]?.[o.col];
-      if(parts&&!t)throw new FormatError(`TSV 第 ${o.line} 行：图块文件中没有图块 @@${o.row},${o.col}（共 ${parts.tiles.length} 行：${parts.tiles.map(r=>r.length).join('/')} 列）`);
+      if(parts&&!t)throw new FormatError(`TSV line ${o.line}: no tile @@${o.row},${o.col} in the parts file (${parts.tiles.length} rows: ${parts.tiles.map(r=>r.length).join('/')} columns)`);
       if(t){
         const fo=el('foreignObject',{x:o.x,y:o.y,width:o.w,height:o.h},frag),port=fo.appendChild(div());
         port.className=('xk-scroll '+o.cls).trim();
@@ -713,12 +883,15 @@ function render(doc,css,url,parts){
     }
   }
   // Comic styles originally target the document root; here the reader is a shadow tree.
+  // @import / @font-face are ignored inside a shadow tree, so they are hoisted to the document.
+  const hoisted=[];
+  css=css.replace(/@import\s+(?:url\(\s*(["']?)(.*?)\1\s*\)|(["'])(.*?)\3)[^;]*;|@font-face\s*\{[^}]*\}/g,m=>{hoisted.push(m);return ''});
+  xkFonts.textContent=hoisted.sort((a,b)=>b.startsWith('@import')-a.startsWith('@import')).join('\n');
   $('xk-css').textContent=css.replaceAll(':root',':host');
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
-  view.removeAttribute('filter');
-  $('negative').replaceChildren();
+  $('neg').replaceChildren();
   view.replaceChildren(frag);
-  document.title=meta.title||'漫画排字';
+  document.title=meta.title||T`漫画排字`;
   svg.setAttribute('aria-label',meta.label||meta.title);
   document.querySelector("footer").replaceChildren(
     ...(meta.tip?[Object.assign(document.createElement('div'),{className:'tip',textContent:meta.tip})]:[]),
@@ -738,6 +911,9 @@ function linkify(parent,s){
 
 // Only commit a validated snapshot. An invalid edit leaves the previous drawing visible.
 let session,urls=[],mountId=0
+// Link parameters of this load: #<path> names the page a #:~:text= fragment belongs to; ?docRoot= opens that library without touching saved state.
+const params=new URLSearchParams(location.search)
+let linkPage=null,ephemeral=false,firstMount=true
 const sig=files=>files.map(f=>f&&`${f.lastModified}:${f.size}`).join('|')
 const snapshot=p=>Promise.all(p.names.map(p.source.read))
 // Updates of one session never overlap: polling, the final merge and the cleanup share a queue.
@@ -749,7 +925,7 @@ function release(s){
     if(!s.write)return
     s.stamp=null
     for(let i=0;i<3&&!s.stamp;i++)await update(s)
-    if(!s.stamp)throw Error('同步未完成，临时文件已保留')
+    if(!s.stamp)throw Error(T`同步未完成，临时文件已保留`)
     s.write=false
     for(const name of [...s.made]){
       await s.page.source.dir.removeEntry(name).catch(e=>{if(e.name!=='NotFoundError')throw e})
@@ -761,7 +937,7 @@ function release(s){
   return task
 }
 async function stop(s){
-  try{await release(s);if(session===s)status.val=s.page.path+' · 已停止同步，临时文件已删除'}
+  try{await release(s);if(session===s)status.val=T`${s.page.path} · 已停止同步，临时文件已删除`}
   catch(e){if(session===s)status.val=s.page.path+'：'+e.message}
 }
 async function save(s,name,data){
@@ -777,11 +953,11 @@ async function update(s){
   const {page:p,write}=s,files=await snapshot(p),stamp=sig(files)
   if(session!==s||stamp===s.stamp)return
   const [img,tsv,style,parts]=files
-  if(!img)throw Error('找不到 '+p.name)
+  if(!img)throw Error(T`找不到 ${p.name}`)
   const src=new Uint8Array(await img.arrayBuffer()),meta=readMeta(src),{w,h}=imageInfo(src)
   const layout=tsv?await tsv.text():meta.layout||`${HEADER}=canvas\t${w}x${h}\n`
   const css=style?await style.text():meta.css,doc=parseLayout(layout)
-  if(doc.canvas.w!==w||doc.canvas.h!==h)throw Error(`canvas 应为 ${w} × ${h}`)
+  if(doc.canvas.w!==w||doc.canvas.h!==h)throw Error(`canvas must be ${w} × ${h}`)
   const tiles=parts&&await loadParts(parts)
   if(session!==s)return
   const packed=bare(layout),changed=write&&(packed!==meta.layout||css!==meta.css)
@@ -791,11 +967,11 @@ async function update(s){
   const commit=()=>{
     if(session!==s)return
     render(doc,css,next[0],tiles)
-    const hits=pendingFrag.length?findFragment(pendingFrag):new Set()
+    const found=pendingFrag.length&&p===linkPage&&reveal(pendingFrag)
     pendingFrag=[] // only the first page that renders after load can honour the link
-    if(hits.size){clear();hits.forEach(t=>setSel(t,true));hits.values().next().value.scrollIntoView({block:'center'});delete s.y;delete s.term}
+    if(found){delete s.y;delete s.term}
     else if(s.y!=null){scrollTo(0,s.y);delete s.y;delete s.term} // restored reading position wins over the fresh-page scroll to top
-    else if(s.term!==undefined){locate(s.term);delete s.term}
+    else if(s.term!==undefined){locate(s.term,s.line);delete s.term}
     s.shown=true;savePos()
   }
   try{
@@ -816,13 +992,13 @@ async function update(s){
       const bytes=pack(src,packed,css)
       if(sig([await p.source.read(p.name)])!==sig([img])||session!==s)return
       await save(s,p.name,bytes)
-      if(session===s)status.val=p.path+' · 已写回 EXIF'
+      if(session===s)status.val=T`${p.path} · 已写回 EXIF`
       return // re-read the next snapshot, including any concurrent sidecar edits
     }
   }
   if(session!==s)return
   s.stamp=stamp
-  const mode=write?button({onclick:()=>stop(s),title:'停止同步：合并最后的修改，并删除临时的 TSV / CSS'},'正在同步（点击停止）'):!p.source.dir?'在读':button({onclick:translate,title:'开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词'},'在读')
+  const mode=write?button({onclick:()=>stop(s),title:T`停止同步：合并最后的修改，并删除临时的 TSV / CSS`},T`正在同步（点击停止）`):!p.source.dir?T`在读`:button({onclick:translate,title:T`开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词`},T`在读`)
   status.val=span(p.path+' · ',mode)
 }
 // ---- reading position: one global record (last page path + scroll), restored by mount() when that page exists ----
@@ -830,18 +1006,18 @@ const POS='xkPos'
 const readPos=()=>{try{return JSON.parse(localStorage[POS]||'null')}catch{return null}}
 function savePos(){
   const s=session // a page that is still loading would overwrite the record with its blank top
-  if(s?.shown&&s.page===current.val)localStorage[POS]=JSON.stringify({path:s.page.path,y:Math.round(scrollY)})
+  if(!ephemeral&&s?.shown&&s.page===current.val)localStorage[POS]=JSON.stringify({path:s.page.path,y:Math.round(scrollY)})
 }
 let posTimer
 addEventListener('scroll',()=>{clearTimeout(posTimer);posTimer=setTimeout(savePos,200)},{passive:true})
 addEventListener('pagehide',savePos)
 let picks=0
-async function select(page,write=false,term,y){
+async function select(page,write=false,term,y,line){
   const tok=++picks,prev=session,turn=current.val!==page
   seen.add(page)
-  if(prev?.write)try{await release(prev)}catch(e){window.alert('临时文件未清理：'+e.message)}
+  if(prev?.write)try{await release(prev)}catch(e){window.alert(T`临时文件未清理：${e.message}`)}
   if(tok!==picks)return
-  const s=session={page,write,turn,made:new Set(),term:term??(turn?'':undefined),y};current.val=page;status.val='读取 '+page.path
+  const s=session={page,write,turn,made:new Set(),term:term??(turn?'':undefined),line,y};current.val=page;status.val=T`读取 ${page.path}`
   do{
     try{await run(s)}catch(e){if(session===s){s.stamp=null;status.val=page.path+'：'+e.message}}
     if(!page.source.dir)return
@@ -849,36 +1025,39 @@ async function select(page,write=false,term,y){
   }while(session===s)
 }
 // root: the docRoot spec to persist ('' forgets it; undefined leaves it). The last opened source wins on the next start.
-async function mount(source,remember,root){
+async function mount(source,remember,root,temp=false){
   const id=++mountId
   try{
     const list=await source
     if(id!==mountId)return
-    if(!list.length)throw Error('没有可阅读的 WebP')
+    if(!list.length)throw Error(T`没有可阅读的 WebP`)
     picker.close();indexRun++;hits=[];field.value=''
     library.val=list.sort((a,b)=>compare(a.path,b.path));origin.val=root||'';seen.clear()
-    const pos=readPos(),start=list.find(p=>p.path===pos?.path)
-    select(start||list[0],false,undefined,start?pos.y:undefined)
+    ephemeral=temp
+    linkPage=firstMount&&linkFile&&list.find(p=>p.path===linkFile)||null;firstMount=false
+    if(!linkPage)pendingFrag=[] // a fragment without its file means nothing
+    const pos=temp||linkPage?null:readPos(),start=linkPage||list.find(p=>p.path===pos?.path)
+    select(start||list[0],false,undefined,pos&&start?pos.y:undefined)
     if(remember!==undefined)remembered(await remember).catch(e=>console.warn('未记住文件',e))
-    if(root!==undefined)root?localStorage.xkRoot=root:localStorage.removeItem('xkRoot')
+    if(root!==undefined&&!temp)root?localStorage.xkRoot=root:localStorage.removeItem('xkRoot')
   }catch(e){if(id===mountId)fail(e)}
 }
 // Best effort: the browser may cut the async merge/cleanup short; a leftover sidecar is harmless.
 addEventListener('pagehide',()=>{if(session?.write)release(session).catch(()=>{})})
 async function openDir(){
-  if(!window.showDirectoryPicker)return fail(Error('请用 Chrome / Edge 在 localhost 或 HTTPS 打开'))
+  if(!window.showDirectoryPicker)return fail(Error(T`请用 Chrome / Edge 在 localhost 或 HTTPS 打开`))
   try{const dir=await showDirectoryPicker();mount(collect(dir.values(),'',dir),dir,'')}
   catch(e){if(e.name!=='AbortError')fail(e)}
 }
 async function translate(){
   const p=current.val,dir=p?.source.dir
-  if(!dir)return fail(Error('请先打开或拖入真实文件夹，单文件和压缩包不能写入同级文件'))
+  if(!dir)return fail(Error(T`请先打开或拖入真实文件夹，单文件和压缩包不能写入同级文件`))
   try{
-    if(await dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('未授权写入')
+    if(await dir.requestPermission({mode:'readwrite'})!=='granted')throw Error(T`未授权写入`)
     if(current.val!==p)return
     select(p,true)
-    const prompt=`翻译 ${p.path}。阅读器监听同目录 ${p.names[1]} 和 ${p.names[2]}，保存即自动合并到 WebP。不要修改图片。先确认目标语言。只改正文、脚注和标题，必要时调整字号行距和字体。TSV 首行 #xk 2，每行以首列标记类型，列用 TAB 分隔，| 换行，保留 [:键] 引用和 [^键]:⇥解释。=canvas⇥宽x高；=title/label/tip/credit⇥值；@x,y[r圈数]⇥文本⇥样式（样式记号：.类 字号 字号/行距 /行距）；~textLength⇥文本⇥路径d⇥样式；layer⇥类⇥@tx,ty⇥裁剪d，单独一行 layer 回根；scroll⇥类⇥@x,y+宽x高⇥@@行,列。保留 layer、scroll、裁剪路径及坐标。空白布局请根据底图创建排字。`
-    await navigator.clipboard.writeText(prompt).catch(()=>window.prompt('复制给 Agent',prompt))
+    const prompt=`Translate ${p.path}. The reader watches ${p.names[1]} and ${p.names[2]} in the same folder and merges every save into the WebP. Do not touch the image. Confirm the target language first. Change only the body text, footnotes and title, adjusting font size, line height and font where needed. The TSV starts with #xk 2; the first column of each row is its type; columns are separated by TAB; | is a line break; keep [:key] references and [^key]:⇥explanation. =canvas⇥WxH; =title/label/tip/credit⇥value; @x,y[rTURNS]⇥text⇥style (style tokens: .class size size/leading /leading); ~textLength⇥text⇥path d⇥style; layer⇥class⇥@tx,ty⇥clip d, a bare layer line returns to the root; scroll⇥class⇥@x,y+WxH⇥@@row,col. Keep layer, scroll, clip paths and coordinates. For an empty layout, create the typesetting from the base image.`
+    await navigator.clipboard.writeText(prompt).catch(()=>window.prompt(T`复制给 Agent`,prompt))
   }catch(e){if(current.val===p&&!session.write)window.alert(e.message);else fail(e)}
 }
 function fade(change){
@@ -889,9 +1068,14 @@ addEventListener('keydown',e=>{
   if(picker.open||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||!current.val)return
   if(e.key==='\\')return shuffle()
   if(e.key!=='['&&e.key!==']')return
-  const list=library.val,page=list[list.indexOf(current.val)+(e.key==='['?-1:1)]
-  if(page)select(page)
+  step(e.key==='['?-1:1)
 })
+// Previous / next page (nav buttons, [ ] keys, timer); running off either end stops the timer.
+const auto=van.state('') // '' | 'seq' | 'rand'
+function step(d){
+  const list=library.val,page=list[list.indexOf(current.val)+d]
+  if(page)select(page);else auto.val=''
+}
 // "\" = random page without repeats: every page shown (by any means) is struck off; when all are, a new round starts.
 const seen=new Set()
 function shuffle(){
@@ -902,19 +1086,20 @@ function shuffle(){
   select(left[Math.floor(Math.random()*left.length)])
 }
 const inverse=van.state(localStorage.xkInverse==='1')
+van.derive(()=>document.documentElement.classList.toggle('night',inverse.val))
 // ---- settings menu: font + selection colors, persisted; every font comes from a CDN stylesheet loaded on first use ----
 const CDN='https://cdn.jsdelivr.net/npm/'
 const FONTS=[ // [family, label, stylesheet]
-  ['','漫画自带'],
-  ['LXGW WenKai','霞鹜文楷',CDN+'lxgw-wenkai-webfont@1.7.0/lxgwwenkai-regular.css'],
-  ['Yozai Medium','悠哉体',CDN+'@chinese-fonts/yozai@3.0.0/dist/Yozai-Medium/result.css'],
-  ['ZCOOL KuaiLe','站酷快乐体',CDN+'@fontsource/zcool-kuaile@5/index.css'],
-  ['Long Cang','龙藏体',CDN+'@fontsource/long-cang@5/index.css'],
-  ['Noto Sans SC','思源黑体',CDN+'@fontsource/noto-sans-sc@5/index.css'],
-  ['Noto Serif SC','思源宋体',CDN+'@fontsource/noto-serif-sc@5/index.css'],
-  ['Zhi Mang Xing','志莽行书',CDN+'@fontsource/zhi-mang-xing@5/index.css'],
-  ['Ma Shan Zheng','马善政楷书',CDN+'@fontsource/ma-shan-zheng@5/index.css'],
-  ['Comic Neue','Comic Neue（仅拉丁）',CDN+'@fontsource/comic-neue@5/index.css']
+  ['',T`漫画自带`],
+  ['LXGW WenKai',T`霞鹜文楷`,CDN+'lxgw-wenkai-webfont@1.7.0/lxgwwenkai-regular.css'],
+  ['Yozai Medium',T`悠哉体`,CDN+'@chinese-fonts/yozai@3.0.0/dist/Yozai-Medium/result.css'],
+  ['ZCOOL KuaiLe',T`站酷快乐体`,CDN+'@fontsource/zcool-kuaile@5/index.css'],
+  ['Long Cang',T`龙藏体`,CDN+'@fontsource/long-cang@5/index.css'],
+  ['Noto Sans SC',T`思源黑体`,CDN+'@fontsource/noto-sans-sc@5/index.css'],
+  ['Noto Serif SC',T`思源宋体`,CDN+'@fontsource/noto-serif-sc@5/index.css'],
+  ['Zhi Mang Xing',T`志莽行书`,CDN+'@fontsource/zhi-mang-xing@5/index.css'],
+  ['Ma Shan Zheng',T`马善政楷书`,CDN+'@fontsource/ma-shan-zheng@5/index.css'],
+  ['Comic Neue',T`Comic Neue（仅拉丁）`,CDN+'@fontsource/comic-neue@5/index.css']
 ]
 const SEL0={fill:'#5c80ce',halo:'#91fa85'}
 const {details,summary,option,label}=van.tags,fontSelect=van.tags.select
@@ -942,25 +1127,26 @@ const docRoot=van.state(localStorage.xkRoot||'')
 function applyRoot(v){
   v=docRoot.val=v.trim()
   if(!v){localStorage.removeItem('xkRoot');return}
-  status.val='读取 '+v
+  status.val=T`读取 ${v}`
   mount(openRoot(v),null,v)
 }
 const reset=van.state(false)
 async function resetAll(){
   font.val='';selFill.val='';selHalo.val='';docRoot.val='';localStorage.removeItem('xkRoot')
   if(inverse.val)toggleFilter()
-  clearTimeout(posTimer);localStorage.removeItem(POS)
+  clearTimeout(posTimer);localStorage.removeItem(POS);localStorage.removeItem(POSKEY);marks.val=[]
   await remembered(null).catch(e=>console.warn('未清除记住的文件夹',e))
   reset.val=true;setTimeout(()=>reset.val=false,1500)
 }
-const menu=details({class:'menu'},summary('设置'),div({class:'panel'},
-  label('字体',fontSelect({onchange:e=>font.val=e.target.value},FONTS.map(([f,name])=>option({value:f,selected:()=>font.val===f},name)))),
-  label('选中文字颜色',input({type:'color',value:()=>selFill.val||SEL0.fill,oninput:e=>selFill.val=e.target.value})),
-  label('选中光晕颜色',input({type:'color',value:()=>selHalo.val||SEL0.halo,oninput:e=>selHalo.val=e.target.value})),
-  label('docRoot',input({type:'text',placeholder:'.zip/.cbz 链接，或 gh:用户/仓库[@分支][/子目录]',title:'留空则用打开的文件夹。回车应用；.zip 须允许跨域，GitHub 仅公开仓库',value:()=>docRoot.val,onchange:e=>applyRoot(e.target.value)})),
-  button({onclick:resetAll,title:'字体、选中颜色、黑白反转、阅读位置和记住的文件夹全部恢复初始'},()=>reset.val?'已重置':'重置全部')))
-addEventListener('pointerdown',e=>{if(menu.open&&!e.composedPath().includes(menu))menu.open=false})
-addEventListener('keydown',e=>{if(e.key==='Escape')menu.open=false})
+const menu=details({class:'menu'},summary(T`设置`),div({class:'panel'},
+  label(T`字体`,fontSelect({onchange:e=>font.val=e.target.value},FONTS.map(([f,name])=>option({value:f,selected:()=>font.val===f},name)))),
+  label(T`选中文字颜色`,input({type:'color',value:()=>selFill.val||SEL0.fill,oninput:e=>selFill.val=e.target.value})),
+  label(T`选中光晕颜色`,input({type:'color',value:()=>selHalo.val||SEL0.halo,oninput:e=>selHalo.val=e.target.value})),
+  label('docRoot',input({type:'text',placeholder:T`.zip/.cbz 链接，或 gh:用户/仓库[@分支][/子目录]`,title:T`留空则用打开的文件夹。回车应用；.zip 须允许跨域，GitHub 仅公开仓库`,value:()=>docRoot.val,onchange:e=>applyRoot(e.target.value)})),
+  ()=>marks.val.length?div({class:'marks'},small(T`记住的位置（点击删除）`),marks.val.map((m,i)=>button({onclick:()=>setMarks(marks.val.filter((_,j)=>j!==i)),title:T`点击删除`},`${NUMS[i+1]} ${m.t}  ✕`))):'',
+  button({onclick:resetAll,title:T`字体、选中颜色、黑白反转、阅读位置、记住的位置和记住的文件夹全部恢复初始`},()=>reset.val?T`已重置`:T`重置全部`)))
+addEventListener('pointerdown',e=>{for(const m of [menu,timer])if(m.open&&!e.composedPath().includes(m))m.open=false})
+addEventListener('keydown',e=>{if(e.key==='Escape')menu.open=timer.open=false})
 // Split on white gutters. Count filled interiors, not antialiased edges or thin frames.
 function protectedPanels(image){
   const W=image.width.baseVal.value,H=image.height.baseVal.value
@@ -996,41 +1182,59 @@ function protectedPanels(image){
   }
   return panels
 }
+// The negative is an overlay blended with `difference` (the reader svg is an isolated group): white inverts line art,
+// black leaves a protected panel untouched. An SVG <filter> over the whole tall comic exceeds the GPU texture limit on phones.
 function applyFilter(){
-  const image=view.firstElementChild,filter=$('negative')
-  if(!inverse.val||!image)return view.removeAttribute('filter')
-  if(!filter.firstChild){
+  const image=view.firstElementChild,neg=$('neg')
+  if(!inverse.val||!image)return neg.replaceChildren()
+  if(!neg.firstChild){
     if(image.onload)return // wait for the base bitmap before sampling it
-    const panels=protectedPanels(image)
-    // Difference with white inverts line art; difference with black preserves the entire panel.
-    el('feFlood',{'flood-color':'white',result:'paper'},filter)
-    const merge=S.feMerge(S.feMergeNode({in:'paper'}))
-    panels.forEach((rect,i)=>{
-      const result='panel'+i
-      el('feFlood',{...rect,result},filter)
-      el('feMergeNode',{in:result},merge)
-    })
-    filter.append(merge)
-    el('feBlend',{in2:'SourceGraphic',mode:'difference'},filter)
+    const panels=protectedPanels(image),W=image.width.baseVal.value,H=image.height.baseVal.value
+    el('rect',{width:W,height:H,fill:'white'},neg)
+    for(const rect of panels)el('rect',{...rect,fill:'black'},neg)
   }
-  view.setAttribute('filter','url(#negative)')
 }
 function toggleFilter(){
   fade(()=>{inverse.val=!inverse.val;localStorage.xkInverse=inverse.val?'1':'';applyFilter()})
 }
 const demo=()=>{
   const files=new Map(['base.webp','base.parts.webp'].map(name=>[name,async()=>{
-    const r=await fetch(name);if(!r.ok)throw Error('无法载入示例');return r.blob()
+    const r=await fetch(name);if(!r.ok)throw Error(T`无法载入示例`);return r.blob()
   }]))
   mount(pages(files))
 }
-van.add(document.querySelector('nav'),button({onclick:openDir},'打开文件夹'),button({onclick:search},'搜索 Ctrl+K'),button({onclick:toggleFilter,'aria-pressed':()=>String(inverse.val),class:()=>inverse.val?'active':'',title:'反转黑白，保留中灰'},'黑白反转'),menu,output(status))
+// ---- timed paging: a dial (3-60 s, one turn) in a menu; any page change restarts the countdown ----
+const secs=van.state(Math.min(60,Math.max(3,+localStorage.xkSecs||10)))
+let tick
+van.derive(()=>{clearTimeout(tick);localStorage.xkSecs=secs.val;if(auto.val){current.val;tick=setTimeout(auto.val==='rand'?shuffle:()=>step(1),secs.val*1000)}})
+let last=null
+const turn=e=>{
+  const r=dial.getBoundingClientRect()
+  let a=Math.atan2(e.clientX-r.left-r.width/2,r.top+r.height/2-e.clientY)*180/Math.PI
+  if(a<0)a+=360
+  if(last!==null&&Math.abs(a-last)>180)a=last>180?360:0 // do not wrap from 60 s back to 3 s
+  secs.val=Math.round(3+(last=a)/360*57)
+}
+const rad=()=>(secs.val-3)/57*2*Math.PI
+const dial=S.svg({viewBox:'-60 -60 120 120',width:130,style:'display:block;margin:auto;touch-action:none;cursor:grab;user-select:none',
+  onpointerdown:e=>{last=null;dial.setPointerCapture(e.pointerId);turn(e)},
+  onpointermove:e=>dial.hasPointerCapture(e.pointerId)&&turn(e),
+  onpointerup:()=>last=null},
+  S.circle({r:48,fill:'none',stroke:'#8884','stroke-width':12}),
+  S.circle({r:48,fill:'none',stroke:'#2563eb','stroke-width':12,pathLength:100,transform:'rotate(-90)','stroke-dasharray':()=>`${(secs.val-3)/.57} 200`}),
+  S.circle({r:9,fill:'#fff',stroke:'#2563eb','stroke-width':3,cx:()=>48*Math.sin(rad()),cy:()=>-48*Math.cos(rad())}),
+  S.text({'text-anchor':'middle','dominant-baseline':'central',fill:'currentColor'},()=>secs.val+'s'))
+const timer=details({class:'menu timer'},summary({class:()=>'mark m1 '+(auto.val?'active':''),title:T`定时翻页`},'%'),div({class:'panel'},dial,
+  ()=>auto.val?button({onclick:()=>auto.val=''},T`停止`):div(button({onclick:()=>auto.val='seq'},T`开始`),button({onclick:()=>auto.val='rand'},T`开始乱序`))))
+van.add(document.querySelector('nav'),button({onclick:()=>step(-1),title:T`上一页 [`},'<'),timer,button({onclick:openDir},T`读盘`),button({onclick:()=>search()},T`搜索 Ctrl+K`),button({onclick:toggleFilter,'aria-pressed':()=>String(inverse.val),class:()=>inverse.val?'active':'',title:T`反转黑白，保留中灰`},T`暗黑`),menu,button({onclick:shuffle,class:'mark m2',title:T`随机一页 \\`},'?!'),button({onclick:()=>step(1),title:T`下一页 ]`},'>'),output(status))
 let depth=0
-addEventListener('dragenter',e=>{e.preventDefault();depth++;document.body.classList.add('drop')})
-addEventListener('dragleave',()=>{if(--depth<=0)document.body.classList.remove('drop')})
-addEventListener('dragover',e=>e.preventDefault())
+addEventListener('dragenter',e=>{e.preventDefault();if(lifting)return;depth++;document.body.classList.add('drop')})
+addEventListener('dragleave',()=>{if(!lifting&&--depth<=0)document.body.classList.remove('drop')})
+addEventListener('dragover',e=>{e.preventDefault();if(lifting)aim(e)})
 addEventListener('drop',e=>{
-  e.preventDefault();depth=0;document.body.classList.remove('drop')
+  e.preventDefault()
+  if(lifting){const z=zoneAt(e);endLift();if(z)z[0]===bar?ACTIONS[z[1]][1]():jump(z[1]);return}
+  depth=0;document.body.classList.remove('drop')
   const items=[...e.dataTransfer.items].filter(i=>i.kind==='file')
   const files=[...e.dataTransfer.files]
   const handles=items.map(i=>i.getAsFileSystemHandle?.()||i.webkitGetAsEntry?.()||i.getAsFile())
@@ -1044,6 +1248,8 @@ addEventListener('drop',e=>{
     files.length&&files.every(f=>isPage(f.name)||archive(f.name)||/\.(tsv|css|parts\.webp)$/i.test(f.name))?files:null)
   mount(source,keep,'')
 })
+const linkRoot=params.get('docRoot')?.trim()
+if(linkRoot){status.val=T`读取 ${linkRoot}`;docRoot.val=linkRoot;mount(openRoot(linkRoot),undefined,linkRoot,true)}
 remembered().catch(()=>null).then(async saved=>{
   if(mountId)return
   if(localStorage.xkRoot)return mount(openRoot(localStorage.xkRoot),undefined,localStorage.xkRoot)
@@ -1052,9 +1258,9 @@ remembered().catch(()=>null).then(async saved=>{
     const open=()=>mount(collect(saved.values(),'',saved))
     if(await saved.queryPermission({mode:'read'})==='granted')return open()
     // permission needs a user gesture; the empty page stays until it is given
-    status.val=span(`上次文件夹「${saved.name}」 · `,button({onclick:async()=>{
-      try{if(await saved.requestPermission({mode:'read'})!=='granted')throw Error('未授权读取');open()}catch(e){fail(e)}
-    }},'授权并恢复'))
+    status.val=span(T`上次文件夹「${saved.name}」`,' · ',button({onclick:async()=>{
+      try{if(await saved.requestPermission({mode:'read'})!=='granted')throw Error(T`未授权读取`);open()}catch(e){fail(e)}
+    }},T`授权并恢复`))
     return
   }
   if(location.protocol!=='file:')demo()

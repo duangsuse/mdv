@@ -16,7 +16,7 @@ const USAGE = `usage: node tools/fira-js <command> [options] <files or folders> 
   deps [--who-imports=<file>] [--cycles] [--unused]
                       import graph (.html inline scripts too): imports per file, unused / re-export-only names, cycles, files nobody imports, missing targets
   tsv [--lang=a.tsv,b.tsv] [--todo] [--write | --watch]
-                      T-tagged template literals as key⇥lit⇥file:line, compared with every *.tsv (header key⇥disp⇥lit): untranslated, unused/<file>, slots/<file>, stale keys → exit 1 (also part of check).
+                      T-tagged template literals as key⇥lit⇥file:line, compared with the *.tsv files (header key⇥disp⇥lit; each serves the sources beside and below it, except those a nearer *.tsv of the same name serves; a *.tsv starting with # is not a language file): untranslated, unused/<file>, slots/<file>, stale keys → exit 1 (also part of check).
                       --todo: untranslated only · --write: fix keys, add rows, drop unused · --watch: do that on every save
 --json: same result as compact JSON. Exit: 0 ok, 1 problem found, 2 bad command line. Problems: file:line:col msg.`
 const [cmd, ...rest] = process.argv.slice(2), o = {}, args = []

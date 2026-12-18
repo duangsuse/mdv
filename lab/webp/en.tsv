@@ -1,0 +1,86 @@
+key	disp	lit
+19ybz3s	The zip module (vendor/zip-native.min.js) is not loaded, so zip / cbz files cannot be read	未加载 zip 模块（vendor/zip-native.min.js），无法读取 zip / cbz
+04rfvif	Download failed {} {}	下载失败 {} {}
+1dqnmgf	GitHub repo or branch not found: {}/{}@{}	找不到 GitHub 仓库或分支 {}/{}@{}
+05r2sxh	Too many GitHub API requests, try again later	GitHub API 请求过于频繁，稍后再试
+1ndwkrf	Too many files in the repo, the GitHub API listing was truncated	仓库文件过多，GitHub API 列表被截断
+0btcnl2	Read failed {} {}	读取失败 {} {}
+12ub3ra	docRoot must be a .zip / .cbz link, or gh:user/repo[@branch][/subdir]	docRoot 须为 .zip / .cbz 链接，或 gh:用户/仓库[@分支][/子目录]
+14cu98c	Comic Typesetting	漫画排字
+0tbbicw	base.webp is not a valid WebP file	base.webp 不是有效的 WebP 文件
+0dauhri	base.webp is damaged or incomplete (RIFF length does not match the file size)	base.webp 已损坏或不完整（RIFF 长度与文件大小不符）
+10935gi	base.webp is damaged or incomplete (chunk length out of range)	base.webp 已损坏或不完整（块长度越界）
+1i5yjv8	Invalid TIFF	无效 TIFF
+1o30bml	EXIF data out of range	EXIF 数据越界
+0xvsk40	base.webp contains no image data	base.webp 中没有图像数据
+08sj1li	The parts file cannot be decoded	图块文件 无法解码
+0367f3v	Search	搜索
+0alyyje	Copied	已复制
+1xbipwq	Copy	复制
+1yyx3wq	Menu	菜单
+02zaaqj	Copy link	复制链接
+0jk9x48	Drop a folder, WebP, CBZ or ZIP	拖入文件夹、WebP、CBZ 或 ZIP
+1rmdha2	Searching…	正在检索…
+0pk4pfy	{} pages could not be indexed	{} 篇无法索引
+1ljonuw	No results	无结果
+0b9if79	Search files, titles, text or footnotes	搜索文件、标题、正文或脚注
+0b9mnzg	Contents	目录
+03xgsnd	{} · {} pages	{} · {} 篇
+0na5s8h	{} · {} pages (Ctrl+K to search)	{} · {} 篇（Ctrl+K 搜索）
+0gfrbel	Sync did not finish, the temporary files were kept	同步未完成，临时文件已保留
+0lp3v5k	{} · sync stopped, temporary files deleted	{} · 已停止同步，临时文件已删除
+0ho2f34	{} not found	找不到 {}
+0a3vydl	{} · written back to EXIF	{} · 已写回 EXIF
+1g9w3d2	Stop syncing: merge the last edits and delete the temporary TSV / CSS	停止同步：合并最后的修改，并删除临时的 TSV / CSS
+0onb1c8	Syncing (click to stop)	正在同步（点击停止）
+0jr3ssk	Reading	在读
+0k48n5u	Turn on write-back: export TSV / CSS, write them back into the current WebP automatically, and copy the translation prompt for an agent	开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词
+06tmskf	Temporary files were not cleaned up: {}	临时文件未清理：{}
+1me77i0	Reading {}	读取 {}
+1akfhuy	No WebP to read	没有可阅读的 WebP
+084mipb	Open this in Chrome / Edge on localhost or HTTPS	请用 Chrome / Edge 在 localhost 或 HTTPS 打开
+1t487o6	Open or drop a real folder first; a single file or an archive cannot have sibling files written	请先打开或拖入真实文件夹，单文件和压缩包不能写入同级文件
+0h0edra	Write access was not granted	未授权写入
+1nuyvy0	Copy this for your agent	复制给 Agent
+0s2tot3	From the comic	漫画自带
+0g3dub9	LXGW WenKai	霞鹜文楷
+0cjjl37	Yozai	悠哉体
+1rycklv	ZCOOL KuaiLe	站酷快乐体
+0robqfq	Long Cang	龙藏体
+0zb31ug	Source Han Sans	思源黑体
+1akjzby	Source Han Serif	思源宋体
+1uqt3xv	Zhi Mang Xing	志莽行书
+0r62fhb	Ma Shan Zheng	马善政楷书
+1x3ijbv	Comic Neue (Latin only)	Comic Neue（仅拉丁）
+1vmubx9	Settings	设置
+1521v1b	Font	字体
+1rafenb	Selected text color	选中文字颜色
+0w56fs7	Selection halo color	选中光晕颜色
+1tnxgpn	.zip/.cbz link, or gh:user/repo[@branch][/subdir]	.zip/.cbz 链接，或 gh:用户/仓库[@分支][/子目录]
+10zh66z	Leave empty to use the opened folder. Enter applies; a .zip must allow cross-origin access, GitHub works for public repos only	留空则用打开的文件夹。回车应用；.zip 须允许跨域，GitHub 仅公开仓库
+1pu60ia	Reset	已重置
+1jzm1xe	Reset all	重置全部
+1c0pyxf	Cannot load the demo	无法载入示例
+1u586ku	Search Ctrl+K	搜索 Ctrl+K
+1cl0bn1	Invert black and white, keep mid grays	反转黑白，保留中灰
+0zjwhzf	Last folder “{}”	上次文件夹「{}」
+1h2bx29	Read access was not granted	未授权读取
+0tbtzej	Grant access and restore	授权并恢复
+0i690qy	Remembered as {}	已记住为 {}
+1acy0ul	Positions full, delete one in Settings	位置已满，请在设置中删除
+1dbxb7r	Remember this position	记住此位置
+1d7oleg	Top of screen	屏顶
+1lhlw5k	Remembered positions (click to delete)	记住的位置（点击删除）
+0ek0s9l	Click to delete	点击删除
+00bclup	Reset font, selection colors, black/white inversion, reading position, remembered positions and the remembered folder	字体、选中颜色、黑白反转、阅读位置、记住的位置和记住的文件夹全部恢复初始
+0dw99i4	Google	谷歌搜索
+1cslu1i	The text of that position was not found	找不到该位置的文字
+0b5thoh	Auto-turn pages	定时翻页
+1pnni9n	Stop	停止
+09jqa4c	Start	开始
+0pqpjrv	Previous page [	上一页 [
+0wr9izj	Random page \\	随机一页 \\
+0ig3a56	Next page ]	下一页 ]
+0tyrew8	Start shuffled	开始乱序
+0qpy09y	Load	读盘
+16318p1	Dark	暗黑
