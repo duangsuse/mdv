@@ -207,7 +207,7 @@ t('Shift: keep the selected question in place when a read-only topic unfolds', a
   shift(false); await until(() => reply.offsetHeight > log.clientHeight && !reply.getAnimations().length, 'replies expanded')
   assert(!question.isContentEditable && Math.abs(offset() - before) < 2, 'read-only question stayed at the clicked position')
   const writes = [], input = $('.main .say')
-  Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: s => writes.push(s) } })
+  Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: s => (writes.push(s), Promise.resolve()) } })
   const fold = () => { input.value = '>>fold'; input.dispatchEvent(new w.InputEvent('input', { inputType: 'insertReplacementText', bubbles: true })) }
   fold(); await until(() => $('.main.fold') && log.scrollHeight === log.clientHeight, 'fold command')
   const picked = offset(); question.click()

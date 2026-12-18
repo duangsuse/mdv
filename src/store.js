@@ -85,9 +85,9 @@ export const
 , lsKey = 'mdv.'   // localStorage prefix: ns-scoped keys use `ns || lsKey` (a root ends in "/", so it never equals a global "mdv.x" key)
 
 , lightThemes = {
+  宣纸: () => T`宣纸` + ' 🌅',
   亮白: () => T`亮白` + ' 📔',
   紫晶: () => T`紫晶` + ' 🫟',
-  宣纸: () => T`宣纸` + ' 🌅',
   云白: () => T`云白` + ' 📘' }
 
 , themeLabels = {
