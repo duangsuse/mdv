@@ -1326,7 +1326,7 @@ function toggleFilter(){
   fade(()=>{inverse.val=!inverse.val;localStorage.xkInverse=inverse.val?'1':'';applyFilter()})
 }
 const demo=()=>{
-  const files=new Map(['base.webp','base.parts.webp'].map(name=>[name,async()=>{
+  const files=new Map(['base.webp','base.parts.webp','verB.webp'].map(name=>[name,async()=>{
     const r=await fetch(name);if(!r.ok)throw Error(T`无法载入示例`);return r.blob()
   }]))
   mount(pages(files))

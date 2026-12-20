@@ -3,7 +3,7 @@
 // The token's provider (openrouter / zenmux / magpie) is called through pi's OpenAI-compatible /chat/completions; the token "mock" answers
 // from the test kit's canned replies instead (mock.js: the same events, so the same loop runs it).
 
-import { sh, kv } from '../io/sh.js'
+import { sh, kv, folderPath, githubRoot } from '../io/sh.js'
 import { reEsc } from '../util.js'
 import { inf, reader } from '../kit.js'
 
@@ -68,6 +68,19 @@ const
 
 , levelOf = effort => effort && (effort === 'max' ? 'xhigh' : effort)
 
+, localTopic = async (dir, cat, re) => { let best, seq = -1
+  for (const file of await sh.ls(dir + cat, false)) { const match = re.exec(file); if (!match) continue
+    const n = +(match[1] || 1); if (n > seq) { best = file; seq = n } }
+  if (!best) return null
+  const path = cat + '/' + best.slice(0, -3), { text } = await sh.read(dir + path + '.md', false)
+  return text == null ? null : { path, ...fromMd(text) } }
+
+// A site cannot be listed, so probe 文.md, 文-2.md, … (as >>good numbers them), up to the first gap.
+, siteTopic = async (dir, doc) => { let found = null
+  for (let n = 1; n < 50; n++) { const path = doc + (n > 1 ? '-' + n : ''), text = await sh.site(dir + path + '.md')
+    if (text == null) break; found = { path, text } }
+  try { return found && { path: found.path, ...fromMd(found.text) } } catch { return null } }
+
 // What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
 // The newest KEEP rounds stay whole; the older ones are shrunk in steps of STEP rounds (the request prefix then changes only every STEP rounds, which keeps the provider's prompt cache).
 // Shrunk: what a read returned, what a write / edit sent, long grep results, long errors; the model can call read again. ls / mkdir / viewer / finish-dirs are short and stay; reasoning and its signatures are never touched.
@@ -100,9 +113,20 @@ const
 const
   va‍‍‍‍rs = 'init'
 , pi = (() => { let p; return () => p ??= import('../../vendor/pi.mjs') })()
+, params = new URLSearchParams(location.search)
+, wantedChat = params.get('mdChat') || params.get('mdchat')
+, chatDir = wantedChat ? folderPath(wantedChat) : ''
+
+const
+  va‍‍‍‍‍rs = 'init-table'
+, defaultChat = 'chat/'
+
+const
+  va‍‍‍‍‍‍rs = 'init'
+, sameFolder = chatDir === defaultChat || chatDir === '/' + defaultChat
 
 export const
-  va‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍rs = 'init-table'
 , api = {
   models: inf.MODELS,
   async init() { const token = await kv.get('token'), dir = await kv.get('dir')
@@ -129,26 +153,25 @@ export const
         onPayload: gemini3, convertToLlm: x => x, toolExecution: 'parallel', shouldStopAfterTurn: stop, transformContext: async msgs => compact(msgs) },                         // read-only tools run in parallel; write tools set executionMode:'sequential'
       on, signal, p[1] === 'mock' ? (await import('./mock.js')).mockStream(createAssistantMessageEventStream) : streamSimpleOpenAICompletions) },
 
-  // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB, each {md, good, at, title, n, snip}. Not files; >>good makes a file.
+  // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB. Not files; >>good makes a file.
   recents: async () => (await kv.get('sessions:' + reader.root)) ?? [],
   setRecents: list => kv.set('sessions:' + reader.root, list),
   // >>good: the session becomes a markdown file in the folder (chat/<path>.md). Until then it only lives in this page (and the autosave below)
-  async save(path, t) { await sh.set('chat/' + path + '.md', toMd(t)) },
-  // Saved topics are read from the opened folder's chat/ first, then from the chat/ beside the docs root (on a site: next to doc/, where the topics committed with the documents are).
-  // A site cannot be listed, so its topics are probed one by one (文.md, 文-2.md, … as >>good numbers them, no gaps) up to the first one that is missing.
-  async find(doc) {                                                     // the newest saved session about a document: chat/分类/文.md, or the highest 文-N.md
-    const i = doc.indexOf('/'), cat = doc.slice(0, i), name = doc.slice(i + 1), re = new RegExp('^' + reEsc(name) + '(?:-(\\d+))?\\.md$')
-    const best = (await sh.ls('chat/' + cat, false)).map(n => [n, re.exec(n)]).filter(x => x[1]).sort((a, b) => (+(b[1][1] || 1)) - (+(a[1][1] || 1)))[0]
-    if (best) { const path = cat + '/' + best[0].slice(0, -3), r = await sh.read('chat/' + path + '.md'); if (r.text != null) return { path, ...fromMd(r.text) } }
-    const above = reader.root.replace(/[^/]+\/$/, '') + 'chat/'
-    let found = null
-    for (let n = 1; n < 50; n++) { const path = cat + '/' + name + (n > 1 ? '-' + n : ''), text = await sh.site(above + path + '.md'); if (text == null) break; found = { path, text } }
-    try { return found && { path: found.path, ...fromMd(found.text) } } catch { return null } },
-  exists: async path => (await sh.read('chat/' + path + '.md')).text != null,
+  async save(path, t) { await sh.set(defaultChat + path + '.md', toMd(t)) },
+  // Try ?mdChat= first (folder overlay, then site), then the opened folder's chat/, then the site's chat/ beside the docs root.
+  async find(doc) {
+    const i = doc.indexOf('/'), cat = doc.slice(0, i), re = new RegExp('^' + reEsc(doc.slice(i + 1)) + '(?:-(\\d+))?\\.md$')
+    if (chatDir) {
+      const topic = await localTopic(chatDir, cat, re) ?? await siteTopic(chatDir, doc)
+      if (topic) { if (!sameFolder) topic.source = chatDir + topic.path + '.md'; return topic } }
+    if (!sameFolder) { const topic = await localTopic(defaultChat, cat, re); if (topic) return topic }
+    const root = reader.root, beside = (root === githubRoot(root) ? root : root.replace(/[^/]+\/$/, '')) + defaultChat
+    return chatDir === beside ? null : siteTopic(beside, doc) },
+  exists: async path => (await sh.read(defaultChat + path + '.md', false)).text != null,
   // the live session survives a reload, in IndexedDB (localStorage's 5 MB filled up silently; an old localStorage copy moves over once). Not a file; nothing else reads it.
   // keep → true when it was stored for real
-  keep: t => { localStorage.removeItem(inf.ls); return kv.set(inf.ls, t ? { md: toMd(t), good: t.good || '' } : null) },
+  keep: t => { localStorage.removeItem(inf.ls); return kv.set(inf.ls, t ? { md: toMd(t), good: t.good || '', source: t.source } : null) },
   async restore() { let j = await kv.get(inf.ls)
     if (j == null) { try { j = JSON.parse(localStorage[inf.ls]) } catch {}; if (j && await kv.set(inf.ls, j)) localStorage.removeItem(inf.ls) }
-    try { return j && { ...fromMd(j.md), good: j.good } } catch { return null } },
+    try { return j && { ...fromMd(j.md), good: j.good, source: j.source } } catch { return null } },
 }

@@ -48,7 +48,7 @@ mdv，一个沉浸式两栏阅读app，有可关闭的AI功能，可以打开(gh
 
 ## AI 伴读与编辑
 
-同一话题可跨多篇文章连续聊。 `Ctrl+J` 把当前话题存档并重开：最近 8 个话题收在聊天左上角的标题下，可随时切回。`>>good` 把话题存成文件（`chat/…`）；`>>good 名` 则存成文集里的 `all/名`。文章已存的话题按顺序查找：先所打开文件夹里的 `chat/`，再文档根（mdroot）旁的 `chat/`（站点上与 `doc/` 同级）。
+同一话题可跨多篇文章连续聊。 `Ctrl+J` 把当前话题存档并重开：最近 8 个话题收在聊天左上角的标题下，可随时切回。`>>good` 把话题存成文件（`chat/…`）；`>>good 名` 则存成文集里的 `all/名`。已存话题按顺序查找：先 `?mdChat=` 指定的目录，再所打开文件夹里的 `chat/`，最后是站点上与文档根同级的 `chat/`。
 
 桌面端**右键 `TLDR`**（手机端轻点 `TLDR`）打开设置（阅读字体、栏宽、字号；Chat 的部分在其下）：填入 API Token（OpenRouter `sk-or-…`、ZenMux `sk-payg-…`/`sk-subs-…`，或本机 Magpie 应用 `sk-magpie-…`，监听 `127.0.0.1:3425`）即可启用，或点「用 mock 试试」零配置体验。
 
@@ -94,7 +94,8 @@ python3 -m http.server 8765
 
 - `#分类/标题`：直达指定文章
 - `?lang=en`：切换界面语言（默认跟随浏览器，读取根目录 `<lang>.tsv`：表头 `key⇥disp⇥lit`，每行一条界面文字，以 `lit`（中文原文，`{}` 表示插值位）为键查找；`key` 只是 7 位哈希，用于多语对照；`node tools/fira-js tsv` 列出全部字面量并检查所有 `*.tsv`（有未翻译项则退出码为 1），`--write` 同步文件，`--watch` 在你编辑 `disp` 时自动修正 key、为新字面量补行；`fira-js check` 也会做同样的检查）
-- `?mdroot=doc-{}`：指定文档目录，`{}` 按当前语言依次尝试 `doc-en/` 等并回退到 `doc/`；`?mdroot=gh/user/repo[@ref]/doc-{}` 从 GitHub 读取（`<lang>.tsv` 取自 `gh/user/repo[@ref]/`）
+- `?mdRoot=doc-{}`：指定文档目录，`{}` 按当前语言依次尝试 `doc-en/` 等并回退到 `doc/`。`?mdRoot=/~gh/user/repo/doc/` 从 GitHub 读取，`<lang>.tsv` 取自仓库根目录。仍支持 `mdroot`、`gh/…` 和 `repo@ref` 写法。
+- `?mdChat=/~gh/user/repo/chat/`：优先从指定目录读取已存话题，也可以用 `/topics/` 这样的站点路径。不改变 `>>good` 的保存位置。
 - `?chat=google/gemini-4-neon`：指定默认对话模型
 - `?chat=no`：不加载 Chat（代码和样式都不请求），只剩阅读器；手机上点 TLDR 直接切换折叠
 - `?T_ME=https://t.me/dsuse/23927`：临时覆盖原消息链接模板（仅 `#id:N` 使用，缺省 `t.me/wtf/1`）

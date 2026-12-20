@@ -42,7 +42,7 @@ export const
 
   // Recent topics: leaving a session (Ctrl+J, picking another, continuing an old md one) files it at the front of `chat.recent` (8 at most, the oldest drops off).
   , snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = [...t.msgs].reverse().find(x => x.role === 'assistant' && parts(x.text).some(p => p.text?.trim()))
-    return { md: toMd(t), good: t.good || '', at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
+    return { md: toMd(t), good: t.good || '', source: t.source, at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
       snip: last ? parts(last.text).filter(p => p.text != null).map(p => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 100) : '' } }
 
   // the glossary is in memory only: a session taken up again gets it back by replaying its own `set-nutwords` calls (their fences are in the saved text)
@@ -55,7 +55,7 @@ export const
     return true }
 
   , reset = (extra = {}) => { session.busy?.abort(); const n = left ? 0 : accept(); if (!left) made.clear()                                  // the changes so far are accepted
-    Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
+    Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', source: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
     chat.draft = ''; chat.clock = null; chat.topics.open = false; return n }
 
   , clearTopic = () => { const saved = stash(), n = reset(); keep()
@@ -63,7 +63,7 @@ export const
 
   , swap = s => transition(() => { if (!left) chat.recent = chat.recent.filter(x => x !== s)
     stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
-    const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good }); regloss(r.msgs)
+    const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good, source: s.source }); regloss(r.msgs)
     api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
 
   // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
@@ -88,8 +88,10 @@ export const
     api.find(doc).then(r => { archives.set(doc, r && { ...r, msgs: r.msgs.map(x => ({ ...x, id: ++uid })) }); m.redraw() }).catch(() => {}) }
     return archives.get(doc) }
 
-  , resume = a => { stash(); reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.path }); regloss(a.msgs)
-    keep(); say(T`继续对话 · chat/${a.path}.md`); stick(); m.redraw() }
+  , resume = a => { stash()
+    // An archive from a different directory is not a local save: >>good must pick a free filename.
+    reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.source ? '' : a.path, source: a.source }); regloss(a.msgs)
+    keep(); say(T`继续对话 · ${a.source || 'chat/' + a.path + '.md'}`); stick(); m.redraw() }
 
   , pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
 
@@ -154,7 +156,7 @@ export const
     note: '', clock: null,                                                    // clock: ms since the running reply started (or how long the last one took)
     get recent() { return recent }, set recent(v) { recent = v }, topics: ui.menu() }   // recent topics (newest first, at most inf.RECENT) and their dropdown
 
-  , session = { msgs: [], injected: [...reader.pins], busy: null, queued: false, ask: null, good: '', autoed: new Set() }   // good: the file it was saved to by >>good · autoed: documents >>md already sent
+  , session = { msgs: [], injected: [...reader.pins], busy: null, queued: false, ask: null, good: '', source: '', autoed: new Set() }   // source: alternate archive it was resumed from · good: file saved by >>good
 
 
   // ---- the main session, loaded from the autosave ----
@@ -165,7 +167,7 @@ export const
   , lastTop = 0
   , cycle = { key: '', n: 0 }
 
-  if (!left) api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '' }), regloss(r.msgs);
+  if (!left) api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '', source: r.source }), regloss(r.msgs);
     if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }
     ;
     m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
@@ -174,7 +176,7 @@ export const
   // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
   const follow = chat.follow
   // A document that already has a saved session (>>good) shows it read-only above the live one; "(继续对话?)" on its divider replaces the live session with it
-  , archives = new Map()   // doc → {path, msgs, injected} | null
+  , archives = new Map()   // doc → {path, source?, msgs, injected} | null
 
   // The log's scroll position outlives the chat's remounts and a reload. The replies are laid out late (markdown, fonts), so a restored position is held for 1.5 s while the log grows
   // (Chat.oncreate's ResizeObserver re-applies it; those programmatic scrolls are not saved) and let go at the first wheel / touch / press.

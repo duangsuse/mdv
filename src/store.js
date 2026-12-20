@@ -6,7 +6,7 @@
 // i18n: T`余下${n}项` looks the text up there ({} marks a ${} slot); a missing file, key or empty translation shows the literal.
 // A line is key⇥disp⇥lit under that header: the lookup is by lit (the source text), key is a hash of it (tools/lib/tsv.cjs) that only lines the languages up; \\ \n \t escape. `fira-js tsv` lists and checks the literals.
 // T runs when a view draws, never while modules load (the dictionary arrives later): a label held in a top-level table is a function, () => T`…`.
-import { sh, kv } from './io/sh.js'
+import { sh, kv, folderPath, githubRoot } from './io/sh.js'
 import { WORK, narrow, emit, embedded } from './util.js'
 
 export const
@@ -62,12 +62,12 @@ const
 , names = Array.from(new Set([want, want.split('-')[0]]))   // zh-CN, zh
 , langs = want.split('-')[0] === 'zh' ? [] : names
 , dict = new Map()
-// The documents live under ?mdroot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
+// The documents live under ?mdRoot= (default doc/): <root>index.json plus <root>分类/书名.md. Nothing else is assumed.
 // "{}" in it stands for the language: doc-{} tries doc-en-US/, doc-en/, then falls back to doc/ (the "{}" dropped).
-// gh/user/repo[@ref]/dir takes them from GitHub (raw.githubusercontent.com, ref defaults to HEAD); {} and <lang>.tsv (from gh/user/repo[@ref]/) work there too.
+// /~gh/user/repo[@ref]/dir (also gh/…) reads from GitHub; <lang>.tsv lives at the repo root, with the same ref.
 , kept = await kv.get('mdroot')   // chosen in the setup dialog: a doc* folder inside the opened folder
-, wanted = (params.get('mdroot') || kept || 'doc/').replace(/\/?$/, '/')
-, base = /^gh\/[^/]+\/[^/]+\//.exec(wanted)?.[0] ?? ''   // where <lang>.tsv lives
+, wanted = folderPath(params.get('mdRoot') || params.get('mdroot') || kept || 'doc/')
+, base = githubRoot(wanted)
 , tried = wanted.includes('{}') ? names.map(l => wanted.replace('{}', l)).concat(wanted.replace(/[-_.]?\{\}/, '')) : [wanted]
 , ls = localStorage
 

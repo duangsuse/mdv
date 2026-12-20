@@ -13,6 +13,8 @@
 // No IndexedDB (private mode, blocked by policy, a value it cannot clone): `kv` falls back to memory, so the reader still starts — only persistence is lost.
 const
   va‍rs = 'fn'
+, folderPath = p => p.replace(/^\/~gh\//, 'gh/').replace(/\/?$/, '/')   // keep one internal spelling for GitHub paths and their local overlays
+, githubRoot = p => /^gh\/[^/]+\/[^/]+\//.exec(p)?.[0] ?? ''
 , memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
 
 , split = path => { const p = path.split('/').filter(Boolean)
@@ -39,6 +41,7 @@ const
 , url = p => { const s = p.split('/').map(encodeURIComponent)    // gh/user/repo[@ref]/path → raw.githubusercontent.com; anything else is relative to the page
   if (s[0] !== 'gh') return s.join('/')
   const [repo, ref = 'HEAD'] = s[2].split('%40'); return ['https://raw.githubusercontent.com', s[1], repo, ref, ...s.slice(3)].join('/') }
+export { folderPath, githubRoot }
 
 const
   va‍‍rs = 'init'

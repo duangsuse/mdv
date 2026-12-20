@@ -105,9 +105,9 @@ export const
         row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) }),
       m('button.new', { title: T`新建话题 (Ctrl+J)`, onclick: clearTopic }, '+')]) }
 
-  , Archive = doc => { const a = archiveOf(doc); if (!a || session.good === a.path) return null
+  , Archive = doc => { const a = archiveOf(doc); if (!a || (a.source ? session.source === a.source : session.good === a.path)) return null
     const banner = key => m('.at', { key }, [m('span', titleOf(doc) + ' · ' + T`旧话题只读`),
-        m('button', { title: 'chat/' + a.path + '.md', onclick: () => resume(a) }, T`(继续对话?)`)])
+        m('button', { title: a.source || 'chat/' + a.path + '.md', onclick: () => resume(a) }, T`(继续对话?)`)])
     return m('.arch', { key: 'arch' }, [banner('arch-top'),
       ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x })),
       banner('arch-bottom')]) }

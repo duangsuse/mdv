@@ -31,7 +31,7 @@ key	disp	lit
 0lp3v5k	{} · sync stopped, temporary files deleted	{} · 已停止同步，临时文件已删除
 0ho2f34	{} not found	找不到 {}
 0a3vydl	{} · written back to EXIF	{} · 已写回 EXIF
-1g9w3d2	Stop syncing: merge the last edits and delete the temporary TSV / CSS	停止同步：合并最后的修改，并删除临时的 TSV / CSS
+1rikk9a	Stop syncing: merge the last edits and delete the temporary TSV / CSS files and .xk-agent/	停止同步：合并最后的修改，并删除临时的 TSV / CSS 和 .xk-agent/
 0onb1c8	Syncing (click to stop)	正在同步（点击停止）
 0jr3ssk	Reading	在读
 0k48n5u	Turn on write-back: export TSV / CSS, write them back into the current WebP automatically, and copy the translation prompt for an agent	开启写回：导出 TSV / CSS，自动写回当前 WebP，并复制 Agent 翻译提示词

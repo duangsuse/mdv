@@ -46,7 +46,7 @@ A dual-pane reader built for long-form essays and note collections: instant hove
 
 ## AI Companion & Editing
 
-Continue a single topic across multiple articles. Press `Ctrl+J` to file the topic away and start fresh: the 8 most recent topics wait under the title (top left of the chat) and can be switched back to. `>>good` saves the topic as a file (`chat/…`); `>>good <name>` makes it a document `all/<name>` in the docs. A document's saved topic is looked up in the opened folder's `chat/` first, then in the `chat/` beside the docs root (next to `doc/` on the site).
+Continue a single topic across multiple articles. Press `Ctrl+J` to file the topic away and start fresh: the 8 most recent topics wait under the title (top left of the chat) and can be switched back to. `>>good` saves the topic as a file (`chat/…`); `>>good <name>` makes it a document `all/<name>` in the docs. Saved topics are looked up in `?mdChat=` if set, then in the opened folder's `chat/`, then in the site's `chat/` beside the docs root.
 
 On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Settings (reading fonts, column width and text size; below them the Chat part): enter an API token (OpenRouter `sk-or-…`, ZenMux `sk-payg-…`/`sk-subs-…`, or the Magpie app on this machine `sk-magpie-…`, which listens on `127.0.0.1:3425`) to enable, or click **Try mock mode** for zero-config testing.
 
@@ -84,7 +84,8 @@ Common URL parameters:
 
 - `#category/title`: open a specific article directly
 - `?lang=en`: switch UI language (follows browser language by default; reads `<lang>.tsv` from the root directory: a `key⇥disp⇥lit` header, then one line per UI string, looked up by `lit` (the Chinese source text; `{}` marks a slot); `key` is only a 7-char hash for lining languages up; `node tools/fira-js tsv` lists the literals and checks every `*.tsv` (exit 1 on untranslated ones), `--write` syncs the files, `--watch` keeps keys right and adds rows for new literals while you edit `disp`; `fira-js check` runs the same check)
-- `?mdroot=doc-{}`: set the docs directory (`{}` tries language-specific folders such as `doc-en/` and falls back to `doc/`); `?mdroot=gh/user/repo[@ref]/doc-{}` reads it from GitHub (`<lang>.tsv` from `gh/user/repo[@ref]/`)
+- `?mdRoot=doc-{}`: set the docs directory (`{}` tries language-specific folders such as `doc-en/` and falls back to `doc/`). `?mdRoot=/~gh/user/repo/doc/` reads from GitHub, with `<lang>.tsv` at the repo root. `mdroot`, `gh/…`, and `repo@ref` are still supported.
+- `?mdChat=/~gh/user/repo/chat/`: try this directory first for saved topics. A site path like `/topics/` also works. This does not change where `>>good` saves.
 - `?chat=google/gemini-4-neon`: set the default chat model
 - `?chat=no`: leave the chat out entirely (its code and stylesheet are not fetched), leaving just the reader; on phones a tap on TLDR then simply toggles it
 - `?T_ME=https://t.me/dsuse/23927`: temporarily override the source message link template (only `#id:N` uses it; default `t.me/wtf/1`)
