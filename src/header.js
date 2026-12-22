@@ -26,10 +26,10 @@ export const
     app.drawer ? T`收起` : T`余下${app.hiddenCount}项`) }
 
 , Search = () => {
-  let focused = false
+  let focused = false, composing = false
   const list = menu(0)
-  const anim = fn => focused ? transition(fn) : fn()            // the results pop in / out (a view transition) when they appear or vanish
-  const close = (animate = true) => { animate ? anim(() => focused = false) : focused = false
+  const edit = v => { if (app.q !== v) { app.q = v; list.reset() } }
+  const close = (animate = true) => { if (animate && focused) transition(() => focused = false); else focused = false
     app.unhover()
     if (app.q.trim() && !/^##\S*$/.test(app.q)) app.lastQ = app.q.trim() }   // the query left behind: chat >>N injects its results
   const go = h => {
@@ -48,11 +48,15 @@ export const
     return m('.searchbox', [
       m('input.search', { type: 'search', value: q, placeholder: focused ? T`搜索时移到这下滚` : T`Ctrl K #本站`, autocomplete: 'off', name: 'q',
         onwheel: scrollPreview,                                                          // wheel on the box = wheel on the preview
-        oninput: e => { const v = e.target.value, edit = () => { app.q = v; list.reset() }   // (read now: a redraw before the transition's callback would reset the box)
-          focused && !!v.trim() !== !!app.q.trim() ? transition(edit) : edit() },
+        onbeforeupdate: () => !composing,   // even unrelated redraws must leave the IME's uncommitted text alone
+        oncompositionstart: e => { composing = true; e.redraw = false },
+        oncompositionend: e => { composing = false; edit(e.currentTarget.value) },
+        oninput: e => { if (composing || e.isComposing) e.redraw = false; else edit(e.currentTarget.value) },
         onfocus: () => { focused = true; app.docs.forEach(docs.text) },
         onblur: close,
-        onkeydown: e => { if (!list.key(e, hits, go) && e.key === 'Escape') anim(() => { app.q = ''; e.target.blur() }) }  }),
+        onkeydown: e => {
+          if (composing || e.isComposing || e.keyCode === 229) { e.stopPropagation(); e.redraw = false; return }
+          if (!list.key(e, hits, go) && e.key === 'Escape') { e.preventDefault(); app.q = ''; e.currentTarget.blur() } } }),
       focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', T`无结果`) }) ]) } } }
 
 // NAV_LOGOS: [:telegram: TG - 即时小窝](url)
