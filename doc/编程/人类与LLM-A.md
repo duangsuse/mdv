@@ -14,7 +14,9 @@
 
 loss用于最优化调整激活函数的权重（默认参数），正向运行时不考虑，只有一批次得到 A-B diff 时用于归因、划分责任，从而优化下一批次的loss得分。
 
-gray2rgb 任务为例：同一个 ReLU 卷积网络 + 喂鸟图 dataset，用 MSE 回归颜色，因鸟体色彩多样，叠图取平均就生成灰褐；颜色分桶做交叉熵，鸟体立刻变鲜艳。
+![a=nd()](https://traverse.nl/blog/images/what-is-a-tensor/rank-ladder.svg)
+
+gray2rgb 任务为例：同一个 ReLU 卷积网络 + 喂鸟图 dataset，用 MSE 回归颜色，因鸟体色彩多样，叠图取平均就生成灰褐；颜色分桶做交叉熵，鸟体立刻变鲜艳（火烈鸟终于不灰了）。
 
 **网络零件一个没动，只有权重的生成器变了：新网络可以自信地给“红”和“蓝”各打高分、给“灰褐”打零分，采样或取主峰时色彩更自然。**
 
@@ -22,10 +24,90 @@ gray2rgb 任务为例：同一个 ReLU 卷积网络 + 喂鸟图 dataset，用 MS
 - 模型（ONNX等协议层 + 激活函数 + 权重）是干活的，没拿到“打包之前”的 ckpt/loss，你就是 `只读访问` `权重`。
 - 只堆线性层，相当于一直在平铺的旋转拉扯一张纸，永远折不出立体结构；只堆激活函数，是死磕着同一条折痕反复压。鸟类特征流形可不是平面的A4
 
+[^而不是写死计算方向]: 只不过这有前提：输入输出必须可以diff，而不能像 `(if A==B) -> 0|1` (不可微/二值量化)。 RLVR 是把 0|1 理解为存在性，然后生成可微样本的。 不能因为字面01就把他当成 “二进制数” 来调，记住：【字面】和【值】是两码事。字面是死值。  ![](https://github.com/user-attachments/assets/01073989-c990-4e59-b011-bfa04b692a81) ![](https://github.com/user-attachments/assets/94c75220-1c66-4ec3-8da9-8c8b06c128c6)
+[^SOTA 就是想尽办法刷这个分]: state of the art, the highest level of XXX. 它是逼近0，所以叫loss，不然满分是120 还是150呢？0是人类，人类的不满意度。别问【人类之上还有什么】，0 是唯一真理。 ![不能失去泛化](https://github.com/user-attachments/assets/e6ffd6e7-0903-4a27-91d9-9dd0e60799bf) ![别揠苗助长](https://github.com/user-attachments/assets/a9cda4c6-8066-4d37-a1e5-47af0ffb141b)
+[^【一层函数】]: 教学情况下拆分概念（权重不是激活？）意义不大。但执行上也常见把权重压成 INT4、激活值保留 FP16（即 W4A16）。LayerNorm、残差连接（Residual）或 LoRA 旁路，确实需要在 (线性层, 激活层) 中间插步骤 ![](https://github.com/user-attachments/assets/6c12457e-8043-420e-bcc3-3daba8413b98) ![](https://github.com/user-attachments/assets/226ecd38-52a9-4eaa-8718-2c282472f990) 
 
-[^而不是写死计算方向]: 只不过这有前提：输入输出必须可以diff，而不能像 `(if A==B) -> 0|1` (不可微/二值量化)。 RLVR 是把 0|1 理解为存在性，然后生成可微样本的。 不能因为字面01就把他当成 “二进制数” 来调，记住：【字面】和【值】是两码事。字面是死值。
-[^SOTA 就是想尽办法刷这个分]: state of the art, the highest level of XXX. 它是逼近0，所以叫loss，不然满分是120 还是150呢？0是人类，人类的不满意度。别问【人类之上还有什么】，0 是唯一真理。
-[^【一层函数】]: 教学情况下拆分概念意义不大。但执行上也常见把权重压成 INT4、激活值保留 FP16（即 W4A16）。LayerNorm、残差连接（Residual）或 LoRA 旁路，确实需要在 (线性层, 激活层) 中间插步骤
+# 模态与智能的误区
+
+> 在语料质量有别的前提下，跑更多“非文本”训练，会降低AI从训练集中所获得的“智商”。Opus 直接只支持图文，用代码渲染，居然在许多oneshot之下比当时的视觉GenAI厉害！
+
+> 提问：所以，视觉输出能力会从文本里长出来吗？ 目标和智能是“此消彼长”的，还是共同演化的？
+
+先看问题。 GPT3 时代刚上架多模态（与 DALL·E 同期发布的 CLIP），尽管许多时候被拿来省一步OCR，却也有超越布局（SAM语义分割）的细节辨识能力。 加上多轮的累积，效果非常爆炸。
+
+![](https://github.com/user-attachments/assets/5d02ef0c-5180-4a10-af78-bedf9d323751) 
+
+NTP 是目标层，但只能算【算力、基座、seq2seq】的经济抽象之一，连logProb和System1它都分不出。你不能把向量/互相关/点乘说成是无模型只靠500G.txt就有智能的黑盒
+
+![](https://github.com/user-attachments/assets/d0aedf7b-8d0a-4e97-ab61-f1f8b1693781)
+
+[:更多折纸下山法的NLP]
+
+语料本身的信息熵当基座，加闭环实验（有“伸手戳一下” “人工好奇心”的能力）
+
+不能“一口气猜答案”，必须加上 Test-Time Compute（思维链、搜索、验证器）
+
+相关性 vs 因果干预（`P(y∣x) vs P(y∣do(x))` ），好比如何把<EOS>塞进分布/权重空间
+
+信号处理本来就该包含信息学、控制论，而且不是那种老学究教条主义的。 Shadertoy.com 和 Taichi-lang 的mpm99行冰雪奇缘（雨/雪/果冻）都是这种实证。 
+
+**把loss函数和“连续空间嵌入/反传”当LLM的本质那甚至比NTP更扯。** 这个知识都区分不了 FFN(+Attn+MoE)、CNN、自回归/扩散模型
+
+其实循环应该叫自食或 s.slice(..N) 回音。Recurrent 是复现，还容易和RNN搞混。Transformer 不听前缀的回音，直接重读前缀本身。有了因果掩码，所有有效 N 对应的 `s.slice(..N)` 在一次前向里同时训完
+
+btw. 又过了几个月，Astra 6.2 + Kling 4.5 的搭配如同 Opus+DS 的team一般广为人知，现在两个世界追平了
+
+[^更多折纸下山法的NLP]: ![](https://github.com/user-attachments/assets/bae90bb5-f43a-4bb0-b252-1df03ee94012) ![](https://github.com/user-attachments/assets/f90b5a3a-49a5-4ff9-8082-29259827ffc3) ![不能失去泛化](https://github.com/user-attachments/assets/e6ffd6e7-0903-4a27-91d9-9dd0e60799bf) ![残差总线](https://github.com/user-attachments/assets/4b50214e-9ac1-437a-9898-6b8263008d28) ![](https://github.com/user-attachments/assets/3d87bc7f-1cea-4e28-95aa-00a37fe85125)
+
+# 识别与合成的误区 
+
+不能拿人类的理解去看识别与合成。 这就像用Ps的操作顺序去理解shadertoy。 ML实际上是性能、“做题家指标”与大批次交互问题。 
+
+打个比方，如果猫耳朵的线条没画好，优化的是动物数据集以及线条（生成和）测试，以及图文对齐（选择正确的DNN架构和scale），而不存在一种先画猫后画轮廓的输出。 
+
+**如果忽略了这个本质区别，搞什么 边缘检测骨架-分区-上色，就会给模型增加巨大的负担（俗称苦涩教训）**，本质上是把人类手眼的IO瓶颈强行贴到了【可以做梦 可以细想画面感】的头脑上边
+
+而且用的那种“边缘检测”大概率是几十年前的技术。 长了轮子不要护膝，多鼠标指针看得很高效，但，咱还是用CLI吧。
+
+[![](https://github.com/user-attachments/assets/c78d48ad-17eb-4c3b-8043-f2b789f08768)](https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-multimodal-generation)
+
+![](https://github.com/user-attachments/assets/4d2c8c13-debc-4aad-b832-5eb0c6794fd8)
+
+[:好吧，没有那么多xx yy的] 。点上边or下边的图片看书
+
+[![](https://github.com/user-attachments/assets/30462175-272b-49ae-95a0-4c4d828bec62)](https://jalammar.github.io/illustrated-transformer/)
+
+> 对于AI而言，尤其是SOTA的【分时期训练】，也不能过于神化ML从业者，包括Hinton、LeCun、Karpathy、八个人。
+
+突破背后的直觉很容易掌握（比如在线Softmax的归一化/重加权 和“变形金刚”的时序转位置编码），**而且大模型之所以强，软件跑满只是一部分，研究闭环、硬件和语料更重要。知识早就在那**
+
+**公开的秘密是——ML研究者才是第一波 “震惊跌坐” 的。如果把SVM甚至HMM “思维导图算法” 和符号微分也算进来，那就不知道是 “淘汰” 第几波人了。都不是RSI的问题，是新手自己迷信了错误的【大前辈】**
+
+——[:数学连续]+“生物神经元” 不如ReLU，数学的 MSE loss和“分类学完美”被发现压缩有损 - 取代它的是“下一条”交叉熵，算子拓扑的优雅不如MoE+Attn，“完美实数”量化不如拉高B数广度，讲个笑话叫 "FNN" （能倒着算的点乘配上巨大的HPC和finetune策略优化，又回来霸榜了。香农的 n-gram 是真统计学模型，2026的是端到端训练的嵌入表，是DSP）
+
+——规律不是"丑的赢了雅的"。应该说"能扩展的赢了不能扩展的"。 对噪声或速度(sd)来说，MSE条件均值正好是想要的物理量。
+
+固定分类体系把一张图压成几个香农bit，还要人工标注！而下一个 token 算是拿数据本身当标签——文本里的每一个位置，都是免费的监督信号，让训练数据毫无阻力地冲上几十万亿 Token。比手工设计的门控和拓扑优雅！
+
+而且，任意两个相隔十万个词的 Token，通过 `Q @ Kᵀ` 一步就能直接建立 `O(1)` 路径通信，不再逐词衰减；从计算机科学视角看，像C的 **动态寻址与指针解引用** 做成了端到端可微的算子，让模型不用人类手写句法树，自己就能在运行时按“语境”动态拼装讲话的计算图。
+
+<details>
+
+btw. 谈点我们调用AI时能感受到的内部细节。
+
+ControlNet 用的 Canny 边缘检测是作为条件输入，让用户表达意图，而不是规定模型的生成流程。小数据场景下，强归纳偏置当然划算！
+
+今天所有生产级的 Agent 和 Tool Calling 之所以能稳定吐出合法的 JSON、SQL 或函数调用参数，靠的绝不是模型“足够懂语法”，而是 Outlines、XGrammar 这类受限解码引擎，每个吐字级别的用 PEG/DFA 调logprob/logits/prefill剪枝。infer 1 token 把下一步所有违反语法的词表项距离直接设为 -∞。不过编程是按char，LLM是按子词（BPE/SentencePiece），": " 过度拆分就容易降智，不合语法的草稿打在 <|think|> 块
+
+生成（Generator）和验证（Verifier）存在天然的复杂度不对称——那跑一遍编译器/单元测试/Lean 4，就当Harness了
+
+用 RL 逼模型把整棵搜索树“线性化”写进一维的上下文里——“等一下”  “噢！”  “我还在写..” 彻底内化成了可训练的分布eval
+
+</details>
+
+[^数学连续]: 离散vs连续是局部最优解。它输给了这个东西 ![](https://github.com/user-attachments/assets/4d573857-e474-4249-a7e6-5a48d665d371)
+[^好吧，没有那么多xx yy的]: 看闭环，不要看单次公式 ![ref algo](https://github.com/user-attachments/assets/51400e30-d89b-43d1-bd0a-0c902e1e01c8) ![](https://jalammar.github.io/images/t/transformer_self-attention_visualization_3.png) ![ref target](https://github.com/user-attachments/assets/0804b055-08ff-47e6-9984-97da5a1e83d7) ![in ctx](https://github.com/user-attachments/assets/f7b5e4f2-a00f-43c2-b912-20268851b367)
 
 # 如果初音【未】来
 
@@ -38,85 +120,6 @@ Mel 梅尔图谱：必须扔掉相位，色值取对数响度感知，按人耳�
 DiffSinger 的"浅扩散"是先让简单解码器出一张糊的梅尔谱，加噪到中途，再去噪出清晰的谱。省的谐波和共振峰糊掉，声音发闷。图谱画完用 HiFi-GAN 播放，一般用 NSF-HiFiGAN （f0修正款 拒绝跑调）。
 
 DiffSinger 在梅尔谱上做去噪，解决"怎么唱"的一对多问题；再由 GAN 声码器补上相位和波形细节，合成 .wav。同一句歌词和音高，真人每次唱的颤音、气声和泛音强弱都不一样。[《交互式探索高斯平滑+简单声学/DSP入门》](https://codepen.io/duangsuz/full/Ggqdbwe) 里就铺垫了相关背景。
-
-# 荒谬与极简
-
-> 极度“上层/荒诞”的载体（Excel、gpt2.sql、llama.ttf）：基础乘加和激活函数就能infer下一批词。
-
-> 极度“底层/纯粹”的载体（llm.asm、llamafile）：反过来扒光了现代 AI 基础设施的臃肿。
-
-https://github.com/bbycroft/llm-viz 🤔 具体的GPT2长多大
-
-Spreadsheets-are-all-you-need / gpt2.sql：用 Excel 和 SQL ，纯靠 Excel 单元格公式（SUMPRODUCT、EXP 等）完整跑通 GPT-2 的前向。
-
-2026，5GB 左右的模型已经远好于 2019 年的 GPT-2，如Qwen3.5/Gemma 4。GPT-2 当时“太危险所以分阶段发布”，现在，一个中小模型就能碾压它
-
-GPT 靠确定性的查表（Embedding）、加权求和（MatMul）和剪枝（指GELU/Softmax）。N-gram 却无法理解“天气”和“心情”在语义上的相似性， 没见过完全一致的前缀就会失效。 GPT2优化目标：困惑度，即N元选择交叉熵loss（Perplexity 是loss的表现, PPL = 10 即有10个等概率补齐）
-
-「GPT in 500 lines of SQL」（用 PostgreSQL + pgvector 纯 SQL 实现 GPT-2 风格推理），以及后来更完整的 pg_gpt2 同理。
-
-<details>
-
-nesformer：把一台完整的计算机（红白机）编译进神经网络权重里，把大模型当硬件用。
-
-llm.asm：砍掉操作系统、编译器、一切运行时，用纯汇编让硬件直接跑模型，把大模型当操作系统用。  
-llama.ttf：一个会推理大模型的字体文件：HarfBuzz 支持 Wasm，字形渲染会驱动 LLM 推理，直接把续写出来的文字“画”在屏幕上
-
-nncp（Fabrice Bellard）：用 Transformer 当压缩软件，长期霸榜全球文本压缩率榜单（Large Text Compression Benchmark）。
-
-还有更多： BitNet b1.58：权重只取 `{-1, 0, +1}` 三个值，矩阵乘法=纯整数加减法，2025的2B4T证明了CPU可跑2B级三值模型。 [EML就是连续数学的Lisp](https://peleg773.github.io/EML-graphing/)
-
-从三元组合，只靠二叉树表达任何数：如欧拉 `e(x)-ln(1)` 得exp、e1-ln1得e-0常数（加减乘除、幂指对，扩展到复数域连三角函数、反三角函数，都能靠“上帝公式”和减法的diff生出来）
-
-nncp 并不是“魔改”了 Transformer，它只是把语言模型本来就在做的事（压缩概率分布）直接接上了算术编码器。这也是为什么常说 “Compression is intelligence”。
-
-现在开源世界对模型的理解只是推理（算子）和力大砖飞层吗？ 比如只是logProb和某些通用loss，甚至只是RLHF和Eval做题家行会？
-
-并非如此：尽管有 Bitter Lesson（苦涩的教训）+ 商业堆卡时 ROI + 语料库主导。也找到许多： SAE-Steering / 电路式解释 / 性格向量嵌入、打破从左到右逐字的LLaDA、打破二次型Attention的RWKV，DS R1-Zero 自发从RL搜索悟出反思、回溯和分配思考时间的元策略。  
-
-</details>
-
-<details>
-
-并非纯粹的炼丹，也有tune技巧俗称“合模/炼蛊”。
-
-Task Vectors（任务向量）与 LoRA 可以实现 git cherry-pick：基础模型 + (代码能力 diff) - (有毒语言 diff)，直接mergekit拼出一个新模型
-
-Anthropic 在 2024 年底搞出了 Crosscoders（交叉编码器）：Base 模型和 RLHF/Chat 模型共享的稀疏字典，告诉你——经过 RLHF 之后，模型里哪些旧概念原封不动，新增了哪些“绿色特征”（比如“AI 助手人格”、“拒绝回答有害请求”、“倾向于分点作答”）
-
-2025 年最新对 Claude 3.5 Haiku 的反编译，可以找到【特征到特征】的概念级因果干预。模加法的傅里叶时钟、查重头/抑制头 
-
-补全请求写 model: ckpt+seed 也无法锁定行为。system_fingerprint没变seed不变temperature=0，也会因为GPU浮点编排产生新输出。模型推理普遍使用的 BF16 / FP16 / FP8 下，广度优于深度，Batch拼车机制、MoE 架构都会产生【跨域请求污染】——别人问了个问题，直接改变了你的答案。
-
-Logit （可调词表得分）差了 0.001, temperature = 0 也会送入回路导致蝴蝶效应
-
-</details>
-
-<details>
-
-完整解析 nesformer：约 1GB 千问权重里跑红白机
-
-比真实红白机慢 150–290 倍的 6502 CPU 直接编译进标准 Qwen3.5 模型的权重里，没有经过任何传统训练，权重完全由编译器生成。平台（全部 151 条官方指令、寻址模式、寄存器、堆栈、NMI 等）、2KB 工作 RAM、32KB 程序 ROM。
-
-模型约 466.6M 参数（bf16 约 933MB），但非零参数只有 9.3M，压缩后仅 3.3MB。正确性验证严格。无声音、PPU 部分特效简化
-
-ROM通过初始状态/输入注入（如超级马里奥兄弟、大金刚）。纯 Softmax Attention 架构没有真正意义上的“原地覆写内存”，状态必须靠不断变长的 KV Cache 堆叠，跑几帧游戏上下文就爆了。它本质上是Append-only，“把地址 0x10 的值改成 42”很快耗尽上文 
-
-而 Qwen3.5 引入的线性注意力机制（Gated DeltaNet）自带按地址覆写。用独热向量（one-hot key）做索引，矩阵乘法就直接退化成了精准的 RAM 寻址读写——把衰减系数设为 1、学习率设为 1，推理过程即单线执行
-
-</details>
-
-> llm.asm：裸机运行千问模型
-
-现代 AI 推理栈通常重得吓人：`Linux 内核 + 驱动 + Docker + Python + PyTorch/vLLM + 各种 C++ 依赖库`，动辄几个 GB、启动十几秒。 
-
-llamafile （cosmocc同作者）和Bellard的作品却不同，展示了 AI 裸机微内核 / Unikernel 的创意
-
-24KB 纯汇编写成的可引导操作系统，在 x86-64 硬件或 KVM 虚拟机上直接运行 Qwen3-0.6B，在 AMD EPYC 7642（16 核 KVM）上解码速度可达约 135 tokens/s；完全不依赖 Linux/Windows、C、Rust 或 libc。
-
-24KB 包含 SMP 多核、2MiB 大页，长模式切换、ACPI 解析、串口/VGA/PS2 键盘驱动、SMP 唤醒等全部底层代码。
-
-**到交互式多轮对话界面只需 74–94 毫秒。支持持久 KV 缓存的多轮对话，数学与推理核心复用项目第一阶段的汇编。**
 
 # 从触摸开源出发
 
@@ -288,6 +291,12 @@ timeline
                  : 🌍 世界模型
 ```
 
+实际上，【隐空间思考】古有模拟计算机vs二进制门计算机之争。这与晶体管（抗“核战争”）是同一个考核标准，也就是香农的抗噪
+
+噪声的不可逆累积，投影回离散选择，可能变成“正确”的胡言乱语（算命先生的语言）。 这也是香农和Neumann的共识了，至于存算分离是冯的另一个有意取舍。
+
+不分离也可以存储程序。冯·诺依曼确立了运算器（CA）、控制器（CC）、存储器（M）、输入（I）、输出（O）的五大部件结构。 元胞自动机和HBM/CIM就容易重编程
+
 **传统暴力 ML 极度依赖人类专家的手工特征工程，但在足够深的表征层里，往往共享着同一套底层拓扑洞察。**
 
 - **顿悟（Grokking）**：现代深度学习看似靠算力与数据“暴力拟合”，但死记硬背之后，测试集误差偶尔会突然断崖式下降——例如在模加法任务中，模型最终自发学出了圆周与三角函数的几何表示。
@@ -330,7 +339,9 @@ Flash Attention 的思路是Tile化，每个Tile并行权重，就像“变形�
 
 看透这一层你就发现，AI 框架这十年，其实只是把 “动态语言（JS/Python）先赢下表达力再靠 Tracing JIT（V8/PyPy）赢回静态性能” 的 PLT 历史，在 GPU 上原封不动重演了一遍。DS的Router防“垄断塌缩”的热门即惩罚，则相当于拥塞控制，把带宽控制的很到位。
 
-但，我也完全是个【外行】—— 我写不出最简单的 “感知机” 也懒得从csv开始学做DNN，我更不在乎高德纳那些6bit的MIX【体系结构】。 我只知道本质：【点乘的加权】【十进制也是点乘】【程序即数据、数据耦合度、指令集灵活性、省1次上文切换……】。  
+但，我也完全是个【外行】—— 我写不出最简单的 “感知机” 也懒得从csv开始学做DNN，我更不在乎高德纳那些6bit的MIX【体系结构】。 我只知道本质：【点乘的加权】【十进制也是点乘】【程序即数据、数据耦合度、指令集灵活性、省1次上文切换……】。
+
+全行业发明各种显存卸载、KV 分页和跨卡通信黑魔法去填SIMT架构的坑。ML需要的是 `C = A @ B` 、互相关的极高数据复用和稀疏计算(优化 if 0)，而不是优化掉 if false
 
 只知道本质，不影响我对ML领域有体系化的了解。 相对的，【内行】 连WHY都不解释，就开始import，开始 def class ，这根本很奇怪。 一个说不清母语的文章，怎么能谈编程语言这些“外语”的体系结构。
 
