@@ -36,13 +36,12 @@
   --strong:#fffaf0;
   --sel:#564024;
 }
-/* light */
+/* light: 亮白 / 宣纸 / 云白 use backgrounds at ~80% of white's relative luminance. */
 [data-theme="亮白"] { color-scheme: light;
-  --bg:#ffffff; --fg:#232b30; --accent:#00675b;
-  --red:#b22e48; --green:#34702d; --yellow:#885200; --blue:#215bb0; --magenta:#853d94; --cyan:#006578; --dim:#586567;
-  --strong:#10191d;
-  --sel:#b7eee0;
-  --surface:#f5f8f7; --surface2:#e6efed; --line:#c9d7d4;
+  --bg:#e7e7e6; --fg:#2d3435; --accent:#19594e;
+  --red:#933249; --green:#3b5b35; --yellow:#705019; --blue:#2d5082; --magenta:#71417d; --cyan:#235663; --dim:#515d5e;
+  --strong:#202728;
+  --sel:#b8d5cc;
 }
 [data-theme="紫晶"] { color-scheme: light;
   --bg:#f1edf9; --fg:#342e40; --accent:#602ca1;
@@ -51,16 +50,16 @@
   --sel:#d7c4f6;
 }
 [data-theme="宣纸"] { color-scheme: light;
-  --bg:#fbf5e5; --fg:#3d352b; --accent:#a03820;
-  --red:#ac243a; --green:#496321; --yellow:#865308; --blue:#365990; --magenta:#803c70; --cyan:#14635b; --dim:#716557;
-  --strong:#211b14;
-  --sel:#f5d1ac;
+  --bg:#eee7d8; --fg:#3d352a; --accent:#843c2b;
+  --red:#912e3e; --green:#495827; --yellow:#704a18; --blue:#36517b; --magenta:#713d63; --cyan:#24564f; --dim:#615749;
+  --strong:#2d261c;
+  --sel:#dbc3a3;
 }
 [data-theme="云白"] { color-scheme: light;
-  --bg:#f0f8fc; --fg:#22394a; --accent:#00578c;
-  --red:#af324b; --green:#176542; --yellow:#87500e; --blue:#3452ad; --magenta:#75409b; --cyan:#006367; --dim:#556b7a;
-  --strong:#0a2238;
-  --sel:#b6e4ed;
+  --bg:#dfe8ef; --fg:#293b49; --accent:#245579;
+  --red:#933348; --green:#295a47; --yellow:#714d23; --blue:#344c84; --magenta:#674477; --cyan:#24555d; --dim:#4c5e6b;
+  --strong:#1d3040;
+  --sel:#b5cddd;
 }
 /* not themed: the UI's two font stacks (code and prose) and the height of a header control (pill, search box, theme button) */
 :root { --mono: ui-monospace,monospace; --sans: "Noto Sans CJK SC",system-ui,sans-serif; --ctl: 32px }

@@ -281,6 +281,18 @@ t('read-only (no folder): reads work, writes explain themselves', { rw: false },
 
 // ---- the pure functions: no app, no folder (imported on demand, so a failing import fails one case, not the page) ----
 const pure = { pure: true }, throws = (f, s) => { try { f() } catch (e) { return has(e.message, s) } assert(false, 'no error') }
+t('Markdown: GitHub video markers leave ordinary images and code alone', pure, async () => {
+  const { render } = await import('./src/fmt/md.js'), box = document.createElement('template')
+  const base = 'https://github.com/user-attachments/assets/', vid = base + 'ce6bdbbc-fb8d-4f2b-84b2-59bcbaf7b06d', img = base + '01073989-c990-4e59-b011-bfa04b692a81'
+  const example = `![vid](${vid})`
+  box.innerHTML = render(`${example}\n\n![图](${img}) ![vid](https://example.org/still.png)\n\n\`${example}\`\n\n` +
+    `![video](${vid}?v=1 "Clip")\n\n<video src="javascript:void(0)" onerror="alert(1)" autoplay></video>`)
+  const [video, titled, unsafe] = box.content.querySelectorAll('video')
+  assert(video?.controls && video.playsInline, 'video can play inline with native controls'); same(video.getAttribute('src'), vid)
+  same([titled?.getAttribute('src'), titled?.title], [vid + '?v=1', 'Clip'])
+  assert(unsafe && !['src', 'onerror', 'autoplay'].some(n => unsafe.hasAttribute(n)), 'unsafe video attributes are removed')
+  same([...box.content.querySelectorAll('img')].map(el => el.getAttribute('src')), [img, 'https://example.org/still.png'])
+  same(box.content.querySelector('code')?.textContent, example) })
 t('secOf: a heading runs to the next one of its level or above', pure, async () => { const { secOf } = await import('./src/fmt/pyexpander.js')
   const d = '# T\nintro\n## A\na1\n### A1\na11\n## B\nb1'
   same(secOf(d, 'A'), 'a1\n### A1\na11'); same(secOf(d, 'A1'), 'a11'); same(secOf(d, 'B'), 'b1')

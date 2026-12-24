@@ -13,9 +13,25 @@ Spreadsheets-are-all-you-need / gpt2.sql：用 Excel 和 SQL ，纯靠 Excel 单
 
 2026，5GB 左右的模型已经远好于 2019 年的 GPT-2，如Qwen3.5/Gemma 4。GPT-2 当时“太危险所以分阶段发布”，现在，一个中小模型就能碾压它
 
+**不相信“深层次”乘法叠加能涌现智能？玩玩这个 (4x4社交热力图)！** https://duangsuse.github.io/NebulaRemix/c_life_wgpu.html?_=o6e#k8jero6e
+
+btw. EML 只靠常数 1 和一个二参数算子 `eml(x, y) = eˣ - ln(y)` 就足够搭出全部初等函数！再借欧拉公式 `e(i x)` 及其逆运算，就连所有三角与反三角函数，也能全部收进同一棵二叉树。包括且不限于精确加法、乘除、幂指对运算，只靠【log空间视角】与树结构（如同电路界 NAND 门移植到连续数学）
+
+![](https://github.com/user-attachments/assets/fcefda47-bf14-437e-b8b7-a8e8890be7fe)
+
 GPT 靠确定性的查表（Embedding）、加权求和（MatMul）和剪枝（指GELU/Softmax）。N-gram 却无法理解“天气”和“心情”在语义上的相似性， 没见过完全一致的前缀就会失效。 GPT2优化目标：困惑度，即N元选择交叉熵loss（Perplexity 是loss的表现, PPL = 10 即有10个等概率补齐）
 
 「GPT in 500 lines of SQL」（用 PostgreSQL + pgvector 纯 SQL 实现 GPT-2 风格推理），以及后来更完整的 pg_gpt2 同理。
+
+![](https://github.com/user-attachments/assets/fb5a8a20-5c69-46d5-9f42-95a1c6cfbee2)
+
+**这样的实词虚词，通过多层次“折纸”和反复后训练精调的“Adam下山”，权重空间已经没有《辞海》上的字面语义**，DNN中间层的意图与丰富的上文通过“残差总线”纠缠在一起。
+
+[![](https://github.com/user-attachments/assets/bae90bb5-f43a-4bb0-b252-1df03ee94012)](https://jalammar.github.io/illustrated-transformer/)
+
+并且，能够跨模态对齐且无需人工标注框框点点：
+
+[![](https://github.com/user-attachments/assets/c78d48ad-17eb-4c3b-8043-f2b789f08768)](https://newsletter.maartengrootendorst.com/p/a-visual-guide-to-multimodal-generation)
 
 [^具体的GPT2长多大]: 不如问问神奇的 https://github.com/poloclub/transformer-explainer https://distill.pub/2017/feature-visualization/ ![](https://github.com/user-attachments/assets/8f80fc4b-3537-43ab-ab8b-3922e2f37660) ![](https://github.com/user-attachments/assets/206e2186-473d-4a43-bd64-41e7cf86889f)
 
@@ -64,9 +80,11 @@ Logit （可调词表得分）差了 0.001, temperature = 0 也会送入回路�
 
 模型约 466.6M 参数（bf16 约 933MB），但非零参数只有 9.3M，压缩后仅 3.3MB。正确性验证严格。无声音、PPU 部分特效简化
 
-ROM通过初始状态/输入注入（如超级马里奥兄弟、大金刚）。纯 Softmax Attention 架构没有真正意义上的“原地覆写内存”，状态必须靠不断变长的 KV Cache 堆叠，跑几帧游戏上下文就爆了。它本质上是Append-only，“把地址 0x10 的值改成 42”很快耗尽上文 
+ROM通过初始状态/输入注入（如超级马里奥兄弟、大金刚）。纯 Softmax 注意力跑不了游戏机，次抛会浪费 KV Cache。但用 one-hot key 当地址索引时，矩阵乘法直接退化成了精准的 RAM 原地读写。这样，神经网络算子、存算编程体系结构，真正打通了。
 
-而 Qwen3.5 引入的线性注意力机制（Gated DeltaNet）自带按地址覆写。用独热向量（one-hot key）做索引，矩阵乘法就直接退化成了精准的 RAM 寻址读写——把衰减系数设为 1、学习率设为 1，推理过程即单线执行
+纯 Softmax Attention 架构没有办法“原地覆写内存”，状态必须靠不断变长的 KV Cache 堆叠，跑几帧游戏上下文就爆了。靠 Append-only “把地址 0x10 的值改成 42” 很快耗尽上文，别说打通，跳跃都难
+
+而 Qwen3.5 引入的线性注意力机制（Gated DeltaNet）自带按地址覆写。用独热向量（one-hot key）做索引，矩阵乘法就直接退化成了精准的 RAM 寻址读写——把衰减系数设为 1、学习率设为 1，推理过程即单线执行！
 
 </details>
 
@@ -137,7 +155,7 @@ Freehand 200字提示词只讲清循环怎么跑（Meter含当前上下文占比
 
 扩散模型（Flow Matching）解决了硬切 Token 的 MSE 均值模糊陷阱，不让你一步登天猜最终频谱，而是把一个干净的人声频谱学怎么在【新prompt的迷雾】中下山，减小了“电子罐头味”。作者甚至不需要从纯随机白噪声开始硬画，就像自带了 ControlNet 一样，从（程序化生成）的线条里产生沙哑感、呼吸声和空气感。拒绝模糊，从高斯和香农开始！
 
-—— 这次讨论的密度有那么高吗？！ 我觉得概括性还不错。解释了外行看来的许多要点，以及ML和HPC的关键问题。
+> —— 这次讨论的密度有那么高吗？！ 我觉得概括性还不错。解释了外行看来的许多要点，以及ML和HPC的关键问题。
 
 如何发散呢？我探索过几个方向：
 
@@ -163,7 +181,7 @@ fyi. 现在ML世界的HPC，已经演进到“分布式文件系统 & Swap”了
 
 # 尽在无言中
 
-瑞士 AI 公司 Weight Space Labs 开源了模型家族 Theta，分 2 亿、10 亿和 30 亿参数三个版本，代码和权重均采用 MIT 协议。
+> 瑞士 AI 公司 Weight Space Labs 开源了模型家族 Theta，分 2 亿、10 亿和 30 亿参数三个版本，代码和权重均采用 MIT 协议。
 
 常见 AI 靠读文章、看图片训练，Theta 单靠读参数就把 5 万个模型里 94% 的模型和同类自动聚在了一起（网络里的参数统一切成固定大小的数字块），证明它真的看懂了不同 AI 的内部构造。
 
@@ -219,9 +237,9 @@ btw. Absolute Zero (XXX Zero) 很新奇吗？ Prolog等传统搜索工具就能�
 
 # 可解释性吐槽
 
-ML 本身代码质量就没太多好的，他们普遍的水平就是Jupyter里编程而已。 ML 世界真正的一线离 llama.cpp/llamafile 的工程品味层次，还很远。
+> 执行上只重视结果，理论上也不会干练很多。
 
-执行上只重视结果，理论上也不会干练很多。
+ML 本身代码质量就没太多好的，他们普遍的水平就是Jupyter里编程而已。 ML 世界真正的一线离 llama.cpp/llamafile 的工程品味层次，还很远。
 
 Lisp曾经被吹成AI研究，但现代随便找个能-mobile部署的网络，理论油渍都比Lisp七大公理乱10倍，甚至不如ONNX。
 

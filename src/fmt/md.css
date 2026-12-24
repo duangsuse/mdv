@@ -33,7 +33,7 @@
 .md hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 .md table{border-collapse:collapse;margin:0 0 1em;font-variant-numeric:tabular-nums lining-nums;font-size:.94em} .md th,.md td{border:1px solid var(--line);padding:.3em .8em}
 .md th{background:var(--surface);font-weight:600} .md td{vertical-align:top}
-.md img{max-width:100%;border-radius:8px}
+.md :is(img,video){max-width:100%;border-radius:8px}
 
 /* #tag pills (md.js): plain #tag [data-find] = search it · #id:N [href] = the message · #q:N .q [data-q] = opens the quoted document, .miss when it is not in the set */
 .md a.tag{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);padding:.05em .5em;border-radius:99px;font-size:.88em;margin-right:.15em;white-space:nowrap}

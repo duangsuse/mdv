@@ -9,6 +9,7 @@
 //                              `<summary>` becomes the quote title.
 //   * footnotes [^1] (GFM): the reference and the note scroll to each other inside the article (ids become data-fn: the sanitizer has no ids)
 //   * an image click opens the lightbox (kit.js, through cfg.zoom)
+//   * ![vid](URL) / ![video](URL) embeds a GitHub attachment as a video (its URL alone doesn't distinguish it from an image)
 //   * #hashtag               -> tag pill
 //   * Nutshell (ncase.me/nutshell): `[:词](分类/文.md#标题)` expands that section under the paragraph (recursively; `#标题` = this document) · `[:词]` expands the footnote `[^词]: …`, or when
 //     there is none, the AI's answer to 词 (cfg.gen, cached) · `[:: 词]` is reserved for runnable embeds (shown as \(ツ)> 词, does nothing yet)
@@ -71,7 +72,7 @@ const
     const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
     return m('blockquote.tgq', {
       class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
-      onclick(e) { e.redraw = false; if (e.target.closest('a, .nut-box')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
+      onclick(e) { e.redraw = false; if (e.target.closest('a, video, .nut-box')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
     }, [
       title && m('.q-title', title),
       m('.q-body', { oncreate: fill, onupdate: fill }, m.trust(live ? renderNow(body, true) : render(body))),
@@ -92,7 +93,10 @@ export const
 , sanitize = html => { const d = document.createElement('div')
   if (!native) { d.textContent = html; return d.innerHTML }
   d.setHTML(html, { sanitizer: native })
-  d.querySelectorAll('a[target=_blank]').forEach(a => a.setAttribute('rel', 'noopener noreferrer')); return d.innerHTML }
+  d.querySelectorAll('a[target=_blank], video[src]').forEach(el => {
+    if (el.localName === 'a') el.setAttribute('rel', 'noopener noreferrer')
+    else if (!/^(https?|file):/.test(el.src)) el.removeAttribute('src')  // setHTML does not filter URL schemes on media elements
+  }); return d.innerHTML }
 
 , fill = v => { v.dom.querySelectorAll('.fig[data-fig]:not(.done), .fig.mermaid.done').forEach(el => {
     const done = el.classList.contains('done'), f = done ? el._fig : figs.get(el.dataset.fig + '\0' + el.textContent)
@@ -140,6 +144,8 @@ const
   .replace(/<a class="quikdown-a" href="(?=https?:)/g, '<a target="_blank" href="')
   .replace(/<a href="#(fn-[^"]*)" id="(fnref-[^"]*)">/g, '<a data-go="$1" data-fn="$2">').replace(/<a href="#(fnref-[^"]*)" class="quikdown-footnote-backref">/g, '<a data-go="$1" class="back">')   // footnotes: ids / #links would clash with the page (several articles, the #hash is the open document)
   .replace(/<li class="quikdown-li" id="(fn-[^"]*)">/g, '<li data-fn="$1">').replace('<section class="quikdown-footnotes">', '<div class="footnotes">').replace('</section>', '</div>')
+  .replace(/<img class="quikdown-img" src="(https:\/\/github\.com\/user-attachments\/assets\/[\w-]+(?:[?#][^"<>]*)?)" alt="(?:vid|video)"( title="[^"]*")?>/gi,
+    (_, src, title = '') => `<video src="${src}" controls playsinline preload="metadata"${title}></video>`)
   .replace(/ class="quikdown-[\w-]+"/g, '')   // external links open a tab; quikdown's own classes are not used (md.css styles the tags)
 
 , esc = t => t.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)
@@ -324,7 +330,7 @@ const
   va‍‍‍‍‍‍rs = 'init-table'
 // Sanitize: the corpus may come from anywhere (?mdroot=gh/…, a pasted AI reply), and raw HTML passes through quikdown (`allow_unsafe_html`: corpus is local; <u> etc. must survive), so the result goes through
 // the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
-, KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul']
+, KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul', { name: 'video', attributes: ['controls', 'playsinline', 'preload'] }]
 , ATTR = ['tabindex', 'role', 'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'open', 'colspan', 'rowspan', 'align', 'width', 'height', 'start']   // + every data-* (the tag pills' data-find / data-q)
 
 // ```mermaid / ```katex and `$$tex$$` on one line: a placeholder (the source as text) is parsed in; when the library has rendered it, `fill` swaps the result in after the sanitizer

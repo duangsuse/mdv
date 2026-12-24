@@ -4,7 +4,7 @@
 // predecessors are deleted on activate; everything it reads (documents, index.json, translations, fonts) lives in RES, which has no version and survives upgrades.
 // The single-file build (tools/pkg.sh, chat/mdv.htm) carries this file and can write it beside itself (settings, File System Access); its CACHE name becomes the build's hash.
 // Never on localhost (index.html does not register it there, and removes one registered earlier): development must see its edits.
-const CACHE = 'mdv-2612222053', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
+const CACHE = 'mdv-2612242221', RES = 'res', RES_MAX = 400, local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
 const code = req => req.mode === 'navigate' || (new URL(req.url).origin === location.origin && /\.(m?js|css|html)$/.test(new URL(req.url).pathname))   // .mjs: vendor modules ship with the code
 
 addEventListener('install', () => skipWaiting())
@@ -14,6 +14,7 @@ addEventListener('activate', e => e.waitUntil(
 
 addEventListener('fetch', e => {
   const req = e.request
+  if (req.destination === 'video') return   // let the browser fetch and seek with byte ranges, without the app cache
   if (local || req.method !== 'GET' || !req.url.startsWith('http') || req.url === location.href.split('?')[0]) return   // sw.js itself: always the server's (the settings compare it with the page's own copy)
   e.respondWith(caches.open(code(req) ? CACHE : RES).then(async cache => {
     const hit = await cache.match(req, { ignoreSearch: req.mode === 'navigate' })   // ?lang=… / ?mdroot=… share one shell
