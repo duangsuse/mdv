@@ -71,7 +71,8 @@ app.load(Object.fromEntries(Object.entries(index).filter(([, v]) => Array.isArra
 docs.scan(app.docs).then(() => cfg.rev++)
 if (navigator.serviceWorker) {                             // offline cache (sw.js) — never on localhost, where it would hide edits
   if (/^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)) navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister()))
-  else navigator.serviceWorker.register('sw.js').catch(e => console.info('mdv: no service worker (sw.js beside the page?) —', e.message)) }   // the single-file build: settings write it
+  else { navigator.serviceWorker.addEventListener('controllerchange', () => m.redraw())
+    navigator.serviceWorker.register('sw.js').catch(e => console.info('mdv: no service worker (sw.js beside the page?) —', e.message)) } }   // the single-file build: settings write it
 
 addEventListener('hashchange', () => { const k = app.docs.find(k => k === hashDoc()); k && app.promote(k) })
 // The first Tab (nothing focused) walks the inputs: the pane under the pointer first (chat → its input, else the search box), a second Tab to the other pane, a third opens every category.

@@ -124,7 +124,7 @@ export const
   , Chat = {                                                                    // the root mounted in the reader's 'chat' Host; beside the document chatDoc()
     oncreate: v => { if (follow.on) stick(); else memo.hold(memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
       const doc = v.dom.querySelector('.log > .doc')
-      if (doc) (v.state.ro = new ResizeObserver(() => { if (follow.on) doc.parentNode.scrollTop = doc.parentNode.scrollHeight; else if (memo.active()) doc.parentNode.scrollTop = memo.active().top })).observe(doc) },
+      if (doc) (v.state.ro = new ResizeObserver(() => memo.fit(doc.parentNode))).observe(doc) },
     onremove: v => v.state.ro?.disconnect(),
     onupdate: () => !left && auto(chatDoc()),
     view: () => {
@@ -252,7 +252,7 @@ export const
 
   , focusDraft = () => chat.toDraft = true
   , takeFocus = v => { if (chat.toDraft) { chat.toDraft = false; v.dom.focus() } }   // a second line was made: the input hands over to the textarea (once it is drawn)
-  , free = e => { e.redraw = false; memo.settle = null }   // the reader took over the scrolling: stop holding the restored position
+  , free = e => { e.redraw = false; memo.free() }   // the reader took over the scrolling
 
 
   const { titleOf, text } = reader

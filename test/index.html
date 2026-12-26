@@ -211,6 +211,30 @@ t('mdChat: prefer the newest archive, fall back locally, and save a separate cop
   await until(() => $('.ttlw')?.textContent.includes(copied), 'save to an unused local filename')
   has(await sh.cat(copied), '>> preferred newest'); same(await sh.cat('chat/' + DOC2 + '.md'), '>> local original\n') })
 
+ t('Shift: releasing an untouched preview restores the original scroll position', async () => {
+  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
+  await sh.set('chat/' + DOC2 + '.md', Array.from({ length: 16 }, (_, i) => `>> question ${i}\n\n` + 'answer\n\n'.repeat(12)).join(''))
+  w.location.hash = '#' + DOC2
+  const reply = await until(() => $('.arch .msg.a'), 'long read-only topic'), log = $('.main .log')
+  const shift = down => log.dispatchEvent(new w.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Shift', shiftKey: down, bubbles: true }))
+  const end = () => log.scrollHeight - log.clientHeight
+  const folded = async () => { shift(true); await until(() => $('.main.fold') && !reply.getAnimations().length, 'folded preview') }
+  const expanded = async () => { shift(false); await new Promise(r => setTimeout(r, 500))
+    assert(!$('.main.fold') && !reply.getAnimations().length, 'the log finished expanding') }
+  const bottom = end()
+  for (const top of [Math.floor(bottom / 2), bottom]) {
+    log.scrollTop = top
+    await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)))
+    same(log.scrollTop, top)
+    await folded(); assert(log.scrollTop < top, 'the folded log clamps the original position')
+    await expanded(); same(log.scrollTop, top)
+  }
+  await folded()
+  assert(end() > 100, 'the preview itself can be scrolled')
+  log.dispatchEvent(new w.WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true }))
+  log.scrollTop -= 100
+  await expanded(); assert(log.scrollTop < bottom - 100, 'scrolling the preview does not restore the original position') })
+
 t('Shift: keep the selected question in place when a read-only topic unfolds', async () => {
   const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
   await sh.set('chat/' + DOC2 + '.md', ['first', 'middle', 'last'].map(q => `>> ${q}\n\n` + 'answer\n\n'.repeat(20)).join(''))

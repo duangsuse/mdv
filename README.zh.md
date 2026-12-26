@@ -86,7 +86,7 @@ python3 -m http.server 8765
 # 打开 http://localhost:8765/
 ```
 
-应用自身代码的离线缓存（`sw.js` 的 `CACHE`）由提交钩子改名，升级时旧缓存会被删除；文档、`index.json`、字体放在另一个不带版本号的缓存里，升级不丢。克隆后执行一次 `git config core.hooksPath .githooks`。
+正常阅读时只有 `index.json` 会在后台重新验证。点击导航栏的站点图标会静默刷新当前文章和目录缓存，不打断阅读；文章内容变化时也会刷新已缓存的应用文件。应用升级时会替换代码缓存；克隆后执行一次 `git config core.hooksPath .githooks`。图片共用 20 MB 缓存，超额时先淘汰最早写入的图片。
 
 **单文件版**：`./tools/pkg.sh` 生成 `chat/mdv.htm`（约 1.0 MB：全部代码、样式、西文字体、`*.tsv` 都内联，同时内嵌一份 `sw.js`），放到 `doc/` 旁边即可。离线缓存需要页面同目录有 `sw.js`：在设置（右键 `TLDR`）的「离线 sw.js」一行可看到网站与所打开文件夹里的 `sw.js` 是否为此版，点按钮即写入（打开站点目录即可）。katex、mermaid、中文字体、图标字体仍按需从 CDN 加载，版本锁定并带 SRI 校验。没有 WebGPU 时代码块改用 sugar-high 高亮（按 ```py / ```bash / ```yml 等语言名，未标注则猜测）。
 
@@ -114,7 +114,7 @@ T_ME=https://t.me/dsuse/23927 ./tools/clip.mjs & ./tools/tg-copy.sh; kill %1
 - 文尾带 `##书名::分类`（`##` 后无空格）：保存时移除该标记。
 - `::分类` 省略归入 `all`。
 
-采集结束后按 **Ctrl+C** 退出，脚本会自动重新生成 `doc/index.json`，然后F5即可
+采集结束后按 **Ctrl+C** 退出，脚本会自动重新生成 `doc/index.json`。启用离线缓存时，点击导航栏的站点图标后台刷新缓存，再重新载入查看更新；未启用时直接按 F5。
 
 不想编辑消息？多拖选附近1条也可以直接复制md。
 

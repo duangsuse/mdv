@@ -1,7 +1,8 @@
 // Small header widgets.
 import { reEsc, titleOf, catOf, coarse, transition, emit } from './util.js'
-import { app, T, THEMES, LIGHT, themeLabels } from './store.js'
+import { app, root, T, THEMES, LIGHT, themeLabels } from './store.js'
 import { docs } from './io/docs.js'
+import { sh } from './io/sh.js'
 import { docItem, menu, locate, scrollPreview, flash, slot, inf } from './kit.js'
 import { foldedCount } from './fmt/md.js'
 import { nutCount, nutClose, nutWords, nutSweep, nutLinks } from './fmt/pyexpander.js'
@@ -65,12 +66,16 @@ export const
     const [title, note] = (text || icon || href).split(/\s+-\s+(.+)/)
     return { href, title, note, logo: () => icon ? m('i', { class: `fa-${solid ? 'solid' : 'brands'} fa-${icon}` }) : title[0] }
   }).filter(x => /^(https?:|[^:]*$)/i.test(x.href))
+  const refresh = e => {
+    if (e.button !== 0 || !e.target.closest('button.ttl') || !navigator.serviceWorker?.controller) return
+    const k = app.left
+    sh.refresh(root + 'index.json', ...(k ? [root + k + '.md'] : [])) }
   return { view() {
     const n = nutCount(), items = n ? [...links, { title: T`折叠全部展开 (${n})`, logo: () => m('img', { src: 'vendor/nutshell.png', width: 18, alt: '' }) }] : links
-    const current = links.find(x => x.href === app.lastLogo) || items[0]
-    return current && m('nav.logos', list.dropdown({ items, title: current.title, label: current.logo(), pick: x => x.href ? app.lastLogo = x.href : nutClose(),
+    const current = links.find(x => x.href === app.lastLogo) || items[0], offline = !!navigator.serviceWorker?.controller
+    return (current || offline) && m('nav.logos', { onclick: refresh }, current ? list.dropdown({ items, title: current.title, label: current.logo(), pick: x => x.href ? app.lastLogo = x.href : nutClose(),
       row: (x, at) => m(x.href ? 'a.res' : 'button.res.nut-all', { ...at, tabindex: -1, ...(x.href && { href: x.href, target: '_blank', rel: 'noopener' }) },
-        m('.rt', m('span', x.logo(), ' ', x.title), x.note && m('span.rc', x.note))) })) } } }
+        m('.rt', m('span', x.logo(), ' ', x.title), x.note && m('span.rc', x.note))) }) : m('button.ttl', { title: T`更新本篇和目录缓存` }, '↻')) } } }
 
 , Theme = { view: () => m('label.theme', { title: T`主题` }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),

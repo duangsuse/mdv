@@ -87,6 +87,8 @@ export const
       else { const w = await (await b.getFileHandle(n, { create: true })).createWritable(); await w.write(await h.getFile()); await w.close() } } }
     await copy(dir, await walk(split(to), true)); await src.removeEntry(name, { recursive: true }) },
   site: path => web.cat(path),                              // → text | null: the web copy only (sh.read keeps saved topics, chat/…, to the folder)
+  refresh(...paths) { const signal = AbortSignal.timeout(15000)   // the web cache only; never touch the opened folder
+    for (const p of paths) fetch(url(p), { cache: 'reload', signal }).then(r => r.body?.cancel()).catch(() => {}) },
   get folder() { return handle() },
   state: () => permission(),                                // none | prompt | granted | denied
   async pick() { const h = await showDirectoryPicker({ id: 'mdv-chat', mode: 'readwrite' }); await kv.set('dir', h); dir = h; perm = 'granted'; return h.name },

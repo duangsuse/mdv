@@ -76,7 +76,7 @@ python3 -m http.server 8765
 # Open http://localhost:8765/
 ```
 
-The offline cache of the app's own code (`CACHE` in `sw.js`) is renamed by a commit hook, and the old one is deleted on upgrade; documents, `index.json` and fonts sit in a separate unversioned cache that survives upgrades. Run `git config core.hooksPath .githooks` once per clone.
+With offline caching enabled, only `index.json` is revalidated in the background during normal reading. Clicking the site's navigation logo silently refreshes the current article and its index without interrupting reading. If the article changed, the cached app files are refreshed too. The code cache is also replaced on upgrades; run `git config core.hooksPath .githooks` once per clone. Images share a 20 MB cache that evicts the oldest entries first.
 
 **Single file**: `./tools/pkg.sh` writes `chat/mdv.htm` (~1.0 MB: all code, styles, Latin fonts and `*.tsv` inline, plus a copy of `sw.js`); put it beside `doc/`. Offline caching needs `sw.js` next to the page: the settings' "Offline sw.js" row (right-click `TLDR`) shows whether the site's and the opened folder's `sw.js` are this version, and its button writes it (open the site's folder). katex, mermaid, the Chinese fonts and the icon font still load from the CDN on demand, pinned and SRI-checked. Without WebGPU, code blocks are coloured by sugar-high (from ```py / ```bash / ```yml…, guessed when untagged).
 
@@ -104,7 +104,7 @@ A message must contain a **title** to be collected, in either of two formats:
 - Text ends with `##Title::Category` (no space after `##`): that marker is removed on save.
 - Omitting `::Category` defaults to `all`.
 
-Press **Ctrl+C** when finished collecting; the script automatically regenerates `doc/index.json` — press F5 to refresh.
+Press **Ctrl+C** when finished collecting; the script regenerates `doc/index.json`. If offline caching is active, click the site's navigation logo to refresh the cache in the background, then reload to see the changes. Otherwise, just press F5.
 
 **Setup & Notes:**
 
