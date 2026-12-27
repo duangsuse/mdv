@@ -1,6 +1,6 @@
 #!/bin/sh
-# Bump the service worker's cache name (sw.js: CACHE = 'mdv-…') whenever the app shell is part of the commit,
-# so browsers drop the previous cache on activate. Enable once per clone: git config core.hooksPath .githooks
+# Bump the service worker's cache name (sw.js: CACHE = 'mdv-…') and list the shell's files (SHELL, precached on install) whenever the app shell
+# is part of the commit, so browsers fetch the new shell and drop the previous cache. Enable once per clone: git config core.hooksPath .githooks
 # Staged src/**/*.js: tools/fira-js check (errors stop the commit), then tools/fira-js fmt --write (all or nothing: a file that does not parse, or a rewrite that would lose a comment, writes nothing), staged again.
 files=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^src/.*\.js$')
 if [ -n "$files" ]; then
@@ -8,6 +8,9 @@ if [ -n "$files" ]; then
   node tools/fira-js check $files && node tools/fira-js fmt --write $files || exit 1
   git add $files
 fi
-git diff --cached --name-only | grep -Eq '^(src/|vendor/|index\.html$|[^/]+\.tsv$)' || exit 0
+git diff --cached --name-only | grep -Eq '^(src/|vendor/|index\.html$|manifest\.webmanifest$|[^/]+\.tsv$)' || exit 0
 v=$(date +%y%m%d%H%M)
-sed -i "s/CACHE = 'mdv-[^']*'/CACHE = 'mdv-$v'/" sw.js && git add sw.js
+# './' is index.html; the vendor files only lab/ uses (or nothing does) stay out
+shell=$(git ls-files -- src vendor manifest.webmanifest ':(glob)*.tsv' | grep -E '\.(m?js|css|tsv|woff2|png|svg|webmanifest)$' |
+  grep -Ev '^vendor/(mithril\.js|van\.min\.js|zip-native\.min\.js)$' | sed "s/.*/, '&'/" | tr -d '\n')
+sed -i "s/CACHE = 'mdv-[^']*'/CACHE = 'mdv-$v'/; s|^const SHELL = .*|const SHELL = ['./'$shell]|" sw.js && git add sw.js

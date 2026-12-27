@@ -61,6 +61,9 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 .grip:hover::after,.grip.drag::after{background:var(--accent)}
 .scrim{position:fixed;inset:0;z-index:5;pointer-events:none}      /* invisible: only catches outside clicks */
 .scrim.on{pointer-events:auto}
+.quick{--ctl:40px;position:fixed;z-index:6;display:flex;gap:.5rem;padding:.4rem;border:1px solid var(--line);border-radius:99px;background:var(--bg);box-shadow:0 14px 30px -12px #000a;animation:vt-pop .11s both;user-select:none;-webkit-user-select:none;touch-action:manipulation}      /* a double tap on an article (index.html) */
+.quick .pill{justify-content:center;min-width:3.2em}
+.quick.out{pointer-events:none}
 
 /* ---- search / theme ---- */
 .searchbox{position:relative;flex:none}
@@ -74,6 +77,11 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 /* .menu: shared dropdown (kit.js) — search, site links and chat topics; .res = one row, .rt title, .rc count, .rs snippet */
 .menu{animation:vt-pop .11s both;position:absolute;max-height:60dvh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 30px -12px #000a;z-index:7}
 .searchbox .menu{left:0;top:calc(100% + 8px);width:min(36rem,92vw);view-transition-name:results}
+/* the m key: the same box floating by the mouse — the field just above the pointer as the n box is, the results under it (header.js sets --x --y) */
+.searchbox:has(.float){width:8rem;height:var(--ctl)}      /* its place in the header stays */
+.find.float{--top:max(8px,min(var(--y) - var(--ctl) - 24px,100dvh - 280px));position:fixed;z-index:7;top:var(--top);left:max(8px,min(var(--x) - 8rem,100vw - min(36rem,92vw) - 8px));animation:vt-pop .11s both}
+.searchbox .float .search{width:8rem;min-width:16rem;transition:none;background:var(--bg);box-shadow:0 14px 30px -12px #000a}      /* width stays the header's (min-width widens it): back there nothing shrinks or pushes the bar */
+.searchbox .float .menu{max-height:min(60dvh,100dvh - var(--top) - var(--ctl) - 16px)}
 .res{display:block;width:100%;box-sizing:border-box;padding:.5rem .9rem;border:0;border-top:1px solid var(--line);background:none;color:var(--fg);text-align:left;cursor:pointer;font:14px var(--sans)}
 .res:first-child{border-top:0}
 .res.sel{background:var(--surface2)}
@@ -91,7 +99,7 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 
 /* ---- panes: both sit in one grid cell, --slot decides the column (0 = left, 1 = right) ---- */
 .panes{position:relative;flex:1;min-height:0;display:grid;overflow:hidden;container-type:inline-size}   /* --split = left width (set from app.split) */
-.pane{grid-area:1/1;box-sizing:border-box;height:100%;transform:translateX(calc(var(--slot) * var(--split)));transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
+.pane{grid-area:1/1;box-sizing:border-box;height:100%;touch-action:manipulation;transform:translateX(calc(var(--slot) * var(--split)));transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
 /* .scroll = any scroller that uses bounce() (kit.js): the chat log. The accent glow while overscrolling (--gt/--gb: strength 0…1, --gy: the slide in px) fills the strip the slide uncovers. */
 .pane,.scroll{overscroll-behavior:contain;overflow:auto;background:
   radial-gradient(ellipse 65% calc(var(--gy,0px) * .9 + .5rem) at 50% 0,color-mix(in srgb,var(--accent) calc(var(--gt,0) * 70%),transparent),transparent) no-repeat,
@@ -113,6 +121,11 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 ::view-transition-new(results):only-child{animation:vt-pop .11s both}
 ::view-transition-old(results):only-child{animation:vt-pop .08s reverse both}
 @keyframes vt-pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
+/* exits (.out, added just before removal) need names of their own: reversing an entrance that has finished does not play it again */
+.quick.out,.setup.out,.lb.out{animation:vt-pop-out .08s both}
+.setup.out::backdrop,.lb.out::backdrop{animation:tint-out .08s both}
+@keyframes vt-pop-out{to{opacity:0;transform:translateY(-6px) scale(.98)}}
+@keyframes tint-out{to{background-color:transparent}}
 
 /* ---- phones: one column (narrow in store.js, same 860px), header wraps, drawer scrolls ---- */
 @media (max-width:860px){
@@ -138,7 +151,6 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 .setup{width:min(30rem,92vw);box-sizing:border-box;display:flex;flex-direction:column;gap:.8rem;padding:1.2rem;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 40px #0006;animation:vt-pop .11s both}
 .setup::backdrop{background:color-mix(in srgb,var(--bg) 70%,transparent);backdrop-filter:blur(3px);animation:tint .11s both}
 .setup.live::backdrop{backdrop-filter:none}      /* a font was changed: the page behind shows it, unblurred */
-.setup.out,.setup.out::backdrop{animation-duration:.08s;animation-direction:reverse}
 @keyframes tint{from{background-color:transparent}}   /* the backdrops fade their tint, not their opacity: an opacity animation on an element with backdrop-filter re-composites (re-blurs) the page behind every frame */
 .setup h3{margin:0;font-size:15px}
 .setup label{display:flex;flex-direction:column;gap:.3rem;font:12px var(--mono);color:var(--dim)}
@@ -161,14 +173,13 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 @media (prefers-reduced-motion:reduce){
   *,::before,::after{transition:none!important}
   html.flick,html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:none}
-  .setup,.setup::backdrop,.lb,.lb::backdrop,.menu{animation:none}
+  .setup,.setup::backdrop,.lb,.lb::backdrop,.menu,.quick,.find.float{animation:none!important}
   ::view-transition-group(root){animation-duration:0s}
 }
 
 /* ---- image lightbox (lightbox.js): the settings dialog's backdrop and pop ---- */
 .lb{width:100vw;height:100dvh;max-width:none;max-height:none;padding:0;border:0;overflow:hidden;background:none;color:var(--fg);display:flex;align-items:center;justify-content:center;animation:vt-pop .11s both;cursor:zoom-out}
 .lb::backdrop{background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(3px);animation:tint .11s both}
-.lb.out,.lb.out::backdrop{animation-duration:.08s;animation-direction:reverse}
 .lb img{max-width:94vw;max-height:86dvh;object-fit:contain;border-radius:8px;box-shadow:0 12px 40px #0006}
 .lb .cap{position:fixed;left:0;right:0;bottom:.9rem;padding:0 1rem;text-align:center;font:12px var(--mono);color:var(--dim)}
 .lb .n{opacity:.8}
@@ -189,7 +200,7 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
   :root[data-theme]{color-scheme:light;--bg:#fff;--fg:#111;--strong:#000;--dim:#555;--accent:#9a3b12;--line:#ccc;--surface:#f3f3f3;--sel:#ddd;--quote:#9a3b12;--red:#b3261e;--green:#1a7f37;--yellow:#8a5a00;--blue:#0550ae;--magenta:#7a3fc4;--cyan:#0a6b6b}
   html,body{height:auto;overflow:visible;padding:0}
   body{display:block}
-  header,.scrim,dialog,.pane.r,.chat-host,.chat-setup,.foot,.grip,.panes::after{display:none!important}
+  header,.scrim,.quick,dialog,.pane.r,.chat-host,.chat-setup,.foot,.grip,.panes::after{display:none!important}
   .panes{display:block;height:auto;overflow:visible;container-type:normal}
   .pane.l{position:static;width:auto!important;min-width:0;max-width:none;height:auto;overflow:visible;resize:none;transform:none;background:none}
   .doc{max-width:none;padding:0}

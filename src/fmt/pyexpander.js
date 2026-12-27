@@ -1,6 +1,6 @@
 // Nutshell (ncase.me/nutshell) for the reader: a `.nut` link (md.js writes it for `[:词](…)` / `[:词]`) opens a `.nut-box` under the block it is in — a section of a document, a footnote, or the AI's
 // answer to the link text; boxes nest. md.js only parses; it hands the click over through cfg.expand. The other expanders (a runnable python block, goal-pyassist.md) belong here too.
-import { cfg, fill, render, renderNow, reduced, glide } from './md.js'
+import { cfg, fill, render, renderNow, nutLinkInspector, reduced, glide } from './md.js'
 import { reEsc, pointer } from '../util.js'
 import { T } from '../store.js'
 import { reader, inf, ui } from '../kit.js'
@@ -23,8 +23,7 @@ export const
 
 , addNutWords = (pairs, clear) => { if (clear) cfg.gloss.clear()
   for (const [t, n] of pairs) cfg.gloss.set(t, n)
-  const W = '[A-Za-z0-9_]', one = t => (/^\w/.test(t) ? `(?<!${W})` : '') + reEsc(t) + (/\w$/.test(t) ? `(?!${W})` : '')   // longest first: 梯度下降 before 梯度
-  cfg.words = cfg.gloss.size ? new RegExp([...cfg.gloss.keys()].sort((a, b) => b.length - a.length).map(one).join('|'), 'gu') : null
+  cfg.words = cfg.gloss.size ? new RegExp([...cfg.gloss.keys()].sort((a, b) => b.length - a.length).map(wordPattern).join('|'), 'gu') : null   // longest first: 梯度下降 before 梯度
   cfg.rev++; m.redraw() }
 
 , nutCount = () => { for (const b of boxes) if (!b.isConnected) boxes.delete(b); return boxes.size }
@@ -47,8 +46,14 @@ export const
   // an open recap link stands for its box's link: one click per box (a second click would reopen what the first closed)
   const linkOf = a => a.classList.contains('nut-lnk') ? [...boxes].find(b => b._rest?.contains(a))?._link : a
   const targets = new Set((open.length ? open : links).map(linkOf).filter(Boolean))
+  const terms = !onScreen && !open.length ? new Set() : null   // only deduplicate when NUSH opens; closing still visits every box
   auto = true
-  try { for (const a of targets) a.click() } finally { auto = false }
+  try { for (const a of targets) {
+    if (!terms) { a.click(); continue }
+    const t = a.dataset.ref != null ? `ref:${a.dataset.ref}` : `nut:${a.dataset.nut}`
+    if (terms.has(t)) continue
+    a.click()
+    if (a.classList.contains('open')) terms.add(t) } } finally { auto = false }
   return true }
 
 const
@@ -108,6 +113,7 @@ const
   else end()
   return a }
 
+, wordPattern = t => (/^\w/.test(t) ? '(?<!\\w)' : '') + reEsc(t) + (/\w$/.test(t) ? '(?!\\w)' : '')
 , norm = t => t.replace(/[*_`#\s]+/g, ' ').trim().toLowerCase()
 , whole = t => t.replace(/^\s*#(?!#)[^\n]*\n/, '')   // a whole document: without its H1 (the filename is the title)
 , defOf = label => new RegExp('^\\[\\^' + reEsc(label) + '\\]:[ \\t]*([^\\n]*(?:\\n(?: {2,}|\\t)[^\\n]*)*)', 'm')   // the footnote definition `[^label]: …` and its indented lines
@@ -115,13 +121,45 @@ const
 , noteOf = (src, label) => { const x = defOf(label).exec(src)
   return x ? x[1].replace(/\n(?: {1,4}|\t)/g, '\n') : cfg.gloss.get(label) }   // the document's own footnote wins over the glossary
 
-// "写入脚注": the AI's answer to a bare `[:词]` becomes the document's own `[^词]: …` (noteOf finds it next time). Several paragraphs are joined with <br><br> because a blank line would end the definition, and quikdown shows what follows it.
+// Rewrite Markdown at its original offsets. Probe with identifiable links so the same
+// parser that displays the article decides which occurrences can be links.
+, freezeNutLinks = (src, ref) => {
+  const offsets = []
+  let marker = '\uE000'; while (src.includes(marker)) marker += '\uE000'
+  const stem = ref + marker
+  const probe = src.replace(new RegExp(wordPattern(ref), 'gu'), (word, at) => {
+    const paren = src[at + word.length] === '('
+    offsets.push(at)
+    return `[:${stem}${offsets.length - 1}]` + (paren ? ' ' : '') })
+  if (!offsets.length) return src
+  const picked = new Set(), { eachLabel, shape } = nutLinkInspector(ref)
+  eachLabel(probe, label => { if (label.startsWith(stem)) picked.add(+label.slice(stem.length)) })
+  if (!picked.size) return src
+  const candidates = offsets.filter((_, i) => picked.has(i)), base = shape(src)
+  let next = src, count = base.count
+  // A probe can perturb Markdown delimiters. Accept only batches whose new links
+  // unwrap to the original rendering; split rejected batches to salvage safe edits.
+  const apply = (lo, hi) => { let out = '', p = 0; const shift = next.length - src.length
+    for (let i = lo; i < hi; i++) { const at = candidates[i] + shift, end = at + ref.length, paren = next[end] === '('
+      out += next.slice(p, at) + `[:${ref}]` + (paren ? '&#40;' : '')   // `[:词](` would start a link destination
+      p = paren ? end + 1 : end }
+    out += next.slice(p)
+    const trial = shape(out)
+    if (trial.html === base.html && trial.count === count + hi - lo) { next = out; count = trial.count }
+    else if (hi - lo > 1) { const mid = (lo + hi) >>> 1; apply(lo, mid); apply(mid, hi) } }
+  apply(0, candidates.length)
+  return next }
+
+// Blank lines end a footnote definition, so join its paragraphs with <br><br>.
+, withFootnote = (src, ref, md) => {
+  const def = `[^${ref}]: ` + md.trim().replace(/\n\s*\n/g, '<br><br>\n').replace(/\n/g, '\n  '), re = defOf(ref)
+  const text = freezeNutLinks(src, ref)
+  return re.test(text) ? text.replace(re, () => def) : text.replace(/\s*$/, '') + '\n\n' + def + '\n' }
+
 , saveNote = async (key, ref, md) => {
   if (await sh.state() !== 'granted') throw new Error(T`没有打开文件夹 · >>set`)
   const file = reader.root + key + '.md', before = await sh.read(file); if (before.text == null) throw new Error('not found: ' + key)
-  const def = `[^${ref}]: ` + md.trim().replace(/\n\s*\n/g, '<br><br>\n').replace(/\n/g, '\n  '), re = defOf(ref)
-  const next = re.test(before.text) ? before.text.replace(re, () => def) : before.text.replace(/\s*$/, '') + '\n\n' + def + '\n'      // saved before (or written by hand): that definition is replaced, not doubled
-  await save(file, key, before, next) }
+  await save(file, key, before, withFootnote(before.text, ref, md)) }
 
 , unesc = t => { try { return decodeURIComponent(t) } catch { return t } }
 
@@ -177,6 +215,16 @@ const
     else alignTo(box._link, y) }
   m.redraw() }
 
+, nutContext = (e, src) => {
+  const a = e.target.closest('a.nut'), owner = e.target.closest('.nut-box')
+  let box = a ? a._box : owner
+  if (!box && a?.dataset.ref != null && a.closest('.pane[data-doc]')) {
+    const ref = a.dataset.ref, doc = owner ? owner._doc : src
+    if (cfg.gloss.has(ref) && !defOf(ref).test(doc)) { nutOpen(a, src, e); box = a._box } }
+  if (!box || (!box._pin && !box._actions)) return
+  e.preventDefault(); e.stopPropagation()
+  box._pin?.(); box._actions?.() }
+
 , nutOpen = async (a, src, e) => {
   const preview = !e   // only peek opens without a click
   if (!auto && a._box?._pin) { a._box._pin(); ui.flash(a, 'bulb'); return }
@@ -204,7 +252,7 @@ const
   box.append(from, body)     // hidden until there is something to show: what is awaited is told on the link (`:词❓`), not in a box
   let doc = up ? up._doc : src
   box._doc = doc
-  box._key = up ? up._key : reader.docs.find(k => reader.text(k) === src)     // _key: the document the box's text is from (null: a chat reply)
+  box._key = up ? up._key : a.closest('.pane[data-doc]')?.dataset.doc     // the document this text comes from, not the article a chat reply is about
   const ctx = ref != null ? around() : ''                                                                // (the lines around the link, before the paragraph is cut)
   box._link = a; box._unsplit = () => unsplit(box)
   const tail = document.createRange(); tail.setStartAfter(a); tail.setEnd(blk, blk.childNodes.length)
@@ -259,14 +307,21 @@ const
     if (fin) { const t = setInterval(() => { fill({ dom: box })
         if (!box.isConnected || !box.querySelector('.fig:not(.done)')) clearInterval(t) }, 300) } }       // the diagrams arrive later
   const fail = e => { if (e.name === 'AbortError' || !box.isConnected) return; reveal(); body.textContent = '⚠ ' + (e.message || e); body.classList.add('err') }
-  const save = () => { if (!box._key) return;
-    let b = box._save                                           // 写入脚注: after every answer, ready again (a regenerated one replaces what was saved)
-    if (!b) { b = box._save = Object.assign(document.createElement('button'), { className: 'nut-save', title: '[^' + ref + ']: …' })
-      b.onclick = async () => { b.disabled = true
-        try { await saveNote(box._key, ref, box._md)
-          b.textContent = '✓ ' + T`已写入` } catch (e) { b.disabled = false; b.textContent = '⚠ ' + (e.message || e) } }
-      box.append(b) }
-    b.disabled = false; b.textContent = T`写入脚注` }
+  let answer, saveButton, againButton, busy = false
+  const actions = again => {
+    if (!box._key) { if (again) box._actions = again; return }
+    box._actions = () => {
+      if (saveButton) return
+      const row = Object.assign(document.createElement('div'), { className: 'nut-actions' })
+      const button = (label, onclick, attrs = {}) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick, ...attrs }); row.append(b); return b }
+      saveButton = button(T`写入脚注`, async () => {
+        saveButton.disabled = true; if (againButton) againButton.disabled = true
+        try { await saveNote(box._key, ref, answer); saveButton.textContent = '✓ ' + T`已写入` }
+        catch (e) { saveButton.disabled = false; saveButton.textContent = '⚠ ' + (e.message || e) }
+        finally { if (againButton) againButton.disabled = false }
+      }, { className: 'nut-save', disabled: busy || answer == null, title: '[^' + ref + ']: …' })
+      if (again) againButton = button(T`重新生成`, again, { disabled: busy })
+      box.append(row) } }
   const unwait = box._unwait = () => a.classList.remove('wait'), wait = () => a.classList.add('wait')                    // while the AI is asked the mark pulses
   function around() { const sib = k => { let e = blk[k]
       while (e?.classList?.contains('nut-box')) e = e[k];
@@ -276,23 +331,27 @@ const
     mid = mid.replace(w, '**' + w + '**')                                                                  // (the passage's own words, the term marked)
     return [flat(sib('previousElementSibling')).slice(-300), mid, flat(sib('nextElementSibling')).slice(0, 300)].filter(Boolean).map(l => '> ' + l).join('\n') }
   m.redraw()
-  try { let md, gen = false
+  try { let md
     if (ref != null) { md = noteOf(doc, ref)
-      if (md == null) { if (!cfg.gen) throw new Error(T`AI 未配置 · 右键 TLDR`)
-        const lines = ctx, ask = async o => { const ctl = box._abort = new AbortController()
-          wait()      // no such footnote: the AI is asked in the chat, the lines around the link beside it; the answer is remembered
-          try { return await cfg.gen(ref, doc, t => { unwait(); show(renderNow(t, true)) }, ctl.signal, { key: box._key, around: lines, ...o }) } finally { unwait() } }
-        const again = async e => { if (!box.isConnected) return;
-          e.preventDefault()
-          e.stopPropagation()      // right click on the link or its box: again, with a hint typed into the chat's input; the new answer replaces the kept one
-          const extra = await cfg.hint?.(ref, box._extra ?? ''); if (extra == null || !box.isConnected) return
-          box._abort?.abort(); box._extra = extra
-          try { box._md = await ask({ fresh: true, extra }); show(render(box._md), true); save() } catch (x) { fail(x) } }
-        const hint = Object.assign(document.createElement('small'), { className: 'nut-hint', textContent: T`(右键重生成)` })
+      if (md != null) { if (!defOf(ref).test(doc)) { answer = md; actions() } }
+      else { if (!cfg.gen) throw new Error(T`AI 未配置 · 右键 TLDR`)
+        const ask = async o => { const ctl = box._abort = new AbortController()
+          busy = true; answer = undefined
+          if (saveButton) { saveButton.disabled = true; saveButton.textContent = T`写入脚注` }
+          if (againButton) againButton.disabled = true
+          wait()      // no such footnote: ask the AI with the lines around the link
+          try { answer = await cfg.gen(ref, doc, t => { unwait(); show(renderNow(t, true)) }, ctl.signal, { at: a, key: box._key, around: ctx, ...o })
+            show(render(answer), true); if (a.dataset.ask) setMark(a, '!') }
+          finally { busy = false; unwait(); if (saveButton) saveButton.disabled = answer == null; if (againButton) againButton.disabled = false } }
+        const again = async () => { if (busy || !box.isConnected) return
+          const extra = await cfg.hint?.(ref, box._extra ?? '', a); if (extra == null || busy || !box.isConnected) return
+          box._extra = extra
+          try { await ask({ fresh: true, extra }) } catch (x) { fail(x) } }
+        const hint = Object.assign(document.createElement('small'), { className: 'nut-hint', textContent: box._key ? T`(右键操作)` : T`(右键重生成)` })
         a.append(hint)
-        box._clean = () => hint.remove()      // the small print after the link
-        a.oncontextmenu = box.oncontextmenu = again
-        md = await ask(); gen = true } }
+        box._clean = () => hint.remove()
+        actions(again)
+        return await ask() } }
     else if (path) { const key = cfg.keyOf(unesc(path)), t = key && await cfg.load?.(key); if (t == null) throw new Error(path + ' ?')
       doc = box._doc = t
       box._key = key
@@ -302,8 +361,7 @@ const
       md = frag ? secOf(t, unesc(frag)) : whole(t) }
     else md = secOf(doc, unesc(frag))
     if (md == null) throw new Error('# ' + unesc(frag) + ' ?')
-    show(render(md), true)
-    if (gen) { box._md = md; save(); if (a.dataset.ask) setMark(a, '!') } }
+    show(render(md), true) }
   catch (e) { if (box._pin) shut(box, true); else fail(e) } }
 
 const
@@ -324,6 +382,7 @@ const
 cfg.mark = (dom, src) => markIn(dom, src)
 cfg.peek = peek
 cfg.expand = nutOpen
+cfg.nutContext = nutContext
 
 let
   va‍‍‍‍‍rs = 'initial'

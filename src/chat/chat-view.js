@@ -2,7 +2,8 @@
 // (session is the transcript), anchors and gestures that reach into the document are there too.
 import { on, cx, narrow, coarse } from '../util.js'
 import { T } from '../store.js'
-import { MdView, IcoChev } from '../fmt/md.js'
+import { cfg, MdView, IcoChev, glide, reduced } from '../fmt/md.js'
+import { copied } from '../fmt/mathcopy.js'
 import { inf, reader, slot, chatDoc, hostOf, ui, readLabel, iconfont } from '../kit.js'
 import { changes, revert, revertAll, totals } from '../io/changes.js'
 import { api, parts } from './chat-api.js'
@@ -33,18 +34,40 @@ const
 export const
   va‍‍rs = 'fn'
 , createView = (lane) => {
-  const run = createRun(lane), cmds = createCmds(lane, run)
-  const { left, root, log, chat, session, follow, memo, shown, drop, say, stick, models, pending, unfold, cancelNut, clearTopic, swap, archiveOf, resume } = lane
-  const { subtitleOf, edit, auto } = run, { commands, picks, submit } = cmds
+  const { left, root, log, chat, session, follow, memo, shown, drop, say, stick, pauseFollow, models, pending, holdMessage, revealMessage, cancelNut, clearTopic, swap, archiveOf, resume } = lane
+  const sendFollowing = text => { stick(); return run.sendNext(text) }
+  const run = createRun(lane, sendFollowing), cmds = createCmds(lane, { sendNext: sendFollowing })
+  const { subtitleOf, edit } = run, { commands, picks, submit } = cmds
+  const auto = doc => {   // >>md: on a new document, follow the automatically sent prompt and its reply
+    if (chat.prefix == null || !slot.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
+    session.autoed.add(doc); stick(); run.send(chat.prefix, { effort: chat.effortDefault }) }
+
+  const drafted = text => { chat.draft = [chat.draft, chat.input.trim(), text].filter(Boolean).join('\n'); chat.input = '' }
+  const toDraft = text => { drafted(text); chat.toDraft = true; m.redraw() }
+  const offer = text => { if (!chat.input.trim() && !chat.draft.trim() && !session.busy) { pauseFollow(); run.sendNext(text) }
+    else drafted(text)
+    m.redraw() }
+  const hintNut = (note, prev, at) => { cancelNut()
+    if (at.closest('.chat')) pauseFollow()
+    return new Promise(ok => { chat.nutAsk = { note, ok }
+      chat.input = prev
+      if (narrow.matches) slot.full = true;
+      m.redraw()
+      setTimeout(() => root()?.querySelector('.say')?.focus({ preventScroll: true }), 50) }) }
+  const askNut = (note, doc, onText, signal, { at, ...opts }) => {
+    const inChat = !!at.closest('.chat'); if (inChat) pauseFollow()
+    return run.askNut(note, doc, onText, signal, opts, inChat ? undefined : stick) }
   const list = left ? 'chat-opts-left' : 'chat-opts'
-  const holdMessage = el => { chat.hold = { el, off: el.getBoundingClientRect().top - log().getBoundingClientRect().top }; ui.flash(el, 'copied', 500) }
   const pickMessage = {
     onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false   // no edit focus; Shift holds the row until keyup
       if (chat.fold === true) holdMessage(e.currentTarget) },
-    onclick: e => { if (chat.fold === 'cmd') { e.preventDefault(); holdMessage(e.currentTarget); unfold() } } }
+    onclick: e => { if (chat.fold === 'cmd') { e.preventDefault(); revealMessage(e.currentTarget) } } }
   const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ...pickMessage, ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
     ...pickMessage,
-    oncreate: v => v.dom.contentEditable = 'plaintext-only',   // not an attr: Mithril rewrites the html of a contenteditable vnode on every redraw (a click redraws), eating the edit
+    oncreate: ({ dom }) => { dom.contentEditable = 'plaintext-only'   // not an attr: Mithril would rewrite the content on redraw, eating the edit
+      if (!msg.slideIn) return
+      delete msg.slideIn   // only the send, not a remount of the log or an edit
+      if (!reduced.matches) glide(dom, { translate: ['12px 8px', '0px 0px'], opacity: [0, 1] }) },
     spellcheck: false, title: T`Enter 提交修改 · Esc / 离开 撤销 · 双击复制`,
     ondblclick: e => { e.redraw = false
       const el = e.currentTarget
@@ -125,7 +148,7 @@ export const
     oncreate: v => { if (follow.on) stick(); else memo.hold(memo.top())   // (never takes the focus: on a phone that would pop up the keyboard, on a desktop the chat remounts whenever a hover preview closes and the reader's j k [ ] keys would stop)
       const doc = v.dom.querySelector('.log > .doc')
       if (doc) (v.state.ro = new ResizeObserver(() => memo.fit(doc.parentNode))).observe(doc) },
-    onremove: v => v.state.ro?.disconnect(),
+    onremove: v => { v.state.ro?.disconnect(); memo.flush() },
     onupdate: () => !left && auto(chatDoc()),
     view: () => {
       if (!left && !chatDoc()) return null
@@ -259,7 +282,7 @@ export const
   , ANCHOR = String.raw`\[\[L\d+(?:-L?\d+)?\]\]`
   , open = new Set()   // tool blocks / reasoning the reader toggled away from their default
 
-  return { Chat, run, cmds, dispose: () => { clearTimeout(hover.t); lane.dispose() } }
+  return { Chat, run, cmds, offer, toDraft, hintNut, askNut, dispose: () => { clearTimeout(hover.t); lane.dispose() } }
 }
 
 const
@@ -289,6 +312,9 @@ const
   const put = dom => { if (dom === at) return; if (at) m.mount(at, null); at = dom; if (dom) m.mount(dom, root) }
   put(hostOf(name)); on('host', h => h.name === name && put(h.dom)) }
 
+// Reader gestures go through the panel that owns the link or selection.
+, panelFor = el => el?.closest('.chat.left') && second ? second : main
+
 const
   va‍‍‍‍rs = 'init'
 , main = createView(primary)
@@ -311,5 +337,21 @@ api.init().then(s => { configure(s); m.redraw() })
 on('settings', what => what === 'done' && finish())
 mountAt('chat', { view: () => [chatDoc() && m(main.Chat), second && !narrow.matches && m(second.Chat)] })
 mountAt('chat-setup', Setup)
-main.run.wireRun(el => el?.closest('.chat.left') && second ? second.run : main.run)
 main.cmds.wireCmds()
+cfg.cached = main.run.cachedNut
+cfg.send = (text, at) => panelFor(at).offer(text)
+cfg.hint = (note, prev, at) => panelFor(at).hintNut(note, prev, at)
+cfg.gen = (note, doc, onText, signal, opts) => panelFor(opts.at).askNut(note, doc, onText, signal, opts)
+
+let
+  va‍‍‍‍‍‍‍rs = 'initial'
+, lastCopy = 0
+addEventListener('copy', e => {
+  const s = getSelection(); if (s.isCollapsed) return
+  const doc = chatDoc(), at = s.anchorNode?.parentElement, pane = at?.closest('.pane')
+  const inDoc = doc && pane?.dataset.doc === doc
+  if (!inDoc && !at?.closest('.chat .msg')) return
+  const now = Date.now(); if (now - lastCopy > 500) return void (lastCopy = now)
+  lastCopy = 0; const sel = (copied(e)?.text ?? s.toString()).trim(), ln = inDoc && ui.linesOf(doc, sel)
+  const quote = (ln ? `[[L${ln[0]}-L${ln[1]}]]\n` : '') + sel.split('\n').map(l => '> ' + l).join('\n')
+  panelFor(at).toDraft(quote) })   // only into the draft (focused): Ctrl+Enter sends it

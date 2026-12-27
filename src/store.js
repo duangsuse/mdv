@@ -129,7 +129,7 @@ export const
   keepPreview() { clearTimeout(this.leaving) },
   leave(ms) { clearTimeout(this.leaving)
     if (this.right && this.byHover) this.leaving = setTimeout(() => { if (this.byHover) { this.closePreview(); m.redraw() } }, ms) },     // the pointer left an item / the preview pane
-  closePreview() { if (this.right) this.show(this.left, null, !this.dual) },
+  closePreview() { if (this.right) this.show(this.left, null, false) },     // no view transition either (it would cross-fade the whole page): the pane leaves by CSS
   togglePin(k) { const on = !this.pins.includes(k); this.pins = on ? [...this.pins, k] : this.pins.filter(p => p !== k)
     emit('pin', { k, on }) },                        // a pinned doc is chat context: the chat appends / drops it (kit.js: the chat seam)
   markRead(k) { if ((this.read[k] || 0) < 100) this.read = lastN({ ...this.read, [k]: 100 }, 200) },     // read without scrolling: it fits one screen and stayed open for its expected reading time

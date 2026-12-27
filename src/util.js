@@ -5,6 +5,7 @@ export const
 , cx = (...a) => a.filter(Boolean).join(' ')
 , catOf = k => k.split('/')[0]
 , titleOf = k => k.split(/\/(.*)/s)[1]   // key = "分类/书名"
+, mouseAt = () => mouse ? [mouse.clientX, mouse.clientY] : [innerWidth / 2, innerHeight / 3]   // where the mouse rests (the n and m keys); before it ever moved: upper middle
 // change state under a View Transition (CSS: view-transition-name on what should animate; see ui.css). Without the API it just runs.
 , transition = fn => !document.startViewTransition || calm.matches ? fn() : document.startViewTransition(() => { fn(); m.redraw.sync() })
 // The reader ↔ chat events (kit.js: the chat seam): DOM CustomEvents "mdv:<type>" on window.
@@ -28,8 +29,10 @@ narrow.onchange = () => m.redraw()
 
 export let
   va‍‍‍‍rs = 'initial'
-, pointer = null   // the element the pointer last rested on (the h key and the first Tab: which pane is "here")
-addEventListener('pointermove', e => pointer = e.target, { capture: true, passive: true })
+, pointer = null   // the element the pointer last rested on (the h and Shift keys and the first Tab: which pane is "here")
+, mouse = null   // the mouse / pen's last move
+addEventListener('pointermove', e => { pointer = e.target; if (e.pointerType !== 'touch') mouse = e }, { capture: true, passive: true })
+addEventListener('pointerout', e => { if (e.pointerType === 'mouse' && !e.relatedTarget) pointer = null }, { capture: true, passive: true })   // the mouse left the window: nothing is hovered
 
 const
   va‍‍‍‍‍rs = 'init'

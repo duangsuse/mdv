@@ -1,6 +1,10 @@
 // Only index.json uses stale-while-revalidate. A logo click reloads the article and index without replacing the open page.
-// Shell and resources are otherwise cache-first. CACHE changes on releases (.githooks/pre-commit and tools/pkg.sh).
-const CACHE = 'mdv-2612270133', RES = 'res', IMG = 'images-fifo', RES_MAX = 400, IMG_BYTES = 20_000_000
+// Everything else is cache-first. The app shell is cached as a whole on install and only changes with CACHE (.githooks/pre-commit and tools/pkg.sh).
+const CACHE = 'mdv-2612271952', RES = 'res', IMG = 'images-fifo', FONT = 'fonts', RES_MAX = 400, IMG_BYTES = 20_000_000
+// Every file the app can ask for (written by the pre-commit hook). Empty in the single-file build: the shell is then the page itself.
+const SHELL = ['./', 'en.tsv', 'manifest.webmanifest', 'src/chat/chat-api.js', 'src/chat/chat-cmds.js', 'src/chat/chat-run.js', 'src/chat/chat-tools.js', 'src/chat/chat-view.js', 'src/chat/chat.css', 'src/chat/chat.js', 'src/chat/mock.js', 'src/fmt/mathcopy.js', 'src/fmt/md.css', 'src/fmt/md.js', 'src/fmt/pyexpander.css', 'src/fmt/pyexpander.js', 'src/header.js', 'src/io/changes.js', 'src/io/docs.js', 'src/io/sh.js', 'src/kit.js', 'src/nav.js', 'src/settings.js', 'src/store.js', 'src/themes.css', 'src/ui.css', 'src/util.js', 'vendor/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2', 'vendor/fonts/bitter-latin-wght-normal.woff2', 'vendor/fonts/jetbrains-mono-latin-wght-normal.woff2', 'vendor/fonts/lexend-latin-wght-normal.woff2', 'vendor/fonts/newsreader-latin-wght-normal.woff2', 'vendor/fonts/nunito-latin-wght-normal.woff2', 'vendor/gpu-lexer.js', 'vendor/logo.svg', 'vendor/mithril.min.js', 'vendor/nutshell.png', 'vendor/pi.mjs', 'vendor/quikdown.esm.min.js', 'vendor/sugar-high.js']
+const shell = new Set(SHELL.map(p => new URL(p, location).href)), home = new URL('./', location).href
+const pageKey = url => url.split(/[?#]/)[0].replace(/\/index\.html$/, '/')
 const local = /^(localhost|127\.|\[::1\]|0\.0\.0\.0$)/.test(location.hostname)
 const imagePath = /\.(?:avif|bmp|gif|ico|jpe?g|png|svg|webp)$/i
 const imgIndex = 'https://mdv-cache.invalid/image-index'
@@ -47,28 +51,30 @@ const loadImage = async req => {
   return fetch(req).catch(() => Response.error())
 }
 
-let updatingCode
-const updateCode = () => updatingCode ??= (async () => {
-  const cache = await caches.open(CACHE), keys = await cache.keys()
-  let i = 0
-  await Promise.all(Array.from({ length: Math.min(6, keys.length) }, async () => {
-    for (let req; (req = keys[i++]);) {
-      // Fetch cannot override options on a navigation Request; keep its cache key and fetch the URL as a subresource.
-      const res = await fetch(req.mode === 'navigate' ? req.url : req, { cache: 'reload' }).catch(() => null)
-      if (res && ok(res)) await cache.put(req, res).catch(() => {}); else cancel(res)
-    }
-  }))
-})().finally(() => { updatingCode = null })
-
-const store = async (cache, req, res, code) => {
+const store = async (cache, req, res, capped) => {
   await cache.put(req, res)
-  if (!code) { const keys = await cache.keys(); await Promise.all(keys.slice(0, Math.max(0, keys.length - RES_MAX)).map(k => cache.delete(k))) }
+  if (capped) { const keys = await cache.keys(); await Promise.all(keys.slice(0, Math.max(0, keys.length - RES_MAX)).map(k => cache.delete(k))) }
 }
 
-addEventListener('install', () => skipWaiting())
+// The whole shell or nothing: until every file is in (addAll), straight from the server, the old worker and its cache stay.
+addEventListener('install', e => e.waitUntil((async () => {
+  if (!local) {
+    const cache = await caches.open(CACHE), fresh = u => new Request(u, { cache: 'reload' })
+    if (SHELL.length) await cache.addAll([...shell].map(fresh))
+    else {   // single-file build: the open pages and those the previous version kept (a file since removed may fail, not all of them)
+      const open = (await clients.matchAll({ type: 'window', includeUncontrolled: true })).map(c => c.url)
+      const kept = await Promise.all((await caches.keys()).filter(k => k.startsWith('mdv-')).map(async k => (await (await caches.open(k)).keys()).map(r => r.url)))
+      const pages = new Set([...open, ...kept.flat()].map(pageKey).filter(u => u.startsWith(registration.scope) && /(\/|\.html?)$/.test(u)))
+      const got = await Promise.allSettled([...pages].map(u => cache.add(fresh(u))))
+      if (got.length && !got.some(r => r.status === 'fulfilled')) throw got[0].reason
+    }
+  }
+  await skipWaiting()
+})()))
 addEventListener('activate', e => e.waitUntil(
   caches.keys().then(async keys => {
-    await Promise.all(keys.filter(k => local || ![CACHE, RES, IMG].includes(k)).map(k => caches.delete(k)))
+    const ours = k => k.startsWith('mdv-') || local && [RES, IMG, FONT].includes(k)   // other apps share the origin
+    await Promise.all(keys.filter(k => ours(k) && (local || k !== CACHE)).map(k => caches.delete(k)))
     if (local) return registration.unregister()
     if (!keys.includes(IMG)) {   // discard images in the old generic resource cache, not the documents
       const cache = await caches.open(RES)
@@ -87,25 +93,28 @@ addEventListener('fetch', e => {
   const req = e.request, { origin, pathname } = new URL(req.url)
   if (local || req.method !== 'GET' || !req.url.startsWith('http') || req.url === location.href.split('?')[0]) return
   if (req.destination === 'video' || req.headers.has('range') || req.url === imgIndex) return
-  const nav = req.mode === 'navigate'
-  const code = nav || /^(script|style|worker|sharedworker)$/.test(req.destination) || (origin === location.origin && /\.(m?js|css|html?)$/.test(pathname))
-  const image = !code && (req.destination === 'image' || imagePath.test(pathname))
-  const index = !code && !image && /\/index\.json$/i.test(pathname)
-  const article = !code && !image && /\.md$/i.test(pathname)
+  const nav = req.mode === 'navigate', own = shell.has(req.url)
+  // Fonts and their CDN stylesheets (versions pinned) outlive releases, and are never evicted.
+  const font = !own && (req.destination === 'font' || req.destination === 'style' && origin !== location.origin)
+  const code = !font && (own || nav || /^(script|style|worker|sharedworker)$/.test(req.destination) || (origin === location.origin && /\.(m?js|css|html?)$/.test(pathname)))
+  const other = !code && !font
+  const image = other && (req.destination === 'image' || imagePath.test(pathname))
+  const index = other && !image && /\/index\.json$/i.test(pathname)
+  const article = other && !image && /\.md$/i.test(pathname)
   const refresh = (index || article) && req.cache === 'reload'
-  const cached = caches.open(code ? CACHE : image ? IMG : RES).then(async cache => ({ cache, hit: await cache.match(req, { ignoreSearch: nav }) }))
+  const name = font ? FONT : code ? CACHE : image ? IMG : RES, capped = name === RES
+  const at = nav && pageKey(req.url) === home ? home : req   // index.html?… is the cached ./
+  const cached = caches.open(name).then(async cache => ({ cache, hit: await cache.match(at, { ignoreSearch: nav, ignoreVary: code }) }))
   const prior = index && indexLoads.get(req.url)
   const fresh = cached.then(async ({ cache, hit }) => {
     if (hit && !index && !refresh) return { res: hit }
     if (prior) await prior
     const res = await (image ? loadImage(req) : fetch(req, index && !refresh ? { cache: 'no-cache' } : undefined).catch(() => Response.error()))
     const background = index && hit && !refresh
-    if (background) return { res: hit, saved: ok(res) ? store(cache, req, res, code).catch(() => {}) : cancel(res) }
+    if (background) return { res: hit, saved: ok(res) ? store(cache, req, res, capped).catch(() => {}) : cancel(res) }
     if (!ok(res)) return { res }
-    const previous = article && refresh && hit
-    if (previous && await previous.text() === await res.clone().text()) return { res }
     const copy = res.clone()
-    const saved = (image ? storeImage(cache, req, copy) : store(cache, req, copy, code).then(() => previous && updateCode())).catch(() => cancel(copy))
+    const saved = (image ? storeImage(cache, req, copy) : store(cache, req, copy, capped)).catch(() => cancel(copy))
     return { res, saved }
   })
   const finished = fresh.then(({ saved }) => saved)

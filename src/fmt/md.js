@@ -27,6 +27,7 @@ export const
   view: v => m('article.md', {
     oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
     onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
+    oncontextmenu(e) { e.redraw = false; cfg.nutContext?.(e, v.attrs.src) },
     onpointerover(e) { e.redraw = false
       const a = e.pointerType === 'mouse' && e.target.closest('a.nut:is([data-nut],[data-ref]):not([data-ask])')
       if (a && !a.contains(e.relatedTarget) && !(v.attrs.live && typed(a))) cfg.peek?.(a, v.attrs.src) },
@@ -107,8 +108,21 @@ export const
     if (h) { el.innerHTML = h; el._fig = f; el._theme = theme; el.classList.add('done') } })
   v.dom.querySelectorAll('pre > code:not(.hl)').forEach(c => { if (!c.closest('.fig')) lex(c) }) }
 
-, renderNow = (md, typing) => { live = !!typing; tex.length = 0; quotes.length = 0
-  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)))))) } finally { live = false } }
+, renderNow = (md, typing) => renderMd(md, typing, words)
+
+// Inspect explicit Nutshell links with the glossary off. Raw headings are section targets;
+// neither they nor footnote definitions are body text.
+, nutLinkInspector = ref => { const tpl = document.createElement('template')
+  const inspect = (md, visit, snapshot) => { for (const s of segmentsOf(md)) {
+    tpl.innerHTML = renderMd(s.quote?.body ?? s.md, true)
+    for (const a of tpl.content.querySelectorAll('a.nut[data-ref]')) if (!a.closest('.footnotes,h1,h2,h3,h4,h5,h6')) visit(a)
+    if (snapshot) snapshot.push(s.quote ? [s.quote.open, s.quote.title, tpl.innerHTML] : tpl.innerHTML) } }
+  return {
+    eachLabel: (md, visit) => inspect(md, a => visit(a.dataset.ref)),
+    shape: md => { let count = 0; const chunks = []
+      inspect(md, a => { if (a.dataset.ref === ref) { count++; a.replaceWith(...a.childNodes) } }, chunks)
+      return { count, html: JSON.stringify(chunks) } },
+  } }
 
 // glide: the one easing every expand / collapse uses (the quote's, and pyexpander.js's boxes); `more`: other timing options
 , glide = (el, frames, more) => el.animate(frames, { duration: 240, easing: 'cubic-bezier(.2,.8,.2,1)', ...more })
@@ -122,11 +136,14 @@ const
 , nut = (c, attr, v, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-${attr}="${v}" role="button" tabindex="0">${t}</a>`   // `[:词]` · `[::词]` (c = the colons)
 , words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => nut(':', 'ref', esc(typeof g == 'string' ? g : all), all))).join('')   // never inside a link already made
 
-, tags = html => { // hashtag pills, but never inside <code>/<pre>/<a>
+, renderMd = (md, typing, gloss) => { live = !!typing; tex.length = 0; quotes.length = 0
+  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)), gloss)))) } finally { live = false } }
+
+, tags = (html, gloss = s => s) => { // hashtag pills, but never inside <code>/<pre>/<a>
   let skip = 0
   return html.split(/(<[^>]+>)/).map((s, i) => {
     if (i % 2) { const t = /^<(\/?)(code|pre|a)\b/.exec(s); if (t) skip += t[1] ? -1 : 1; return s }
-    return skip > 0 ? s : words(s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => nut(c, 'ref', t, t))
+    return skip > 0 ? s : gloss(s.replace(/\[(::?)[ \t]*([^\]\n<]+?)\](?!\()/g, (_, c, t) => nut(c, 'ref', t, t))
       .replace(/(^|[\s，。、；：（(“"])#([\w\u4e00-\u9fff]+(?::[\w-]+)?)/g, (_, a, t) => { // #tag pill; #id:N → link to the message (T_ME); #q:N → opens the quoted doc
       const id = /^id:(\d+)$/.exec(t)?.[1], q = /^q:(\d+)$/.exec(t)?.[1], to = q && cfg.docOf(q)
       const attr = id ? ` href="${cfg.tme.replace('{id}', id)}" target="_blank" rel="noopener"`

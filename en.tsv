@@ -21,6 +21,8 @@ key	disp	lit
 0g1w0mt	Auto-send prompt on each new doc (uses open doc context)	打开新文档时自动发送的提示词(基于当前上文)
 1rjau20	Save topic to chat/category/doc.md · >>good name: into the all category of the docs	把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类
 1xdosxi	Saved prompt	您定义的任务
+0vcbbsh	Continue	继续
+1jen0mt	Generate a list of Nutshell questions	生成一些nutshell问题列表
 0uxg7nu	>>md off	>>md 已关闭
 0zly9wc	Saved · Pick from input suggestions	已记住,点输入框即可复用
 1fnwi9b	Enter: resubmit · Esc / click away: cancel · Double-click: copy	Enter 提交修改 · Esc / 离开 撤销 · 双击复制
@@ -95,6 +97,8 @@ key	disp	lit
 1csfa4z	saved	已写入
 1rfoe6h	No folder opened · >>set	没有打开文件夹 · >>set
 1lmg4md	(right-click: regenerate)	(右键重生成)
+1dtlc0q	(right-click: actions)	(右键操作)
+1oqld67	Regenerate	重新生成
 08ywj7q	:{}❓ · extra hint (optional) · Enter to regenerate · Esc to cancel	:{}❓ · 额外提示(可留空) · Enter 重新生成 · Esc 取消
 1rj7pcg	Offline sw.js	离线 sw.js
 186b8lb	Site	网站
@@ -124,7 +128,7 @@ key	disp	lit
 1glyda6	Added {} doc(s) to context	已加入上文 {} 篇
 1rwn3yk	Multilingual reader	多语言读者
 11488it	Chinese reader	中文读者
-0g6s4qf	NUSH: open / fold every Nutshell word in the document (h key)	展开 / 折叠全篇的 Nutshell 词 (h 键)
+0qn196i	NUSH: open each Nutshell term once / fold open terms	展开全篇的 Nutshell 词（每词一次） / 折叠已展开的词
 1kvae0t	Copy all my messages and unfold	复制我的全部消息并展开
 1amutlw	Fold replies · then tap one of your messages	折叠回复 · 再点一条自己的消息
 0wfnnxi	Theme	主题

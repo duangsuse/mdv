@@ -1,17 +1,15 @@
 // The model side of the chat: one run answers a message (pi's agent loop, chat-api.js, with chat-tools.js's tools), the typewriter shows the reply, the send queue (the textarea) feeds the runs one by one,
-// and Nutshell answers (md.js `[:词]`) are asked here too. The state is chat.js's; wireRun() hooks the reader's Nutshell links and the double Ctrl+C quote up (chat-view.js calls it once).
-import { emit, narrow } from '../util.js'
+// and Nutshell answers (md.js `[:词]`) are asked here too. The panel owns scroll and input gestures.
+import { emit } from '../util.js'
 import { T } from '../store.js'
-import { inf, reader, slot, chatDoc, ui } from '../kit.js'
+import { inf, reader, slot, ui } from '../kit.js'
 import { sh, kv } from '../io/sh.js'
-import { cfg } from '../fmt/md.js'
-import { copied } from '../fmt/mathcopy.js'
 import { api, blank, parts, fence } from './chat-api.js'
 import { agentTools } from './chat-tools.js'
 import { nutWords } from '../fmt/pyexpander.js'
 
-export function createRun(lane) {
-  const { left, root, chat, session, here, keep, keepSoon, add, stick, nextId, cancelNut } = lane
+export function createRun(lane, sendQueued) {
+  const { left, root, chat, session, here, keep, keepSoon, add, nextId } = lane
   const hash = s => s.split('\n').map((l, i) => `${i + 1}| ${l}`).join('\n')   // hashline: every line numbered, so replies can cite [[L12-L18]]
   // session messages → pi's Message[] (user / assistant with toolCall blocks / toolResult). Calls without a result (cut off) and results without a call are dropped.
   , piMsg = (role, content, more) => ({ role, content, timestamp: 0, ...more })
@@ -35,10 +33,11 @@ export function createRun(lane) {
     return [inf.SYS + (writable ? inf.SYS_EDIT : inf.SYS_RO) + `\nState: ${reader.docs.length} documents; glossary: ${nutWords().size} terms`, ...[...session.injected, ...!doc || session.injected.includes(doc) ? [] : [doc]].map(k => `# DOC ${k}\n` + hash(text(k) || '')),
       ...doc ? [`# OPEN ${doc}`] : [], ...nut ? [inf.NUT] : []].join('\n\n') }
 
-  // md.js: `[:词]` with no footnote `[^词]` to open — the AI's short answer to 词. It is asked in this chat, where the reader can watch it: a message ":词❓" with the lines around the link (pyexpander.js) goes into the talk,
+  // md.js: `[:词]` with no footnote `[^词]` to open — an AI answer to 词. It is asked in this chat, where the reader can watch it: a message ":词❓" with the lines around the link (pyexpander.js) goes into the talk,
   // the box streams the reply as it comes, and when it is back both messages leave the talk (nothing of it stays in the conversation) and the answer is kept in IndexedDB (per docs root, note and article) so the next click is free.
   // A reply of the reader's own is never cut off: the question waits until it is done. Right-click → regenerate asks cfg.hint first: the next Enter in the input is the hint (empty is fine).
   , nutKey = (note, doc) => `nut:${reader.root}\0${note}\0${doc.length}:${doc.slice(0, 60)}`
+  , cachedNut = async (note, doc) => !!await kv.get(nutKey(note, doc))
 
   , askOne = (c, signal, onAll) => new Promise(ok => {                         // write / edit wait for the reader: click = approve one, >>y / >>n = approve / refuse all remaining in this reply
     if (signal.aborted) return ok(false)
@@ -114,71 +113,38 @@ export function createRun(lane) {
     pump() }   // the clock stopped after a long wait (5 s+): one soft flicker
 
   , send = (content, { effort = null } = {}) => {
-    const t = session
-    t.msgs.push({ role: 'user', text: content, id: nextId(), doc: here() }); keep(); stick(); return run({ effort }) }
+    session.msgs.push({ role: 'user', text: content, id: nextId(), doc: here(), slideIn: true })
+    keep(); return run({ effort }) }
 
-  , sendNext = content => {                                                   // consumes the one-shot effort
+  , sendNext = content => {                                                  // consumes the one-shot effort
     const effort = chat.effort ?? chat.effortDefault
     chat.effort = null; return send(content, { effort }) }
 
   , pump = () => { if (session.busy || !session.queued) return                // the textarea is the send queue: items split by "\n---\n", sent one after another
     const [first, ...rest] = chat.draft.split('\n---\n').map(x => x.trim()).filter(Boolean)
-    chat.draft = rest.join('\n---\n'); session.queued = rest.length > 0; if (first) sendNext(first); m.redraw() }
+    chat.draft = rest.join('\n---\n'); session.queued = rest.length > 0; if (first) sendQueued(first); m.redraw() }
 
   , edit = (i, v) => { Object.assign(session.msgs[i], { text: v, id: nextId() }); run({ at: i }) }   // rewriting a question regenerates only the next reply
 
-  // ">>md": whenever a document the prefix has not been sent for is open, send the prefix (the open doc is already in # DOC context)
-  , auto = doc => {
-    if (chat.prefix == null || !slot.ready || session.busy || session.autoed.has(doc) || typeof text(doc) != 'string') return
-    session.autoed.add(doc); send(chat.prefix, { effort: chat.effortDefault }) }
-
-  // Offer a line to the talk: sent at once when nothing is typed or running, else it joins the draft like a quote.
-  , offer = (text, go = sendNext) => { if (!chat.input.trim() && !chat.draft.trim() && !session.busy) go(text); else drafted(text)
-    m.redraw() }
-
-  , drafted = text => { chat.draft = [chat.draft, chat.input.trim(), text].filter(Boolean).join('\n'); chat.input = '' }   // after what is typed
-
-  // A quoted passage (double Ctrl+C) only ever joins the draft (the textarea): sending it takes Ctrl+Enter — a selection gesture must not submit by accident.
-  , toDraft = text => { drafted(text); chat.toDraft = true; m.redraw() }
-
-  // Hooks into the reader: the Nutshell links (md.js: cfg.*) and, in the document, a double Ctrl+C that quotes the selection into the talk.
-  , wireRun = forElement => { let lastCopy = 0
-    cfg.cached = async (note, doc) => !!await kv.get(nutKey(note, doc))   // the ❗ on a link whose answer is kept
-    cfg.send = (s, a) => forElement(a).offer(s)                                                                          // a quick-reply link in the last message: the reader's next message (or queued behind what is typed / running)
-    cfg.hint = (note, prev = '') => { cancelNut()
-      return new Promise(ok => { chat.nutAsk = { note, ok }
-        chat.input = prev
-        if (narrow.matches) slot.full = true;
-        m.redraw()
-        setTimeout(() => root()?.querySelector('.say')?.focus(), 50) }) }
-    cfg.gen = async (note, doc, onText, signal, { fresh = false, extra = '', key = '', around = '' } = {}) => {      // fresh: skip the kept answer and replace it · extra: the reader's hint · around: the quoted lines
-      if (!slot.ready) throw new Error(T`AI 未配置 · 右键 TLDR`)
-      const kept = nutKey(note, doc), hit = !fresh && await kv.get(kept); if (hit) return hit
-      const stop = () => new DOMException('aborted', 'AbortError')
-      while (session.busy) { if (signal.aborted) throw stop(); await new Promise(r => setTimeout(r, 300)) }
-      const t = session, q = { role: 'user', text: [`:${note}❓`, around, extra].filter(Boolean).join('\n'), id: nextId(), doc: key || here(), nut: true }
-      t.msgs.push(q); stick(); const p = run({ nut: true, effort: chat.effortDefault }), reply = t.msgs.at(-1), ctl = t.busy; reply.nut = true
-      const prose = () => parts(reply.text).map(x => x.text ?? '').join('').trim(), tick = setInterval(() => { const x = prose(); if (x) onText(x) }, 100), abort = () => ctl.abort()
-      signal.addEventListener('abort', abort, { once: true })
-      try { await p } finally { clearInterval(tick)
-        signal.removeEventListener('abort', abort)
-        for (const x of [reply, q]) { const i = t.msgs.indexOf(x); if (i >= 0) t.msgs.splice(i, 1) }
-        ;
-        keep()
-        m.redraw() }
-      if (ctl.signal.aborted) throw stop()                                                  // closed, or a newer reply took over
-      if (reply.err) throw new Error(reply.err)
-      const out = prose(); if (!out) throw new Error('no answer')
-      kv.set(kept, out); return out }
-    document.addEventListener('copy', e => {
-      const s = getSelection(); if (s.isCollapsed) return
-      const doc = chatDoc(), at = s.anchorNode?.parentElement, pane = at?.closest('.pane')
-      const inDoc = doc && pane?.dataset.doc === doc, inChat = !!at?.closest('.chat .msg')   // the open document, or what the chat itself says
-      if (!inDoc && !inChat) return
-      const now = Date.now(); if (now - lastCopy > 500) return void (lastCopy = now)
-      lastCopy = 0; const sel = (copied(e)?.text ?? s.toString()).trim(), ln = inDoc && ui.linesOf(doc, sel)
-      const quote = (ln ? `[[L${ln[0]}-L${ln[1]}]]\n` : '') + sel.split('\n').map(l => '> ' + l).join('\n')
-      forElement(at).toDraft(quote) }) }   // only into the draft (focused): Ctrl+Enter sends it
+  , askNut = async (note, doc, onText, signal, { fresh = false, extra = '', key = '', around = '' }, onStart) => {
+    if (!slot.ready) throw new Error(T`AI 未配置 · 右键 TLDR`)
+    const kept = nutKey(note, doc), hit = !fresh && await kv.get(kept); if (hit) return hit
+    const stop = () => new DOMException('aborted', 'AbortError')
+    while (session.busy) { if (signal.aborted) throw stop(); await new Promise(r => setTimeout(r, 300)) }
+    const t = session, q = { role: 'user', text: [`:${note}❓`, around, extra].filter(Boolean).join('\n'), id: nextId(), doc: key || here(), nut: true }
+    t.msgs.push(q); onStart?.()
+    const p = run({ nut: true, effort: chat.effortDefault }), reply = t.msgs.at(-1), ctl = t.busy; reply.nut = true
+    const prose = () => parts(reply.text).map(x => x.text ?? '').join('').trim(), tick = setInterval(() => { const x = prose(); if (x) onText(x) }, 100), abort = () => ctl.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    try { await p } finally { clearInterval(tick)
+      signal.removeEventListener('abort', abort)
+      for (const x of [reply, q]) { const i = t.msgs.indexOf(x); if (i >= 0) t.msgs.splice(i, 1) }
+      keep()
+      m.redraw() }
+    if (ctl.signal.aborted) throw stop()                                                    // closed, or a newer reply took over
+    if (reply.err) throw new Error(reply.err)
+    const out = prose(); if (!out) throw new Error('no answer')
+    kv.set(kept, out); return out }
 
   // The reply: pi's agent loop (chat-api.js) runs model → tools → model…; its events are written into the reply as text and fences, which is all the session keeps.
   // The tools are chat-tools.js's, one at a time; write / edit / finish-dirs wait for the reader's approval (`ask` above) inside them.
@@ -190,5 +156,5 @@ export function createRun(lane) {
   , calm = matchMedia('(prefers-reduced-motion: reduce)')
   , words = new Intl.Segmenter(navigator.language, { granularity: 'word' })
 
-  return { sendNext, edit, auto, subtitleOf, wireRun, offer, toDraft }
+  return { send, sendNext, edit, subtitleOf, cachedNut, askNut }
 }

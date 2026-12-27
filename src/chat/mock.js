@@ -67,11 +67,12 @@ const
 - \`>>sw 名\`:换模型(没见过的 id 会被记住,像 \`>>文字\` 一样) · \`>>md 前缀\`:之后每打开一篇新文档,自动发送该提示词(基于当前上文)
 - \`>>good [名]\`:把会话存成文件(带名字的进文集的 all 分类) · \`>>文字\`:记住一个 prompt · \`>>rm 文字\` / \`>>rm sw 名\`:删掉它(预置的模型也行)
 
-**手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 按住 Shift 折叠回复
+**手势**:选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定文档(固定的就是上文) · \`##pin 词\` 只在固定的文档里搜 · Ctrl J 存档当前话题并新开(左上角切回,最近 8 个) · 指针停在对话上按住 Shift 折叠回复
 
 别的话我只会学舌。`
 
 , DICT = [
+  [/^试读 [\w-]+$/, q => `先看 [:行内问题 ${q.slice(3)}]。\n\n${'这里是用来留出阅读距离的正文。\n\n'.repeat(20)}[:接着问]`],
   [/^(你好|hi|hello)/i, () => HELLO],
   [/总结|概括|tldr|summar/i, (q, L) => `这篇文章的要点(mock):\n\n1. 开头先交代背景 [[L${lineNo(L, 0)}-L${lineNo(L, 2)}]]\n2. 中段展开论证 [[L${lineNo(L, Math.floor(L.length / 2))}-L${lineNo(L, Math.floor(L.length / 2) + 2)}]]\n3. 结尾收束 [[L${lineNo(L, L.length - 3)}-L${lineNo(L, L.length - 1)}]]\n\n点击上面的行号范围,左栏会滚动并高亮对应原文。`],
   [/翻译|translate/i, () => 'Translation (mock): *the quick brown fox jumps over the lazy dog.*'],
@@ -83,6 +84,8 @@ const
 ]
 
 , SCRIPTS = [
+  [/^词表释义$/, [() => [['set-nutwords', { terms: ['梯度=损失函数变化最快的方向。', '噪声=词表的噪声定义。'] }]], () => '已标注术语(mock)。']],
+  [/^清空词表$/, [() => [['set-nutwords', { clear: true }]], () => '已清空词表(mock)。']],
   [/蒸馏|distill/i, [(r, d) => [['mkdir', { path: '/short.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `short.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} · 蒸馏\n\n> mock:取原文前几句当要点\n\n${lead(r[1]).map(x => '- ' + x.replace(/^[#>*\-\s]+/, '').slice(0, 60)).join('\n')}\n` }]], r => `蒸馏好了(mock),放进了工作文件夹 short.分类:\n\n- ${r.at(-1)}\n\n满意后说「完成」把它们整理成独立的 mdRoot;右上角的变更里可以查看、撤回。`]],
   [/全文翻译|翻译全文|译成/, [(r, d) => [['mkdir', { path: '/en.' + d.split('/')[0] }]], (r, d) => [['read', { path: d + '.md' }]], (r, d) => [['write', { path: `en.${d.split('/')[0]}/${titleOf(d)}.md`, content: `# ${titleOf(d)} (translated, mock)\n\n${lead(r[1]).map(x => '(en) ' + x.slice(0, 60)).join('\n\n')}\n` }]], r => `翻译好了(mock):\n\n- ${r.at(-1)}\n\n满意后说「完成」。`]],
   [/^\s*(完成|整理|finish)/i, [() => [['ls', { path: '' }]], r => { const dirs = r[0].split('\n').map(x => x.replace(/\/$/, '')).filter(x => WORK.test(x))

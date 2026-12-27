@@ -12,6 +12,7 @@ export const
   // with no query, the documents opened from search, then history. Never one that is already context (the open one, a pinned one, an earlier >>N).
   const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && !shown(here()).includes(k))
   , pick = n => fresh(reader.candidates()).slice(0, n)
+  , prompts = () => prefs.prompts.length ? prefs.prompts : [T`继续`, T`生成一些nutshell问题列表`]
 
   , commands = v => { const own = Object.entries(CMDS).find(([k, c]) => c.sub && v.startsWith('>>' + k))
     return own ? own[1].sub() : ORDER[coarse.matches ? 'touch' : 'keys'].flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
@@ -40,7 +41,7 @@ export const
       if (c) { const out = c.run(cmd.slice(w.length).trim(), w, !!d.trim())
         if (!(out && 'rest' in out)) return;
         rest = out.rest }   // only { rest } goes on (good() returns a promise)
-      else if (!prefs.prompts.includes(cmd)) { prefs.prompts = [...prefs.prompts, cmd]; return say(T`已记住,点输入框即可复用`) }
+      else if (!prompts().includes(cmd)) { prefs.prompts = [...prefs.prompts, cmd]; return say(T`已记住,点输入框即可复用`) }
       else rest = cmd }
     if (t.busy) { const item = rest.trim()                                       // non-blocking: it joins the queue in the textarea
       if (item || d.trim()) { chat.draft = [d.trim(), item].filter(Boolean).join('\n---\n'); t.queued = true } return }
@@ -62,7 +63,7 @@ export const
       is: /^stop$/, run: () => { if (!session.busy) return say(T`没有在生成`); session.busy.abort(); session.queued = false; say(T`已停止生成`) } },
     stop: { taps: () => session.busy && !coarse.matches ? [STOP()] : [] },   // keyboard: the very last row
     fold: { is: /^fold$/, taps: () => session.msgs.length || (!left && archiveOf(here())?.msgs.length) ? [['>>fold', chat.fold ? T`复制我的全部消息并展开` : T`折叠回复 · 再点一条自己的消息`]] : [], run: foldCmd },
-    prompt: { taps: () => prefs.prompts.map(s => ['>>' + s, T`您定义的任务`]) },
+    prompt: { taps: () => prompts().map(s => ['>>' + s, T`您定义的任务`]) },
     sw: { is: /^sw$/, taps: () => models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`]), sub: () => models().map(x => ['>>sw ' + x.short, x.id]),   // each command is one help line; its arguments only show once you type it
       run: k => { if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
         const pre = inf.MODELS.find(y => y.short === k || y.id === k)                     // a preset that was removed comes back; any other new id is remembered, like a >> prompt

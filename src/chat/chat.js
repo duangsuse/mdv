@@ -35,7 +35,9 @@ export const
   , add = keys => { for (const k of keys) if (!session.injected.includes(k)) session.injected.push(k) }
   , drop = k => reader.pins.includes(k) ? reader.togglePin(k) : session.injected = session.injected.filter(x => x !== k)   // a pinned one is unpinned (its event does the rest)
   , shown = doc => doc ? [doc, ...session.injected.filter(k => k !== doc)] : session.injected   // what the reader is told, the open one first
-  , stick = () => { preview = null; follow.on = true; requestAnimationFrame(() => { const l = log(); l && (l.scrollTop = l.scrollHeight) }) }
+  , stick = () => { memo.free(); follow.on = true; memo.remember(null)
+    requestAnimationFrame(() => { const l = log(); if (l && follow.on) l.scrollTop = l.scrollHeight }) }
+  , pauseFollow = () => { memo.free(); follow.on = false; const l = log(); if (l) memo.remember(Math.round(l.scrollTop)) }
   , cancelNut = () => { chat.nutAsk?.ok(null); chat.nutAsk = null; m.redraw() }
   // a message id: unique for the page's life (the log keys its rows by it)
   , nextId = () => ++uid
@@ -112,29 +114,45 @@ export const
     if (d) { const r = ui.rangeFor(doc, span[0], span[1])?.r; if (r) ui.select(r) }   // not exactly there: show what the anchor means
     return true }
 
-  // Shift held = the chat as a minimap: the replies fold away, the reader's own messages stay. Not while typing (an input has the focus: Shift is the editor's there).
+  // Shift held = the chat as a minimap: the replies fold away, the reader's own messages stay. Only with the pointer over this chat, and not while typing (an input has the focus: Shift is the editor's there).
   //  · Shift+click a message of yours: where it is on screen is kept when the replies unfold again (hold)
   //  · Shift+C (nothing selected): all your messages to the clipboard, split by "---" — the same as the textarea queue, so pasting it there and sending replays them
-  , typing = () => document.activeElement?.closest?.('input,textarea,[contenteditable]')
+  , typing = () => document.activeElement?.closest?.('input,textarea,select,[contenteditable]')
+  , offset = (box, el) => el.getBoundingClientRect().top - box.getBoundingClientRect().top
+  , holdMessage = (el, off = offset(log(), el)) => { chat.hold = { el, off }; ui.flash(el, 'copied', 500) }
+  , revealMessage = (el, off) => { holdMessage(el, off); unfold() }
+
+  // Brackets choose from the current view; the fold click and the shortcut land the same way.
+  , stepPrompt = d => { const box = log(); if (!box) return false
+    const top = box.getBoundingClientRect().top; let target
+    for (const el of box.querySelectorAll('.msg.u')) { const y = el.getBoundingClientRect().top - top
+      if (y > 1) { if (d > 0) target = el; break }
+      if (d < 0 && y < -1) target = el }
+    if (!target) return false
+    revealMessage(target, 0); return true }
 
   , foldKey = () => { const box = log()
     preview = box && { box, top: preview?.box === box ? preview.top : box.scrollTop, restoring: false }
     chat.fold = true; m.redraw() }
 
-  , unfold = () => { if (!chat.fold) return; chat.fold = false; m.redraw()
-    const h = chat.hold; chat.hold = null
-    if (h) preview = null   // an explicitly selected question takes precedence over the original scroll position
-    const p = preview, box = p?.box ?? log()
-    if (!box || (!p && !h?.el.isConnected)) return
-    if (p) p.restoring = true
-    const until = performance.now() + 450      // the replies unfold over .28 s and can initially clamp the original scrollTop
+  , unfold = () => {
+    const h = chat.hold, animate = chat.fold || preview?.restoring
+    if (!chat.fold && !h) return
+    if (chat.fold) { chat.fold = false; m.redraw() }
+    chat.hold = null
+    const box = h ? log() : preview?.box
+    if (!box) return
+    if (h) { memo.free(); follow.on = false }   // an explicitly chosen question takes precedence over the old scroll position
+    const p = preview ?? { box, top: box.scrollTop }, place = () => { box.scrollTop = h ? box.scrollTop + offset(box, h.el) - h.off : p.top }
+    if (!animate) { place(); memo.save(box.scrollTop); return }
+    preview = p; p.restoring = true
+    const until = performance.now() + 450      // the replies unfold over .28 s and can initially clamp scrollTop
     const step = () => {
-      if ((p && preview !== p) || chat.fold) return
-      if (!box.isConnected) { if (p) preview = null; return }
-      if (p) box.scrollTop = p.top
-      else { follow.on = false; box.scrollTop += h.el.getBoundingClientRect().top - box.getBoundingClientRect().top - h.off }
+      if (preview !== p || chat.fold) return
+      if (!box.isConnected || h && !box.contains(h.el)) { preview = null; return }
+      place()
       if (performance.now() < until) requestAnimationFrame(step)
-      else if (p) preview = null }
+      else { preview = null; memo.save(box.scrollTop) } }
     requestAnimationFrame(step) }
 
   , copyMine = () => { const rows = log()?.querySelectorAll('.msg.u')
@@ -161,7 +179,7 @@ export const
     provider: '', folder: '', mdRoot: '',
     get setup() { return reader.settings }, set setup(v) { reader.settings = v },   // the settings dialog is the reader's; this part of it shows while it is open
     model: (left ? primary.chat.model : params.get('chat')) || models().find(x => x.id === prefs.model)?.id || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
-    fold: false, hold: null, follow: { on: true },                           // fold: Shift held, assistant messages collapse · hold: {el, off} the Shift-clicked message · follow: the log sticks to its bottom
+    fold: false, hold: null, follow: { on: prefs.top == null },               // null is the saved tail, a number is a reading position
     input: '', get draft() { return prefs.draft }, set draft(v) { prefs.draft = v }, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
     effortDefault: left ? primary.chat.effortDefault : localStorage['mdv.effort'] || null,                        // >>H with nothing after it
     nutAsk: null,                                                             // {note, ok}: a Nutshell link was right-clicked, the next Enter in the input is its hint (ok(text); null = cancelled)
@@ -177,11 +195,12 @@ export const
   , keptAt = 0
   , keptT   // while a reply runs it is stored after each model turn (at most every 2 s, the last one always), so a reload mid-task keeps what was done
   , lastTop = 0
+  , readingTop = prefs.top   // updated immediately; only the storage write is debounced
   , preview = null   // the log and scrollTop before Shift, retained until scrolling input or restoration
   , cycle = { key: '', n: 0 }
 
   if (!left) api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '', source: r.source }), regloss(r.msgs);
-    if (prefs.top == null) stick(); else { follow.on = false; memo.hold(prefs.top) }
+    if (follow.on) stick(); else memo.hold(readingTop)
     ;
     m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
 
@@ -193,16 +212,23 @@ export const
 
   // The log's scroll position outlives the chat's remounts and a reload. The replies are laid out late (markdown, fonts), so a restored position is held for 1.5 s while the log grows
   // (Chat.oncreate's ResizeObserver re-applies it; those programmatic scrolls are not saved) and let go at the first wheel / touch / press.
-  const memo = { settle: null, at: () => null, top: () => prefs.top,
+  const memo = { settle: null, at: () => null, top: () => readingTop,
     hold: top => { memo.settle = { top, until: performance.now() + 1500 }; const l = log(); if (l) l.scrollTop = top },
     active: () => memo.settle && performance.now() < memo.settle.until ? memo.settle : null,
     free: () => { memo.settle = null; preview = null },
     fit: l => { if (preview?.box === l && preview.restoring) return   // unfold owns the scroll position during the animation
       if (follow.on) l.scrollTop = l.scrollHeight; else if (memo.active()) l.scrollTop = memo.active().top },
-    save: top => { if (preview || memo.active()) return; clearTimeout(memo.t); memo.t = setTimeout(() => prefs.top = follow.on ? null : Math.round(top), 300) } }
+    remember: top => { if (top === readingTop) return
+      readingTop = top; clearTimeout(memo.t); memo.t = setTimeout(memo.flush, 300) },
+    flush: () => { clearTimeout(memo.t); if (prefs.top !== readingTop) prefs.top = readingTop },
+    save: top => { if (!preview && !memo.active()) memo.remember(follow.on ? null : Math.round(top)) } }
+  if (!left) addEventListener('pagehide', memo.flush, opts)
   document.addEventListener('scroll', e => { const l = e.target; if (!l.matches?.(selector + ' .log')) return
-    if (preview?.box !== l) { if (ui.atBottom(l)) follow.on = true; else if (l.scrollTop < lastTop - 1) follow.on = false }
-    lastTop = l.scrollTop }, { ...opts, capture: true })
+    const top = l.scrollTop
+    if (preview?.box !== l && !memo.active()) {
+      if (ui.atBottom(l)) { if (top > lastTop) follow.on = true }
+      else if (top < lastTop - 1) follow.on = false }
+    lastTop = top }, { ...opts, capture: true })
 
   // Ctrl+hover (pills, drawer, search results) pins a document, and a pinned document is context like a >>N one: pinning appends it (if missing), unpinning takes it out, at once.
   on('pin', ({ k, on }) => on ? add([k]) : void (session.injected = session.injected.filter(x => x !== k)), opts)
@@ -216,10 +242,13 @@ export const
     const el = blockAt(pane, e), ln = el?.matches('.title') ? [1, 1] : el && ui.linesOf(doc, el.textContent.trim())   // the title stands for the top
     e.preventDefault(); pointAtChat(doc, ln) || ui.flash(root(), 'bulb') })
   addEventListener('keydown', e => {
+    if (e.key === 'Shift' && !chat.fold && !typing() && pointer?.closest?.(selector) && !document.querySelector('dialog[open]')) foldKey()
     const active = e.target.closest?.('.chat') || pointer?.closest?.('.chat')
     if (left !== !!active?.classList.contains('left')) return
-    if (e.key === 'Shift' && !chat.fold && !typing()) foldKey()
     if (preview && preview.box.contains(e.target) && ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) memo.free()
+    if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !e.defaultPrevented && !e.isComposing && !typing() && !document.querySelector('dialog[open]')) {
+      const d = e.code === 'BracketLeft' || e.key === '{' || e.key === '[' ? -1 : e.code === 'BracketRight' || e.key === '}' || e.key === ']' ? 1 : 0
+      if (d && stepPrompt(d)) e.preventDefault() }
     if (chat.fold && e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c' && getSelection().isCollapsed) { e.preventDefault(); copyMine() }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'j' && chatDoc()) { e.preventDefault(); clearTopic() }
     if (e.key === 'Escape' && slot.full && !e.target.closest?.('[contenteditable],dialog')) { slot.full = false; m.redraw() } }, opts)
@@ -231,7 +260,7 @@ export const
   const dispose = () => {
     life.abort(); session.busy?.abort(); session.busy = null; session.msgs = []
     clearTimeout(say.t); clearTimeout(memo.t) }
-  return { left, root, log, dispose, signal: life.signal, chat, session, prefs, follow, memo, models, configure, say, keep, keepSoon, here, add, shown, drop, stick, nextId, pending, openSetup, foldCmd, unfold, cancelNut, clearTopic, swap, resume, archiveOf, good }
+  return { left, root, log, dispose, signal: life.signal, chat, session, prefs, follow, memo, models, configure, say, keep, keepSoon, here, add, shown, drop, stick, pauseFollow, nextId, pending, openSetup, foldCmd, holdMessage, revealMessage, cancelNut, clearTopic, swap, resume, archiveOf, good }
 }
 
 const

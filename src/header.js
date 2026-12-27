@@ -10,7 +10,7 @@ import { nutCount, nutClose, nutWords, nutSweep, nutLinks } from './fmt/pyexpand
 export const
   va‍rs = 'view'
 , Tldr = { view: () => { const nush = nutWords().size > 0
-  return m('button.pill.tldr', { class: (nush ? nutCount() > 0 : app.tldr) ? 'on' : '', title: (nush ? T`展开 / 折叠全篇的 Nutshell 词 (h 键)` : T`隐去长段:折叠的长块变透明`) + ' · ' + T`右键:设置`,
+  return m('button.pill.tldr', { class: (nush ? nutCount() > 0 : app.tldr) ? 'on' : '', title: (nush ? T`展开全篇的 Nutshell 词（每词一次） / 折叠已展开的词` : T`隐去长段:折叠的长块变透明`) + ' · ' + T`右键:设置`,
     oncreate: nutSeen, onupdate: nutSeen,
     onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : act() },
     oncontextmenu: e => { if (coarse.matches) return; e.preventDefault(); app.settings = true },
@@ -27,38 +27,44 @@ export const
     app.drawer ? T`收起` : T`余下${app.hiddenCount}项`) }
 
 , Search = () => {
-  let focused = false, composing = false
+  let focused = false, composing = false, kept = 0   // kept: the row that was selected when the box was left with app.lastQ
   const list = menu(0)
   const edit = v => { if (app.q !== v) { app.q = v; list.reset() } }
-  const close = (animate = true) => { if (animate && focused) transition(() => focused = false); else focused = false
-    app.unhover()
-    if (app.q.trim() && !/^##\S*$/.test(app.q)) app.lastQ = app.q.trim() }   // the query left behind: chat >>N injects its results
+  const shut = () => { focused = false; spot = null }
+  const close = (animate = true) => { if (animate && focused) transition(shut); else shut()
+    still = null; app.unhover()
+    if (app.q.trim() && !/^##\S*$/.test(app.q)) { app.lastQ = app.q; kept = list.sel } }   // the query left behind, as typed ("##分类 " needs its space to list documents again): the m key brings it back, chat >>N injects its results
+  // a row that appears under a pointer that has not moved is no hover: after the m key the row picked last stays selected
+  const rests = e => still && Math.hypot(e.clientX - still[0], e.clientY - still[1]) < 2
+  const unmoved = (at, select) => { const enter = e => { if (rests(e)) return; still = null; at.onpointerenter(e) }
+    return { ...at, onpointerenter: enter, onpointerdown: select,   // (a click without a move still selects the row it opens)
+      onpointermove: e => { e.redraw = false; if (still && !rests(e)) { enter(e); m.redraw() } } } }   // the first real move hovers the row already under it
   const go = h => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
-    close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); app.q = ''; document.activeElement.blur() }
+    close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); document.activeElement.blur() }
   const xref = h => /^##xref\s/i.test(app.q) && docs.quotedBy(h.k).length
   const row = (h, at) => h.cat
-    ? m('button.res', { key: '##' + h.cat, ...at }, m('.rt', '##' + h.cat, m('span.rc', h.what === 'pinned' ? T`已固定 ${h.n} 篇` : h.what === 'quoted' ? T`被引用` : h.what === 'updated' ? T`有更新时间` : h.what === 'sections' ? T`章节标题` : h.n)))
+    ? m('button.res', { key: '##' + h.cat, ...unmoved(at, at.onpointerenter) }, m('.rt', '##' + h.cat, m('span.rc', h.what === 'pinned' ? T`已固定 ${h.n} 篇` : h.what === 'quoted' ? T`被引用` : h.what === 'updated' ? T`有更新时间` : h.what === 'sections' ? T`章节标题` : h.n)))
     : m('button.res', { key: h.k, title: T`Ctrl+悬停:固定 / 选为上文`,
-        ...docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }) },
+        ...unmoved(docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }), at.onpointerenter) },
       [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))),
         xref(h) ? m('.rs.by', docs.quotedBy(h.k).map(k => m('span', { key: k, title: k, onclick: e => { e.stopPropagation(); go({ k }) } }, '← ' + titleOf(k)))) : h.snip && m('.rs', h.w ? mark(h) : h.snip)])   // ##xref: who quotes it, one per line (each opens that document)
   return { view() {
     const q = app.q, shownQ = q.trim() ? q : '##', found = focused ? docs.lookup(shownQ) : {}      // an empty focused box shows the categories (##) to pick from              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
     const hits = found.cats ?? found.hits ?? []
-    return m('.searchbox', [
+    return m('.searchbox', m('.find', { class: spot ? 'float' : '', style: spot && { '--x': spot[0] + 'px', '--y': spot[1] + 'px' } }, [
       m('input.search', { type: 'search', value: q, placeholder: focused ? T`搜索时移到这下滚` : T`Ctrl K #本站`, autocomplete: 'off', name: 'q',
         onwheel: scrollPreview,                                                          // wheel on the box = wheel on the preview
         onbeforeupdate: () => !composing,   // even unrelated redraws must leave the IME's uncommitted text alone
         oncompositionstart: e => { composing = true; e.redraw = false },
         oncompositionend: e => { composing = false; edit(e.currentTarget.value) },
         oninput: e => { if (composing || e.isComposing) e.redraw = false; else edit(e.currentTarget.value) },
-        onfocus: () => { focused = true; app.docs.forEach(docs.text) },
+        onfocus: () => { focused = true; list.sel = app.q === app.lastQ ? kept : 0; app.docs.forEach(docs.text) },
         onblur: close,
         onkeydown: e => {
           if (composing || e.isComposing || e.keyCode === 229) { e.stopPropagation(); e.redraw = false; return }
           if (!list.key(e, hits, go) && e.key === 'Escape') { e.preventDefault(); app.q = ''; e.currentTarget.blur() } } }),
-      focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', T`无结果`) }) ]) } } }
+      focused && shownQ && list.view({ items: hits, pick: go, row, empty: m('.none', T`无结果`), onwheel: e => { e.redraw = false; still = null } }) ])) } } }
 
 // NAV_LOGOS: [:telegram: TG - 即时小窝](url)
 , Logos = () => {
@@ -89,12 +95,14 @@ export const
   s.focus()
   if (q == null) s.select() }   // Ctrl K · a #tag in a document
 
+, searchAgain = at => { spot = still = at; app.q ||= app.lastQ; m.redraw.sync(); focusSearch() }   // the m key: Ctrl K floating where the pointer rests (`at`), the last query back (drawn first, so it is selected)
+
 const
   va‍‍‍rs = 'fn'
 // bulb flicker (CSS @keyframes bulb): the page when switching to a dark theme (light ones are already "on"), TLDR + the blocks it fades
 , flick = cls => flash(document.documentElement, cls)
 , toggle = () => { app.tldr = !app.tldr; flick('tflick') }
-// With a glossary (Nutshell words) the button counts the links of the open document and does the h key's job on all of them: open every one, or fold the open ones. Else it is TLDR.
+// With a glossary, NUSH counts the document's links and opens the first occurrence of each term, or folds all open boxes. Else it is TLDR.
 , act = () => nutWords().size ? (nutSweep(), m.redraw()) : toggle()
 , nutSeen = () => requestAnimationFrame(() => { const n = nutLinks(); if (n !== seen) { seen = n; m.redraw() } })   // counted from the DOM once the panes are drawn (a frame later): a change draws the button again
 
@@ -107,6 +115,8 @@ const
 let
   va‍‍‍‍rs = 'initial'
 , seen = 0   // NUSH: how many Nutshell links the open document has
+, spot = null   // where the m key opened the box [x, y]; null = in the header
+, still = null   // …the same while the pointer has not moved from there
 // TLDR. Desktop: click = the toggle, right click = the settings. Phones (touch) are the other way round: tap = the chat (settings / fullscreen), long press = the toggle.
 // The chat is told by an event (kit.js: the chat seam): 'chat' 'main'. Without a chat (?chat=no: slot.present is false) a tap is the toggle on every device and the context menu stays the browser's.
 , hold = 0

@@ -210,7 +210,7 @@ export const
     s.open && s.view({ ...rest, ...opts, items, pick: x => { s.open = false; pick(x) } })] },
   // row(item, attrs, i): attrs = {class, onpointerenter, onclick} to spread on the row (or hand to docItem as cls / enter / pick)
   view: ({ items, pick, row, empty, ...attrs }) => m('.menu', { 'data-scrolls': '', ...attrs,
-    onmousedown: e => { e.preventDefault(); e.redraw = false }, oncreate: v => s.dom = v.dom, onremove: () => s.dom = null },
+    onmousedown: e => { e.preventDefault(); e.redraw = false }, oncreate: v => { s.dom = v.dom; v.dom.querySelector('.sel')?.scrollIntoView({ block: 'nearest' }) }, onremove: () => s.dom = null },
   items.length ? items.map((x, i) => row(x, { class: cx(i === s.sel && 'sel'), onpointerenter: () => s.sel = i, onclick: () => pick(x) }, i)) : empty) }
   return s }
 
@@ -372,7 +372,7 @@ Distilling (lossless): write only the skeleton and hang each cut argument or exa
 Translating (\`/en.分类\`): keep prose tight; put cultural or domain-specific background in \`[:term]\` + \`[^term]: …\` instead of padding the text. Teaching pieces may leave 1–2 bare slots (\`[:给我一个类比]\`, \`[:换一种直觉解释]\`).
 Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's line 1 (or prepend a tag line above a block) with edit (pass line:1 if line 1 repeats). Run 2–4 targeted greps, pick top candidates from snippets, read with limit=1 (do not full-read many docs), then edit; skip if B has no #id.`,
   SYS_RO: `\nRead-only: no local folder is open, so file editing is unavailable (reader can open one via >>set or right-clicking TLDR).`,
-  NUT: '# NUT\nThe reader clicked ":词❓" in the quoted passage below (prev / current / next line; an optional reader hint follows). Answer strictly for this passage, in the reader\'s language, as one short self-contained markdown note (up to 120 words, single paragraph when possible; no headings, no preamble, no Nutshell links, no [[L...]] anchors): define a term as used here, or answer a question directly. Use read-only tools only if a lookup is needed.',
+  NUT: '# NUT\nThe reader clicked ":词❓" in the quoted passage below (prev / current / next line; an optional reader hint follows). In the reader\'s language, write a self-contained Markdown note defining the term as used here or answering the question directly. Give as much detail as the question and the reader\'s hint warrant. No preamble, Nutshell links or [[L...]] anchors. Use read-only tools only if a lookup is needed.',
   // Reading fonts: [label, CSS family]. Latin faces ship in vendor/fonts (md.css); Chinese faces add tracking in em, [[CDN stylesheet, SRI]…] and an optional old preference name.
   FONTS: { EN: [['Lexend', 'Lexend'], ['Hyperlegi', 'Atkinson Hyperlegible Next'], ['Newsreader', 'Newsreader'], ['Bitter', 'Bitter'], ['Nunito', 'Nunito']],
     CJK: [['霞鹜楷书', 'LXGW WenKai', .025, [['https://cdn.bootcdn.net/ajax/libs/lxgw-wenkai-webfont/1.7.0/lxgwwenkai-regular.css', 'sha384-usAwS4GuP3EymPRjfL7yc7ZFZZl45NeR7Lbl/krLMVINoRHVKYgQG/6WTGXNyNOH'],
@@ -408,13 +408,14 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
   BLOCKS: 'p,li,h1,h2,h3,h4,h5,h6,pre,td,th,.q-body',   // the blocks a click is snapped to
   // reader
   PALETTE: ['var(--accent)', 'var(--yellow)', 'var(--magenta)', 'var(--green)', 'var(--red)', 'var(--cyan)'],   // the veil's link colours: the themes' own, so it reads on dark and light alike
-  // time CSS 过渡时长绑定的数值(unveil 260、sizing 200、对话框退出 80),以及 flash 的 500 和 900
+  // time CSS 过渡时长绑定的数值(unveil 260、sizing 200、对话框 / 浮框退出 80),以及 flash 的 500 和 900
   timing: {
     FADE_MS: 280,                        // a pane's exit animation
     HOVER_MS: 170,                       // a pointer rests this long on a pill / row / hit before it previews
     LEAVE_MS: 450,                       // …and a preview it opened closes this long after the pointer left the item without entering the preview
     PEEK_MS: 100,                        // rest on the end of the bar to open the drawer, or on a Nutshell link to peek
     LONG_PRESS_MS: 450,                  // touch / pen: a press this long on TLDR is the toggle
+    DOUBLE_TAP_MS: 300,                  // touch / pen: a second tap on an article this soon opens the quick box
     SAVE_SCROLL_MS: 250,                 // a document's scroll position is stored this long after it stopped moving
     RETRY_MS: 3000,                      // a document that failed to load is asked for again on the draw after this (a really gone one: every RETRY_MS while it is open)
     TOPICS_CLOSE_MS: 250,                // chat: the recent-topics list closes this long after the pointer left it

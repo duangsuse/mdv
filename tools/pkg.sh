@@ -43,7 +43,7 @@ html = once(html, 'href=manifest.webmanifest', 'href="data:application/manifest+
 
 // 3. the files the page carries; sw.js named after this build
 const hash = createHash('sha256').update(html).digest('hex').slice(0, 10)
-const sw = read('sw.js', 'utf8').replace(/CACHE = 'mdv-[^']*'/, `CACHE = 'mdv-${hash}'`)
+const sw = read('sw.js', 'utf8').replace(/CACHE = 'mdv-[^']*'/, `CACHE = 'mdv-${hash}'`).replace(/^const SHELL = .*$/m, 'const SHELL = []')   // one page, nothing beside it
 const carry = [['sw.js', sw], ...readdirSync('.').filter(f => f.endsWith('.tsv')).map(f => [f, read(f, 'utf8')])]
 html = once(html, '<body>', carry.map(([f, t]) => `<script type=text/plain data-file=${f}>${noEnd(t, f)}</script>`).join('') + '<body>')
 

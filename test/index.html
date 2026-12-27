@@ -37,6 +37,29 @@ const has = (r, ...s) => s.forEach(x => assert(r.includes(x), `missing "${x}" in
 const same = (a, b) => assert(JSON.stringify(a) === JSON.stringify(b), `${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`)
 const cases = [], t = (name, opts, fn) => cases.push([name, fn ? opts : {}, fn ?? opts])
 
+const keyAt = (el, key, opts = {}, type = 'keydown') => !el.dispatchEvent(new fr.contentWindow.KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...opts }))
+t('Search: n menu m and Ctrl+K keep the query and the chosen row after switching articles', async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s), input = $('.search')
+  assert(keyAt(d.body, 'k', { ctrlKey: true }), 'open normal search')
+  input.value = '##PNP '; input.dispatchEvent(new w.InputEvent('input', { bubbles: true }))
+  const second = await until(() => d.querySelectorAll('.find .res')[1], 'second PNP result')
+  keyAt(input, 'ArrowDown')
+  await until(() => second.classList.contains('sel'), 'chosen search result')
+  const title = second.querySelector('.rt').firstChild.textContent
+  keyAt(input, 'Enter'); await until(() => $('.pane.l:not(.out) .title')?.textContent === title && d.activeElement !== input, 'open search result')
+  same(input.value, '##PNP ')
+  assert(keyAt(d.body, 'j'), 'step to a sibling')
+  await until(() => $('.pane.l:not(.out) .title')?.textContent !== title, 'switch article by keyboard')
+  keyAt(d.body, 'k', { ctrlKey: true }); await until(() => $('.find .res.sel .rt'), 'reopen header results')
+  same($('.find .res.sel .rt').firstChild.textContent, title)
+  input.blur(); keyAt(d.body, 'n')
+  const quick = await until(() => $('.quick:not(.out)'), 'n menu')
+  const buttons = [...quick.querySelectorAll('button')].slice(-3)
+  same(buttons.map(b => b.textContent), ['j', 'k', 'm']); buttons[2].click()
+  await until(() => $('.find.float .res.sel .rt') && !$('.quick:not(.out)'), 'm opens floating search')
+  same(input.value, '##PNP '); same($('.find .res.sel .rt').firstChild.textContent, title)
+  keyAt(input, 'Escape'); await until(() => input.value === '', 'Escape still clears the query') })
+
 t('setup: links navigate; left chat is independent and temporary', async () => {
   const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s)
   const setup = () => { $('.tldr').dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
@@ -90,6 +113,64 @@ t('Nutshell: hover notes and short sections / files; click to keep', {
   assert(box(), 'moving into the box keeps it'); point(box(), 'pointerleave'); await until(() => !d.querySelector('.nut-box'), 'fold on leave')
   over(); const preview = await until(box, 'preview again'); link.click(); leave(); await pause(600)
   assert(box() === preview, 'click keeps the same preview'); link.click(); await until(() => !box(), 'second click closes') })
+
+const rightClick = el => !el.dispatchEvent(new fr.contentWindow.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
+const glossBody = '这里有梯度，也有 [:梯度] 和 [:噪声]。\n\n**梯度**与梯度(数学)。\n\n> 梯度\n\n'
+const glossOther = '`梯度` [梯度](https://example.com/梯度) [:原文](#梯度)。\n\n## 梯度\n\n```text\n梯度\n```\n\n'
+  + '正文。'.repeat(40) + '\n\n[^噪声]: 原有脚注提到梯度。\n'
+t('Nutshell footnote: right-click pins and persists glossary links after clearing the glossary', {
+  article: glossBody + glossOther }, async () => {
+  await send('词表释义')
+  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector('.pane ' + s), link = $('[data-ref=梯度]')
+  const point = (el, type) => el.dispatchEvent(new w.PointerEvent(type, { pointerType: 'mouse', bubbles: type === 'pointerover' }))
+  point(link, 'pointerover')
+  const box = await until(() => $('.nut-box:not([hidden])'), 'glossary preview')
+  has(box.textContent, '损失函数变化最快的方向。'); assert(!$('.nut-save'), 'nothing to save until right click')
+  assert(rightClick(box.querySelector('.nut-body')), 'right click on the preview'); point(link, 'pointerleave')
+  const { inf } = await import('./src/kit.js')
+  await new Promise(ok => setTimeout(ok, inf.timing.LEAVE_MS + 50))
+  assert(box.isConnected, 'right click keeps the same preview')
+  link.click(); await until(() => !$('.nut-box'), 'close pinned note')
+  assert(rightClick(link), 'right click on a closed glossary term')
+  const save = $('.nut-save'); save.click()
+  await until(() => save.textContent.startsWith('✓'), 'saved glossary footnote')
+  same(await sh.cat(P), '这里有[:梯度]，也有 [:梯度] 和 [:噪声]。\n\n**[:梯度]**与[:梯度]&#40;数学)。\n\n> [:梯度]\n\n'
+    + glossOther + '\n[^梯度]: 损失函数变化最快的方向。\n')
+  if (link.isConnected && link.matches('.open')) link.click()
+  await until(() => !$('.nut-box'), 'close saved glossary note')
+  $('[data-ref=噪声]').click(); const own = $('.nut-box:not(.folding) .nut-body')
+  has(own.textContent, '原有脚注提到梯度。'); rightClick(own); assert(!$('.nut-save'), 'existing footnotes cannot be saved over from the glossary')
+  $('[data-ref=噪声]').click(); await until(() => !$('.nut-box'), 'close original note')
+  await send('清空词表')
+  await until(() => fr.contentDocument.querySelector('.tldr')?.textContent.startsWith('TLDR'), 'glossary cleared')
+  const persisted = $('[data-ref=梯度]'); assert(persisted?.previousSibling?.textContent === '这里有', 'the original plain-text occurrence is still a link')
+  persisted.click(); has($('.nut-body').textContent, '损失函数变化最快的方向。') })
+
+t('Nutshell footnote: an on-demand answer uses the same right-click action', {
+  article: '术语 [:查克]，正文的查克也应可点。\n\n' + '正文。'.repeat(40) }, async () => {
+  const $ = s => fr.contentDocument.querySelector('.pane ' + s), link = $('[data-ref=查克]')
+  link.click()
+  const body = await until(() => { const b = $('.nut-box:not([hidden]) .nut-body'); return !link.matches('.wait') && b?.textContent.includes('(mock') && b }, 'completed AI answer')
+  const first = body.textContent.split('(mock')[0].trim()
+  assert(first.includes('查克') && !$('.nut-save'), 'answer shown without a save button')
+  assert(rightClick(link), 'right click on the answer link')
+  const save = await until(() => $('.nut-save:enabled'), 'write action available')
+  save.click()
+  await until(() => save.textContent.startsWith('✓'), 'saved AI footnote')
+  has(await sh.cat(P), '术语 [:查克]，正文的[:查克]也应可点。', '[^查克]: ' + first + '<br><br>\n  (mock') })
+
+t('Nutshell footnote: regeneration uses the hint and saves the new answer', {
+  article: '解答 [:旁注]。\n\n' + crypto.randomUUID() + '\n\n' + '正文。'.repeat(40) }, async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s), link = $('.pane [data-ref=旁注]')
+  link.click()
+  await until(() => $('.pane .nut-body')?.textContent.includes('(mock'), 'initial answer')
+  rightClick(link); const again = await until(() => $('.nut-actions button:not(.nut-save):enabled'), 'regenerate action')
+  again.click(); await until(() => $('.chat .note')?.textContent.includes('旁注'), 'hint prompt')
+  const input = $('.chat input.say'); input.value = '翻译'
+  input.dispatchEvent(new w.InputEvent('input', { bubbles: true, inputType: 'insertText' })); keyAt(input, 'Enter')
+  const save = await until(() => $('.pane .nut-body')?.textContent.includes('Translation (mock)') && $('.nut-save:enabled'), 'fresh answer')
+  save.click(); await until(() => save.textContent.startsWith('✓'), 'saved regenerated footnote')
+  has(await sh.cat(P), '[^旁注]: Translation (mock): *the quick brown fox jumps over the lazy dog.*') })
 
 t('Nutshell: touch close stays at the tapped word; only a quick outside tap dismisses', {
   article: 'above\n\n'.repeat(20) + 'Before [:one] after.\n\n' + 'below\n\n'.repeat(30) + '[^one]: first' }, async () => {
@@ -156,6 +237,48 @@ t('展开: a term opens while the reply is still typed (once its paragraph is pa
   await until(() => d.querySelector('.chat .nut-box'), 'the box'); await done
   await until(() => !d.querySelector('.chat .msg.a.writing') && d.querySelectorAll('.chat .msg.a .md-chunk p').length >= 10, 'the typed-out reply')
   same([d.querySelectorAll('.chat .nut-box').length, (d.querySelector('.chat .msg.a article.md').textContent.match(/第 \d 段/g) || []).length], [1, 8]) })
+t('Chat questions: inline questions and quick replies keep the reading position', async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => log.querySelector(s)
+  const open = async key => { w.location.hash = '#' + key
+    await until(() => d.querySelector('.pane.l:not(.out)')?.dataset.doc === key && d.querySelector('.main .say'), 'open ' + key) }
+  await open(DOC2); await open(DOC)
+  let log = d.querySelector('.main .log')
+  const id = crypto.randomUUID(), frame = () => new Promise(ok => w.requestAnimationFrame(ok))
+  await send('试读 ' + id)
+  const hook = await until(() => !$('.writing') && $('a.nut[data-ref=接着问][data-ask]'), 'quick question')
+  const inline = $(`a.nut[data-ref="行内问题 ${id}"]`)
+  const bottom = () => log.scrollHeight - log.clientHeight - log.scrollTop < 8
+  const inPlace = async a => {
+    const top = log.scrollTop, y = a.getBoundingClientRect().top
+    let moved = 0; const scroll = () => { moved = Math.max(moved, Math.abs(log.scrollTop - top)) }
+    const stop = new w.AbortController(); log.addEventListener('scroll', scroll, { signal: stop.signal })
+    let timeout
+    try { const done = new Promise((ok, no) => {
+        w.addEventListener('mdv:done', ok, { once: true, signal: stop.signal })
+        timeout = setTimeout(() => no(new Error('clicked question did not generate')), 5000) })
+      a.click(); await done; await frame(); await frame(); scroll()
+      assert(moved < 3 && Math.abs(a.getBoundingClientRect().top - y) < 3, `clicked question jumped: ${moved}px`) }
+    finally { clearTimeout(timeout); stop.abort() } }
+  log.scrollTop = 0; await frame()
+  assert(!bottom(), 'chat has a tail below the inline question')
+  await inPlace(inline); await until(() => $('.nut-box .nut-body')?.textContent.includes(id), 'inline answer')
+  inline.click(); await until(() => !$('.nut-box'), 'close inline answer')
+  log.scrollTop = log.scrollHeight; await frame()
+  assert(bottom(), 'quick reply starts at the bottom of the old conversation')
+  await inPlace(hook); same([...log.querySelectorAll('.msg.u')].at(-1).textContent, '接着问')
+  assert(!bottom(), 'new reply grows below the reader')
+  const reading = log.scrollTop, pill = d.querySelector(`.pill[title="${DOC2}"]`)
+  const point = type => pill.dispatchEvent(new w.PointerEvent(type, { pointerType: 'mouse' }))
+  point('pointerenter'); await until(() => !log.isConnected, 'preview unmounts the chat')
+  point('pointerleave'); log = await until(() => d.querySelector('.main .log'), 'chat remounts')
+  await until(() => Math.abs(log.scrollTop - reading) < 3 && !bottom(), 'remount restores the position left by the question')
+  await send('翻译'); await until(() => !$('.writing') && bottom(), 'typed messages still follow the bottom')
+  const saved = Math.floor((log.scrollHeight - log.clientHeight) / 2)
+  const scrolled = new Promise(ok => log.addEventListener('scroll', ok, { once: true }))
+  log.scrollTop = saved; await scrolled; w.location.reload()
+  await until(() => { const fresh = fr.contentDocument
+    return fresh !== d && fresh?.querySelector('.main .msg.u') && Math.abs(fresh.querySelector('.main .log').scrollTop - saved) < 3 }, 'reload restores the last scroll even before the debounce fires') })
+
 t('翻译', async () => has(await send('翻译'), 'Translation (mock)'))
 t('代码: a fenced block', async () => has(await send('代码'), '```js'))
 t('长: eight paragraphs', async () => assert((await send('长')).match(/第 \d 段/g).length === 8, 'eight'))
@@ -211,12 +334,15 @@ t('mdChat: prefer the newest archive, fall back locally, and save a separate cop
   await until(() => $('.ttlw')?.textContent.includes(copied), 'save to an unused local filename')
   has(await sh.cat(copied), '>> preferred newest'); same(await sh.cat('chat/' + DOC2 + '.md'), '>> local original\n') })
 
- t('Shift: releasing an untouched preview restores the original scroll position', async () => {
+t('Shift: releasing an untouched preview restores the original scroll position', async () => {
   const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
   await sh.set('chat/' + DOC2 + '.md', Array.from({ length: 16 }, (_, i) => `>> question ${i}\n\n` + 'answer\n\n'.repeat(12)).join(''))
   w.location.hash = '#' + DOC2
   const reply = await until(() => $('.arch .msg.a'), 'long read-only topic'), log = $('.main .log')
   const shift = down => log.dispatchEvent(new w.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Shift', shiftKey: down, bubbles: true }))
+  const over = el => el.dispatchEvent(new w.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }))
+  over($('.pane')); shift(true); await new Promise(r => setTimeout(r, 100)); assert(!$('.main.fold'), 'no fold with the pointer elsewhere'); shift(false)
+  over(log)
   const end = () => log.scrollHeight - log.clientHeight
   const folded = async () => { shift(true); await until(() => $('.main.fold') && !reply.getAnimations().length, 'folded preview') }
   const expanded = async () => { shift(false); await new Promise(r => setTimeout(r, 500))
@@ -241,6 +367,7 @@ t('Shift: keep the selected question in place when a read-only topic unfolds', a
   w.location.hash = '#' + DOC2
   const arch = await until(() => $('.arch .msg.u')?.textContent === 'first' && $('.arch'), 'read-only questions')
   const log = $('.main .log'), question = arch.querySelectorAll('.msg.u')[1], reply = arch.querySelector('.msg.a')
+  log.dispatchEvent(new w.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }))
   const shift = down => log.dispatchEvent(new w.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Shift', shiftKey: down, bubbles: true }))
   const offset = () => question.getBoundingClientRect().top - log.getBoundingClientRect().top
   shift(true); await until(() => log.scrollHeight === log.clientHeight && !reply.getAnimations().length, 'replies folded')
@@ -257,6 +384,28 @@ t('Shift: keep the selected question in place when a read-only topic unfolds', a
   assert(Math.abs(offset() - picked) < 2, 'tap holds the question'); same(writes, [])
   fold(); await until(() => $('.main.fold'), 'fold again'); fold(); await until(() => !$('.main.fold'), 'repeat unfolds')
   same(writes, ['first\n---\nmiddle\n---\nlast']) })
+
+t('Shift+brackets: jump directly to prompts with or without a folded chat', async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s)
+  await sh.set('chat/' + DOC2 + '.md', Array.from({ length: 5 }, (_, i) => `>> prompt ${i}\n\n` + 'answer\n\n'.repeat(20)).join(''))
+  w.location.hash = '#' + DOC2
+  const log = await until(() => $('.arch .msg.u')?.textContent === 'prompt 0' && $('.main .log'), 'prompts')
+  const rows = [...log.querySelectorAll('.arch .msg.u')], off = row => row.getBoundingClientRect().top - log.getBoundingClientRect().top
+  const bracket = (next, target = d.body) => keyAt(target, next ? '}' : '{', { code: next ? 'BracketRight' : 'BracketLeft', shiftKey: true })
+  log.scrollTop += off(rows[1]) + 100
+  await until(() => off(rows[1]) < -95 && off(rows[2]) > 100, 'between the second and third prompts')
+  assert(bracket(false) && !$('.main.fold') && Math.abs(off(rows[1])) < 2, 'jump back without a Shift preview')
+  assert(bracket(true) && Math.abs(off(rows[2])) < 2, 'jump forward without a Shift preview')
+  const say = $('.main .say'); say.value = '>>fold'
+  say.dispatchEvent(new w.InputEvent('input', { inputType: 'insertReplacementText', bubbles: true }))
+  await until(() => $('.main.fold') && !$('.arch .msg.a').getAnimations().length, 'fold via command')
+  log.scrollTop = 0
+  assert(bracket(true), 'choose first prompt in the folded view')
+  await until(() => !$('.main.fold') && !$('.arch .msg.a').getAnimations().length && Math.abs(off(rows[0])) < 2, 'unfold on first prompt without waiting for Shift keyup')
+  const input = $('.search'); input.focus(); assert(!bracket(true, input), 'typing a brace is not intercepted'); input.blur()
+  same($('.pane.l:not(.out)').dataset.doc, DOC2)
+  assert(keyAt(d.body, '['), 'unmodified bracket still switches articles')
+  await until(() => $('.pane.l:not(.out)').dataset.doc === DOC, 'switch back to the previous article') })
 t('行搜索: grep line mode (pi style)', async () => { const r = await send('行搜索'); same(names(r), ['grep']); same(failed(r), []); assert(/PNP\/forif的乱序执行\.md:\d+: /.test(r), 'a 分类/文.md:N: line: ' + r) })
 t('暂存: write tmp/a/b.md without mkdir, not in the drawer', async () => { const r = await send('暂存'); same(names(r), ['write']); same(failed(r), []); has(await sh.cat('doc/tmp/草稿/第一步.md'), '暂存的草稿'); assert(!fr.contentDocument.querySelector('.drawer')?.textContent.includes('草稿'), 'tmp stays out of the drawer') })
 t('打开: grep → viewer', async () => { const r = await send('打开'); same(names(r), ['grep', 'viewer']); same(failed(r), []); has(r, '已打开(mock): opened PNP/') })
@@ -297,9 +446,8 @@ t('>>md: sends only the prefix without duplicating full text', async () => {
   await done
   const u = [...fr.contentDocument.querySelectorAll('.chat .msg.u')].at(-1)?.textContent
   same(u, '请一句话总结') })
-t('cold-start hint: shows setup & ?chat=no when unconfigured', { token: null }, async () => {
-  const hint = fr.contentDocument.querySelector('main.panes')?.getAttribute('data-hint') || ''
-  has(hint, '右键TLDR配置AI, ?chat=no 禁用此组件') })
+t('cold-start hint: shows setup & ?chat=no when unconfigured', { token: null, query: '?lang=zh' }, async () => {      // zh: the source text, whatever the browser speaks · the chat loads after the first paint
+  await until(() => fr.contentDocument.querySelector('main.panes')?.getAttribute('data-hint')?.includes('右键TLDR配置AI, ?chat=no 禁用此组件'), 'the setup hint') })
 t('read-only (no folder): reads work, writes explain themselves', { rw: false }, async () => {
   has(await send('蒸馏'), '只读模式'); same(failed(await send('读取')), []); same(failed(await send('列出')), []) })
 

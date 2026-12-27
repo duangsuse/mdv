@@ -18,13 +18,14 @@
 .nut-body>:first-child{margin-top:.3em}.nut-body>:last-child{margin-bottom:.2em}
 .nut-body.err{color:var(--dim);font:.85em var(--mono)}
 .tgq.nut-open .q-body{max-height:none!important}
-.nut-save{display:block;margin:.1em 0 .3em auto;padding:.05em .7em;font:.78em var(--mono);color:var(--dim);background:none;border:1px solid color-mix(in srgb,var(--fg) 18%,transparent);border-radius:99px;cursor:pointer}
-.nut-save:hover:not(:disabled){color:var(--accent);border-color:var(--accent)}
+.nut-actions{display:flex;justify-content:flex-end;gap:.4em;margin:.1em 0 .3em}
+.nut-actions button{padding:.05em .7em;font:.78em var(--mono);color:var(--dim);background:none;border:1px solid color-mix(in srgb,var(--fg) 18%,transparent);border-radius:99px;cursor:pointer}
+.nut-actions button:hover:not(:disabled){color:var(--accent);border-color:var(--accent)}
 .md a.nut.wait{opacity:.75}
 .nut-mark{font-size:.8em;margin-left:.1em}
 .md a.nut.wait .nut-mark{animation:nut-wait 1s ease-in-out infinite}
 @keyframes nut-wait{50%{opacity:.25}}
-.nut-hint{margin-left:.3em;font-size:.7em;color:var(--dim);white-space:nowrap}   /* an AI answer can be asked again: right click */
+.nut-hint{margin-left:.3em;font-size:.7em;color:var(--dim);white-space:nowrap}   /* actions on an AI answer: right click */
 /* a bare link in the last paragraph (or the list ending it, every item) of each chat reply (its last piece of prose, .msg.a.end) is a quick reply (pyexpander.js HOOK — keep the selector in step): the pill of a runnable embed, without its face */
 .chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)),:is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]{font:.9em var(--mono);border-bottom:0;border-radius:99px;padding:.05em .55em;background:color-mix(in srgb,var(--accent) 12%,transparent);white-space:nowrap}
 .chat .doc>.msg.a.end .md-chunk:last-child>:is(p:nth-last-child(1 of :not(.footnotes)),:is(ul,ol):nth-last-child(1 of :not(.footnotes))) a.nut[data-ask]::before{content:none}

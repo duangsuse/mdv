@@ -18,8 +18,8 @@ A dual-pane reader built for long-form essays and note collections: instant hove
   - `##dt`: the articles whose first line carries `#dt:YYYYMMDD` (updated that day), newest first; `##dt term` searches among them
   - `#tag` pills in the body are clickable; `#q:ID` points to the quoted article in the collection (dimmed if not collected); `#id` opens the source link resolved via `?T_ME=…`
 - **Batch organization**: Hold `Ctrl` (`⌘` on macOS) and sweep across nav pills, drawer items, or search results to batch-pin or unpin. Pinning keeps articles already in the bar in place and adds others on the left. Pinned articles are automatically added to the AI chat context.
-- **Keyboard & progress**: `[` `]` step through the bar in display order, `j` `k` the previous / next article of the current category (not while typing). Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
-- **TLDR skim**: Long quote blocks collapse to 4 lines by default; click to expand or fold. Click `TLDR:N` in the top bar (long-press on mobile) to fade out all folded long blocks and skim the main text.
+- **Keyboard & progress**: `[` `]` step through the bar in display order, `j` `k` the previous / next article of the current category, `n` opens or closes the `TLDR` `j` `k` `m` box at the mouse (`Esc` closes it too), `m` floats `Ctrl+K` at the mouse (the field above the pointer, results under it). Switching articles keeps the query and the selected result (`m` `↓` `Enter` reads on). These shortcuts don't fire while typing. Pills and drawer rows fill from the left as you read (the position you left it at, as remembered for scrolling); an article shorter than one screen counts as read once it stayed open (tab visible) for its expected reading time, shown at the right of each drawer row; a bare `>>rm` forgets all of it.
+- **TLDR skim**: Long quote blocks collapse to 4 lines by default; click to expand or fold. Click `TLDR:N` in the top bar (long-press on mobile) to fade out all folded long blocks and skim the main text. On a touch screen, double-tap the article for a small floating box with `TLDR`, `j`, `k` and `m`.
 - **Themes**: Click the moon icon (top right) to switch between 5 dark themes (`ristretto` 🌉, `tokyo-night` 🌊, `gruvbox` 🏙, `osaka-jade` 🏞, `rice-dark` 🌆) and 4 light themes (`bright-white` 📔, `rustbook` 🫟, `rice-paper` 🌅, `glacier` 📘); your choice is saved automatically.
 
 ## Example Workflows
@@ -57,12 +57,13 @@ On desktop, **right-click `TLDR`** (on mobile, tap `TLDR`) to open Settings (rea
   - Select body text and double-press `Ctrl+C`: the passage (with its line anchor; also works on a selection inside a chat reply) is only put into the draft box — nothing is sent until you press Ctrl+Enter.
   - Click `[L12-L18]` anchors in replies to jump back and highlight the matching passage in the left pane (opens the article automatically when referencing another doc).
   - Right-click any paragraph in the body (with no text selected) to flash the matching reference in the chat pane; right-click again to cycle to the next occurrence.
+- **Nutshell notes**: Right-click a temporary term or its expanded note to keep it open and show **Save as footnote**. Saving also marks the term as `[:term]` in the article, so it still opens after the glossary is cleared. This works for both `set-nutwords` glossary notes and on-demand AI answers; an open local collection folder is required.
 - **Input & controls**: `Enter` sends, `Shift+Enter` enters the multiline draft area; sending while generating automatically queues your next message.
-- Double-click a message to copy (for a reply with anchors, a colour-coded overlay shows where each anchor points in the document until you scroll); click your own sent message to edit and resubmit; hold `Shift` to temporarily fold AI replies and tool calls for easier review of your prompts (click one of yours to keep its place; `Shift+C` copies all your messages). On touch, run `>>fold` once, then tap one of your messages to unfold in place. Run `>>fold` again instead to copy all your messages and unfold.
+- Double-click a message to copy (for a reply with anchors, a colour-coded overlay shows where each anchor points in the document until you scroll); click your own sent message to edit and resubmit; with the pointer over the chat, hold `Shift` to temporarily fold AI replies and tool calls for easier review of your prompts (click one of yours to keep its place; `Shift+C` copies all your messages). On touch, run `>>fold` once, then tap one of your messages to unfold in place. Run `>>fold` again instead to copy all your messages and unfold. `Shift+[` / `Shift+]` jump directly to your previous / next prompt without needing to fold first.
 - **Common `>>` commands** (type `>>` in the input box to pick directly):
   - `>>L` / `>>M` / `>>H` / `>>X` / `>>Y`: set reasoning effort (append a question for one turn; send alone to set as default, send again to clear)
   - `>>sw <name>`: switch model (`neon`, `astra`, `haiku`, `dpsc`); an id it has not seen (`>>sw vendor/model`) is remembered like a prompt, and `>>rm sw <name>` removes any model, presets included
-  - `>><custom prompt>`: save a frequent instruction to the quick list for reuse; `>>rm <prompt>` deletes it; a bare `>>rm` forgets reading progress
+  - `>><custom prompt>`: save a frequent instruction to the quick list for reuse. An empty list offers **Continue** and **Generate a list of Nutshell questions**. `>>rm <prompt>` deletes a saved prompt; a bare `>>rm` forgets reading progress
 
 ## Self-Hosting & Site Admin
 
@@ -76,7 +77,7 @@ python3 -m http.server 8765
 # Open http://localhost:8765/
 ```
 
-With offline caching enabled, only `index.json` is revalidated in the background during normal reading. Clicking the site's navigation logo silently refreshes the current article and its index without interrupting reading. If the article changed, the cached app files are refreshed too. The code cache is also replaced on upgrades; run `git config core.hooksPath .githooks` once per clone. Images share a 20 MB cache that evicts the oldest entries first.
+With offline caching enabled, the app and the documents (up to 400) are available offline after the first visit; the CDN pieces (katex, mermaid, Chinese and icon fonts) are cached once used after that. Only `index.json` is revalidated in the background during normal reading. Clicking the site's navigation logo silently refreshes the current article and its index without interrupting reading. App files change only on upgrades, all at once; run `git config core.hooksPath .githooks` once per clone. Images share a 20 MB cache that evicts the oldest entries first; fonts are never evicted.
 
 **Single file**: `./tools/pkg.sh` writes `chat/mdv.htm` (~1.0 MB: all code, styles, Latin fonts and `*.tsv` inline, plus a copy of `sw.js`); put it beside `doc/`. Offline caching needs `sw.js` next to the page: the settings' "Offline sw.js" row (right-click `TLDR`) shows whether the site's and the opened folder's `sw.js` are this version, and its button writes it (open the site's folder). katex, mermaid, the Chinese fonts and the icon font still load from the CDN on demand, pinned and SRI-checked. Without WebGPU, code blocks are coloured by sugar-high (from ```py / ```bash / ```yml…, guessed when untagged).
 
@@ -87,7 +88,7 @@ Common URL parameters:
 - `?mdRoot=doc-{}`: set the docs directory (`{}` tries language-specific folders such as `doc-en/` and falls back to `doc/`). `?mdRoot=/~gh/user/repo/doc/` reads from GitHub, with `<lang>.tsv` at the repo root. `mdroot`, `gh/…`, and `repo@ref` are still supported.
 - `?mdChat=/~gh/user/repo/chat/`: try this directory first for saved topics. A site path like `/topics/` also works. This does not change where `>>good` saves.
 - `?chat=google/gemini-4-neon`: set the default chat model
-- `?chat=no`: leave the chat out entirely (its code and stylesheet are not fetched), leaving just the reader; on phones a tap on TLDR then simply toggles it
+- `?chat=no`: leave the chat out entirely (its code and stylesheet are not loaded, though the offline cache still keeps a copy), leaving just the reader; on phones a tap on TLDR then simply toggles it
 - `?T_ME=https://t.me/dsuse/23927`: temporarily override the source message link template (only `#id:N` uses it; default `t.me/wtf/1`)
 
 ### Collect Messages from Telegram Desktop
