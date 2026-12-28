@@ -3,7 +3,7 @@
 // The token's provider (openrouter / zenmux / magpie) is called through pi's OpenAI-compatible /chat/completions; the token "mock" answers
 // from the test kit's canned replies instead (mock.js: the same events, so the same loop runs it).
 
-import { sh, kv, folderPath, githubRoot } from '../io/sh.js'
+import { sh, kv, chatSources, defaultChat } from '../io/sh.js'
 import { inf, reader, readTextLabel } from '../kit.js'
 
 export const
@@ -67,12 +67,9 @@ const
 
 , levelOf = effort => effort && (effort === 'max' ? 'xhigh' : effort)
 
-, siteChat = () => { if (sameFolder) return chatDir
-  const root = reader.root
-  return (root === githubRoot(root) ? root : root.replace(/[^/]+\/$/, '')) + defaultChat }
-
 , topicText = async (dir, site, path) => { const file = path + '.md'
-  return (await sh.read(dir + file, false)).text ?? sh.site(site + file) }
+  // Cache Storage still serves hits; after a logo click, revalidate the browser's HTTP copy on a miss.
+  return (await sh.read(dir + file, false)).text ?? sh.site(site + file, { cache: 'no-cache' }) }
 
 // The first missing number ends the list and is also the filename for the next save.
 , scanTopics = async (dir, site, doc, visit) => {
@@ -81,19 +78,19 @@ const
     if (text == null) return path
     visit?.(path, text) } }
 
-, readTopic = (text, dir, doc, path, alternate) => {
+, readTopic = (text, dir, site, doc, path) => {
   if (text == null) return null
-  const file = dir + path + '.md', legacy = path === doc
+  const file = dir + path + '.md', marked = /^([^\r\n]+)\r?\n<!-- chat -->\r?\n/.exec(text), legacy = path === doc && !marked
   // The marker disambiguates titles that look like turns; also accept numbered files with a plain title above the transcript.
-  const head = /^([^\r\n]+)\r?\n<!-- chat -->\r?\n/.exec(text) ?? (!legacy && !/^(?:>>(?: |\r?\n)|<!-- )/.test(text) && /^([^\r\n]+)\r?\n(?:\r?\n)*(?=>>[ \r\n]|<!-- (?:doc|injected): )/.exec(text))
+  const head = marked ?? (path !== doc && !/^(?:>>(?: |\r?\n)|<!-- )/.test(text) && /^([^\r\n]+)\r?\n(?:\r?\n)*(?=>>[ \r\n]|<!-- (?:doc|injected): )/.exec(text))
   const t = fromMd((head ? text.slice(head[0].length) : text).replace(/\r\n/g, '\n'))
   if (!t.msgs.length) return null
   for (const x of t.msgs) x.doc ||= doc
-  return { ...t, path, file, legacy, source: alternate || legacy ? file : '', title: head?.[1] || t.msgs[0].text.split('\n', 1)[0],
+  return { ...t, dir, site, doc, path, file, legacy, source: dir !== defaultChat || legacy ? file : '', title: head?.[1] || t.msgs[0].text.split('\n', 1)[0],
     duration: readTextLabel(t.msgs.map(x => x.role === 'assistant' ? x.text.replace(inf.FENCE, '') : x.text).join('\n')) } }
 
-, numberedTopics = async (dir, site, doc, alternate) => { const rows = []
-  await scanTopics(dir, site, doc, (path, text) => { const row = readTopic(text, dir, doc, path, alternate); if (row) rows.push(row) })
+, numberedTopics = async (dir, site, doc) => { const rows = []
+  await scanTopics(dir, site, doc, (path, text) => { const row = readTopic(text, dir, site, doc, path); if (row) rows.push(row) })
   return rows }
 
 // What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
@@ -128,20 +125,9 @@ const
 const
   va‍‍‍‍rs = 'init'
 , pi = (() => { let p; return () => p ??= import('../../vendor/pi.mjs') })()
-, params = new URLSearchParams(location.search)
-, wantedChat = params.get('mdChat') || params.get('mdchat')
-, chatDir = wantedChat ? folderPath(wantedChat) : ''
-
-const
-  va‍‍‍‍‍rs = 'init-table'
-, defaultChat = 'chat/'
-
-const
-  va‍‍‍‍‍‍rs = 'init'
-, sameFolder = chatDir === defaultChat || chatDir === '/' + defaultChat
 
 export const
-  va‍‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍rs = 'init-table'
 , api = {
   models: inf.MODELS,
   async init() { const token = await kv.get('token'), dir = await kv.get('dir')
@@ -172,15 +158,18 @@ export const
   recents: async () => (await kv.get('sessions:' + reader.root)) ?? [],
   setRecents: list => kv.set('sessions:' + reader.root, list),
   async save(doc, path, title, md) {
-    path ||= await scanTopics(defaultChat, siteChat(), doc)
+    if (!path) { const { site } = chatSources(reader.root)
+      path = await topicText(defaultChat, site, doc) == null ? doc : await scanTopics(defaultChat, site, doc) }
     await sh.set(defaultChat + path + '.md', `${title}\n<!-- chat -->\n\n${md}`)
     return path },
+  async open({ dir, site, doc, path }) { return readTopic(await topicText(dir, site, path), dir, site, doc, path) },
   async find(doc) {
-    const site = siteChat(), extra = chatDir && chatDir !== site
-    const [normal, alternate] = await Promise.all([numberedTopics(defaultChat, site, doc), extra ? numberedTopics(chatDir, chatDir, doc, true) : []])
-    const legacy = (extra && readTopic(await topicText(chatDir, chatDir, doc), chatDir, doc, doc, true))
-      || readTopic(await topicText(defaultChat, site, doc), defaultChat, doc, doc)
-    if (legacy) alternate.unshift(legacy)
+    const { site, alternate: extra } = chatSources(reader.root)
+    const [first, normal, extraFirst, alternate] = await Promise.all([
+      api.open({ dir: defaultChat, site, doc, path: doc }), numberedTopics(defaultChat, site, doc),
+      extra && api.open({ dir: extra, site: extra, doc, path: doc }), extra ? numberedTopics(extra, extra, doc) : []])
+    if (extraFirst) alternate.unshift(extraFirst)
+    if (first && (!extraFirst || !first.legacy)) alternate.unshift(first)
     return alternate.concat(normal) },
   // the live session survives a reload, in IndexedDB (localStorage's 5 MB filled up silently; an old localStorage copy moves over once). Not a file; nothing else reads it.
   // keep → true when it was stored for real

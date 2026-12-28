@@ -74,7 +74,7 @@ export const
             mod = pre } else { mod = { id: k, short: k.split('/').pop() }
             prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
         chat.model = prefs.model = mod.id; say(T`模型: ${mod.id}`) } },
-    good: { is: /^good$/, taps: () => [['>>good', T`把对话存到 chat/分类/文章-N.md · >>good 标题: 设置首行标题`]], run: good },
+    good: { is: /^good$/, taps: () => [['>>good', T`把对话存到 chat/分类/文章.md、文章-1.md… · >>good 标题: 设置首行标题`]], run: good },
     set: { is: /^set(up)?$/, taps: () => [['>>set', T`Chat 设置 (token / 文件夹 / mdRoot)`]], run: () => openSetup() },
     N: { is: /^(10|\d)$/, taps: () => [['>>3', T`0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档`]], also: ['>>0', '>>1', '>>2'],
       run: (arg, w, d) => { const keys = pick(+w)

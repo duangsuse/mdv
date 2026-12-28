@@ -16,6 +16,14 @@ header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:
 html.flick{animation:bulb .9s linear}
 html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear}
 
+/* F1: the top layer keeps help above menus and dialogs and catches the dismissing click. */
+.f1-hints{position:fixed;inset:0;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;overflow:hidden;background:none;color:var(--fg);cursor:pointer}
+.f1-hints::backdrop{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+.f1-hint,.f1-detail{position:absolute;box-sizing:border-box;background:var(--bg);border:1px solid var(--accent);box-shadow:0 2px 8px color-mix(in srgb,var(--bg) 75%,transparent)}
+.f1-hint{max-width:min(12ch,var(--hint-width));padding:2px 6px;border-radius:99px;color:var(--accent);font:11px/1.2 var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.f1-hint:hover,.f1-hint:focus-visible{color:var(--bg);background:var(--accent)}
+.f1-detail{width:max-content;max-width:min(34rem,calc(100% - 12px));padding:6px 10px;border-radius:8px;font:13px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:none}
+
 /* ---- pills ---- */
 .pill,.more{box-sizing:border-box;height:var(--ctl);display:inline-flex;align-items:center;font:13px/1 var(--mono);padding:0 .9em;border-radius:99px;border:1px solid var(--line);background:none;color:var(--dim);cursor:pointer;white-space:nowrap;transition:border-color .2s,color .2s,background .2s}
 .more{color:var(--accent);border-style:dashed}
@@ -101,6 +109,9 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 .panes{position:relative;flex:1;min-height:0;display:grid;overflow:hidden;container-type:inline-size}   /* --split = left width (set from app.split) */
 .pane{grid-area:1/1;box-sizing:border-box;height:100%;touch-action:manipulation;transform:translateX(calc(var(--slot) * var(--split)));transition:transform .45s cubic-bezier(.34,1.25,.5,1),opacity .24s}      /* weakly elastic slide */
 /* .scroll = any scroller that uses bounce() (kit.js): the chat log. The accent glow while overscrolling (--gt/--gb: strength 0…1, --gy: the slide in px) fills the strip the slide uncovers. */
+@property --gt{syntax:"<number>";inherits:false;initial-value:0}
+@property --gb{syntax:"<number>";inherits:false;initial-value:0}
+@property --gy{syntax:"<length>";inherits:false;initial-value:0px}
 .pane,.scroll{overscroll-behavior:contain;overflow:auto;background:
   radial-gradient(ellipse 65% calc(var(--gy,0px) * .9 + .5rem) at 50% 0,color-mix(in srgb,var(--accent) calc(var(--gt,0) * 70%),transparent),transparent) no-repeat,
   radial-gradient(ellipse 110% calc(var(--gy,0px) * 1.8 + 1.5rem) at 50% 100%,color-mix(in srgb,var(--accent) calc(var(--gb,0) * 70%),transparent),transparent) no-repeat}

@@ -37,6 +37,7 @@ export const
   , stick = () => { memo.free(); follow.on = true; memo.remember(null)
     requestAnimationFrame(() => { const l = log(); if (l && follow.on) l.scrollTop = l.scrollHeight }) }
   , pauseFollow = () => { memo.free(); follow.on = false; const l = log(); if (l) memo.remember(Math.round(l.scrollTop)) }
+  , readFromTop = () => { memo.free(); follow.on = false; memo.remember(0); memo.hold(0) }
   , cancelNut = () => { chat.nutAsk?.ok(null); chat.nutAsk = null; m.redraw() }
   // a message id: unique for the page's life (the log keys its rows by it)
   , nextId = () => ++uid
@@ -52,11 +53,11 @@ export const
 
   , stash = () => { if (!session.msgs.length) return false
     const s = snapOf(session)
-    chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good || s.source && x.source === s.source))].slice(0, inf.RECENT)
+    chat.recent = [s, ...chat.recent.filter(x => !((s.good && x.good === s.good || s.source && x.source === s.source) && x.md === s.md))].slice(0, inf.RECENT)
     api.setRecents(chat.recent)
     return true }
 
-  , reset = (extra = {}) => { session.busy?.abort(); const n = left ? 0 : accept(); if (!left) made.clear()                                  // the changes so far are accepted
+  , reset = (extra = {}) => { opening = null; session.busy?.abort(); const n = left ? 0 : accept(); if (!left) made.clear()                  // the changes so far are accepted
     Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', source: '', title: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
     chat.draft = ''; chat.clock = null; chat.topics.open = false; return n }
 
@@ -66,28 +67,35 @@ export const
   , swap = s => transition(() => { if (!left) chat.recent = chat.recent.filter(x => x !== s)
     stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
     const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good || '', source: s.source || '', title: s.topicTitle || '' }); regloss(r.msgs)
-    api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
+    api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); readFromTop() })
 
   , firstLine = s => (s ?? '').split(/\r?\n/, 1)[0].trim().slice(0, 60)
-  // A new topic gets the next number under its first article. Saving a resumed numbered topic updates it in place.
+  // Save under the first article. An already saved topic keeps its path.
   , good = async name => { const t = session, msgs = t.msgs; if (!msgs.length) return say(T`还没有内容可存`)
     const base = msgs[0].doc || here() || 'all/Chat', old = t.good
     const title = name.replace(/[\r\n]+/g, ' ').trim() || t.title || firstLine(msgs.find(x => x.role === 'user')?.text) || titleOf(base)
     try {
-      const path = await api.save(base, old === base || old.startsWith('/') ? '' : old, title, toMd(t))
+      const path = await api.save(base, old.startsWith('/') ? '' : old, title, toMd(t))
       if (t.msgs === msgs) { Object.assign(t, { good: path, source: '', title }); keep() }
       archives.clear(); say(T`已存为 ${'chat/' + path + '.md'}`) }
     catch (e) { say(T`保存失败: ${e.message}`) } }
 
-  , archivesOf = doc => { if (!archives.has(doc)) { const rows = []; archives.set(doc, rows)
-    api.find(doc).then(found => { rows.push(...found); m.redraw() }).catch(() => { if (archives.get(doc) === rows) archives.delete(doc) }) }
-    return archives.get(doc) }
+  , loadArchives = (doc, rows = []) => {
+    const entry = { rows }; archives.set(doc, entry)
+    api.find(doc).then(found => { if (archives.get(doc) === entry) { entry.rows = found; m.redraw() } })
+      .catch(() => { if (archives.get(doc) === entry) archives.delete(doc) })
+    return entry }
+  , archivesOf = doc => (archives.get(doc) ?? loadArchives(doc)).rows
 
-  , resume = a => { const saved = chat.recent.find(x => a.source ? x.source === a.source : x.good === a.path)
-    if (saved) return swap(saved)
+  , resume = async archive => {
+    const request = opening = api.open(archive), a = await request.catch(() => null)
+    if (opening !== request || life.signal.aborted) return
+    opening = null
+    if (here() !== archive.doc) return
+    if (!a) { archives.delete(archive.doc); return say(T`无法打开对话文件`) }
     stash()
     reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.source ? '' : a.path, source: a.source, title: a.title }); regloss(a.msgs)
-    keep(); say(T`继续对话 · ${a.title}`); stick(); m.redraw() }
+    keep(); say(T`继续对话 · ${a.title}`); readFromTop(); m.redraw() }
 
   , pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
 
@@ -184,6 +192,7 @@ export const
 
   // ---- the main session, loaded from the autosave ----
   let uid = 0
+  , opening = null
   , warned = false
   , keptAt = 0
   , keptT   // while a reply runs it is stored after each model turn (at most every 2 s, the last one always), so a reload mid-task keeps what was done
@@ -201,6 +210,9 @@ export const
   // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
   const follow = chat.follow
   , archives = new Map()   // doc → saved topics listed above the active transcript
+  if (!left) on('chat-cache-cleared', doc => {
+    const entry = archives.get(doc)
+    if (entry) loadArchives(doc, entry.rows) }, opts)
 
   // The log's scroll position outlives the chat's remounts and a reload. The replies are laid out late (markdown, fonts), so a restored position is held for 1.5 s while the log grows
   // (Chat.oncreate's ResizeObserver re-applies it; those programmatic scrolls are not saved) and let go at the first wheel / touch / press.

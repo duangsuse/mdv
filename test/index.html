@@ -182,6 +182,23 @@ t('Nutshell: hover notes and short sections / files; click to keep', {
   over(); const preview = await until(box, 'preview again'); link.click(); leave(); await pause(600)
   assert(box() === preview, 'click keeps the same preview'); link.click(); await until(() => !box(), 'second click closes') })
 
+t('Nutshell section: footer click and h fold a section with its link offscreen', {
+  article: '[:section](#Long)\n\n## Long\n\n' + 'Section body.\n\n'.repeat(24) }, async () => {
+  const d = fr.contentDocument, pane = d.querySelector('.pane'), link = pane.querySelector('a.nut')
+  const showFooter = async () => {
+    link.scrollIntoView({ block: 'center' }); link.click()
+    const button = await until(() => pane.querySelector('.nut-box:not([hidden]) > .nut-actions > button'), 'section footer')
+    const box = button.closest('.nut-box'); same(button.textContent, 'h')
+    assert(box.lastElementChild.contains(button), 'the button follows the section body')
+    await until(() => !box.getAnimations({ subtree: true }).length, 'section finished opening')
+    button.scrollIntoView({ block: 'center' })
+    const bounds = pane.getBoundingClientRect(), rect = button.getBoundingClientRect()
+    assert(link.getBoundingClientRect().bottom < bounds.top && rect.top >= bounds.top && rect.bottom <= bounds.bottom, 'only the footer, not the source link, is visible')
+    return button }
+  const folded = () => until(() => !pane.querySelector('.nut-box') && !link.matches('.open'), 'section folded')
+  ;(await showFooter()).click(); await folded()
+  await showFooter(); assert(keyAt(d.body, 'h'), 'h handles the visible footer'); await folded() })
+
 const rightClick = el => !el.dispatchEvent(new fr.contentWindow.MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }))
 const glossBody = '这里有梯度，也有 [:梯度] 和 [:噪声]。\n\n**梯度**与梯度(数学)。\n\n> 梯度\n\n'
 const glossOther = '`梯度` [梯度](https://example.com/梯度) [:原文](#梯度)。\n\n## 梯度\n\n```text\n梯度\n```\n\n'
@@ -392,36 +409,44 @@ t('Commands: desktop and touch suggestions unfold until Ctrl+J without disabling
   archive(`chat/${DOC}-2.md`).click(); await until(() => d.querySelector('.main .msg.u')?.textContent === 'Second topic', 'switch to a saved conversation')
   assert(options().includes('>>shift') && !options().includes('>>unfold'), 'switching topics does not collapse the menu')
   keyAt(input, 'j', { ctrlKey: true }); await until(() => !d.querySelector('.main .msg.u') && folded(options()), 'Ctrl+J starts fresh and collapses the menu') })
-t('>>good: numbered article conversations put the title on line one and resume independently', async () => {
-  const $ = s => fr.contentDocument.querySelector(s), path = n => `chat/${DOC}-${n}.md`
-  const save = async (arg, n, title) => { command('>>good' + (arg ? ' ' + arg : ''))
-    await until(() => $('.main .note')?.textContent.includes(path(n)) && archive(path(n))?.disabled && archive(path(n)).firstChild.textContent === title, 'saved ' + title)
-    same((await sh.cat(path(n))).split('\n', 1)[0], title) }
+t('>>good: save the first topic without a suffix, then -1, and resume both independently', async () => {
+  const $ = s => fr.contentDocument.querySelector(s), first = `chat/${DOC}.md`, second = `chat/${DOC}-1.md`
+  const save = async (arg, path, title) => { command('>>good' + (arg ? ' ' + arg : ''))
+    await until(() => $('.main .note')?.textContent.includes(path) && archive(path)?.disabled && archive(path).firstChild.textContent === title, 'saved ' + title)
+    same((await sh.cat(path)).split('\n', 1)[0], title) }
   await send('搜索'); await until(() => $('.msg.c pre'), 'new grep is expanded')
-  await save('wtf', 1, 'wtf')
+  await save('wtf', first, 'wtf')
+  assert(await sh.cat(second) == null && await sh.cat('doc/all/wtf.md') == null, 'first save only creates the unnumbered chat file')
   $('.main .new').click(); await send('second topic')
-  await save('>> other / title', 2, '>> other / title'); same(archive(path(2)).querySelector('small').textContent, '<2m')
-  assert(await sh.cat(`chat/${DOC}.md`) == null && await sh.cat('doc/all/wtf.md') == null, 'only numbered chat files are created')
+  await save('>> other / title', second, '>> other / title'); same(archive(second).querySelector('small').textContent, '<2m')
   await send('unsaved follow-up')
-  archive(path(1)).click(); await until(() => $('.main .msg.u')?.textContent === '搜索' && $('.msg.c'), 'resume first')
+  archive(first).click(); await until(() => $('.main .msg.u')?.textContent === '搜索' && $('.msg.c'), 'resume first')
   assert(!$('.msg.c pre'), 'resumed grep starts folded')
-  await send('first follow-up'); await save('renamed', 1, 'renamed')
-  has(await sh.cat(path(1)), '>> first follow-up'); assert(!(await sh.cat(path(2))).includes('first follow-up'), 'updating one file does not affect the other')
-  archive(path(2)).click(); await until(() => [...fr.contentDocument.querySelectorAll('.main .msg.u')].some(el => el.textContent === 'unsaved follow-up'), 'resume the latest draft for the second archive')
-  await save('', 2, '>> other / title')
+  await send('first follow-up'); await save('renamed', first, 'renamed')
+  has(await sh.cat(first), '>> first follow-up'); assert(!(await sh.cat(second)).includes('first follow-up'), 'updating one file does not affect the other')
+  await sh.set(second, (await sh.cat(second)).replace('>> second topic', '>> edited on disk'))
+  archive(second).click(); await until(() => $('.main .msg.u')?.textContent === 'edited on disk', 'open the updated archive, not the recent copy')
+  assert(![...fr.contentDocument.querySelectorAll('.main .msg.u')].some(el => el.textContent === 'unsaved follow-up'), 'file open does not restore unsaved turns')
+  keyAt($('.main input.say'), 'j', { ctrlKey: true })
+  await until(() => !$('.main .msg.u'), 'leave the reopened file')
+  $('.main .ttlw button.ttl').click()
+  const recent = await until(() => [...fr.contentDocument.querySelectorAll('.main .ttlw .menu .res')].findLast(b => b.title === '★ ' + second.slice(5, -3)), 'the older continuation is still available')
+  recent.click()
+  await until(() => [...fr.contentDocument.querySelectorAll('.main .msg.u')].some(el => el.textContent === 'unsaved follow-up'), 'recent topics restores the continuation')
+  await save('', second, '>> other / title')
   $('.main .new').click(); await until(() => !$('.main .msg.u'), 'blank live transcript')
   await kv.set('sessions:doc/', null)
   await new Promise(ok => { fr.addEventListener('load', ok, { once: true }); fr.contentWindow.location.reload() })
-  const b = await until(() => archive(path(2)), 'read numbered archive from disk after reload')
+  const b = await until(() => archive(second), 'read numbered archive from disk after reload')
   same(b.firstChild.textContent, '>> other / title'); b.click()
   await until(() => $('.main .msg.u')?.textContent === 'second topic', 'title is not a transcript turn')
-  same(fr.contentDocument.querySelectorAll('.main .at:has(button)').length, 2) })
+  same(fr.contentDocument.querySelectorAll('.main .at:has(button)').length, 4) })
 t('mdChat: stop at gaps, expand the unnumbered fallback, and fill the first gap on save', {
   query: '?mdChat=/topics', files: {
     ['topics/' + DOC2 + '-1.md']: 'Alternate title\n\n>> alternate prompt\n\n' + 'word '.repeat(660),
     ['topics/' + DOC2 + '-3.md']: '>> hidden alternate\n',
     ['chat/' + DOC + '.md']: '>> local fallback\n\nVisible legacy reply.', ['chat/' + DOC + '-2.md']: '>> hidden without -1\n',
-    ['chat/' + DOC2 + '.md']: '>> legacy alongside numbered\n', ['chat/' + DOC2 + '-1.md']: '>> local original\n',
+    ['chat/' + DOC2 + '.md']: '>> legacy alongside numbered\n', ['chat/' + DOC2 + '-1.md']: '>> local original\n\n' + 'word '.repeat(660),
     ['chat/' + DOC2 + '-3.md']: '>> local after gap\n' }
 }, async () => {
   const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s), other = '/topics/' + DOC2, local = 'chat/' + DOC2
@@ -436,13 +461,34 @@ t('mdChat: stop at gaps, expand the unnumbered fallback, and fill the first gap 
   same(b.firstChild.textContent, 'Alternate title'); same(b.querySelector('small').textContent, '3′')
   same(zero.firstChild.textContent, 'legacy alongside numbered'); same(zero.querySelector('small').textContent, '<2m')
   assert(!$('.arch') && !archive(local + '-3.md') && !archive(other + '-3.md'), 'do not auto-expand zero or list rows after the first gap')
-  same(d.querySelectorAll('.main .at:has(button)').length, 3)
+  const log = $('.main .log'), frame = () => new Promise(ok => w.requestAnimationFrame(ok))
+  const buttons = () => [...log.querySelectorAll('.at > button')]
+  same(buttons().slice(0, 3).map(b => b.title), buttons().slice(3).map(b => b.title))
   zero.click(); await until(() => zero.disabled && $('.main .msg.u')?.textContent === 'legacy alongside numbered' && $('.main .msg.u').isContentEditable, 'open zero alongside numbered archives')
-  b.click(); await until(() => !zero.disabled && $('.main .msg.u')?.textContent === 'alternate prompt', 'switch back to a numbered archive')
+  const atTop = async prompt => { await until(() => $('.main .msg.u')?.textContent === prompt && log.scrollHeight > log.clientHeight + 40, 'show long transcript: ' + prompt)
+    await frame(); await frame(); same(log.scrollTop, 0) }
+  b.click(); await atTop('alternate prompt'); assert(!zero.disabled, 'legacy archive becomes selectable again')
+  const switchFromFooter = async (file, prompt) => { const select = buttons().findLast(b => b.title === file)
+    assert($('.main .msg.a').compareDocumentPosition(select) & w.Node.DOCUMENT_POSITION_FOLLOWING, 'archive switcher is below the transcript')
+    log.scrollTop = log.scrollHeight; await frame(); assert(log.scrollTop > 40, 'the footer is at the end of a scrollable transcript')
+    select.click(); await atTop(prompt) }
+  await switchFromFooter(local + '-1.md', 'local original')
+  await switchFromFooter(other + '-1.md', 'alternate prompt')
   command('>>good')
   const copied = local + '-2.md'; await until(() => archive(copied)?.disabled && archive(local + '-3.md'), 'filling -2 reveals the rest of the local sequence')
   has(await sh.cat(copied), 'Alternate title\n', '>> alternate prompt'); same(await sh.cat(local + '-3.md'), '>> local after gap\n')
   assert(!archive(other + '-3.md') && !archive(local + '.md').disabled, 'the alternate gap remains and zero stays selectable') })
+
+t('mdChat: an alternate unnumbered topic does not hide a new local archive', {
+  query: '?mdChat=/topics', files: { [`topics/${DOC}.md`]: '>> alternate original\n' }
+}, async () => {
+  const original = `topics/${DOC}.md`, local = `chat/${DOC}.md`
+  const preview = await until(() => archive('/' + original), 'alternate preview')
+  preview.click(); await until(() => fr.contentDocument.querySelector('.main .msg.u')?.isContentEditable, 'resume alternate')
+  command('>>good Local copy')
+  await until(() => archive(local)?.disabled && !archive('/' + original)?.disabled && archive('/' + original), 'both archives are selectable independently')
+  has(await sh.cat(local), 'Local copy\n', '>> alternate original')
+  same(await sh.cat(original), '>> alternate original\n') })
 
 t('Shift: releasing an untouched preview restores the original scroll position', async () => {
   const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)

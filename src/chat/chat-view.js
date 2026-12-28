@@ -137,9 +137,11 @@ export const
       return [m('.arch', { key: first.file }, [banner('top'), ...first.msgs.map((msg, i) => msg.role === 'user'
         ? m('.msg.u.ro', { key: i, ...pickMessage, ondblclick: e => copyAll(e, msg.text) }, msg.text)
         : m(Assistant, { key: i, msg })), banner('bottom')])] }
-    return topics.map(a => m('.at', { key: 'archive:' + a.file },
+    if (!first) return []
+    const list = key => m.fragment({ key }, topics.map(a => m('.at', { key: a.file },
       m('button', { type: 'button', title: a.file, disabled: a.source ? session.source === a.source : session.good === a.path, onclick: () => resume(a) },
-        m('span', a.title), m('small', a.duration)))) }
+        m('span', a.title), m('small', a.duration)))))
+    return [list('archives-top'), list('archives-bottom')] }
 
   , Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals(); if (!fs.length) return [null, null]
     const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))
@@ -160,7 +162,7 @@ export const
       if (!left && !chatDoc()) return null
       const doc = lane.here()                                   // (the reader is about to remove the Host)
       const t = session, d = chat.draft
-      const [chip, panel] = Changes(), arch = left ? [] : Archives(doc)
+      const [chip, panel] = Changes(), [arch, archEnd] = left ? [] : Archives(doc)
       let at = ''                                                                   // the session spans documents: a divider where the open one changes
       const rows = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
         return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
@@ -183,8 +185,9 @@ export const
         m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
           arch,
           Context(doc),
-          !t.msgs.length && !arch.length && m('.hint', { key: 'hint' }, T`问点什么。三击Tab拉开导航 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文`),
+          !t.msgs.length && !arch && m('.hint', { key: 'hint' }, T`问点什么。三击Tab拉开导航 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文`),
           rows,
+          archEnd,
           m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
         m('.foot', [
           chat.note && m('.note', chat.note),

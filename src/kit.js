@@ -9,7 +9,7 @@
 //               spanOf / docOf（锚点链接 → 行号、文档）· linesOf（选中的文字 → 源码行号）
 //   手势小件    scrollPreview（滚轮在标签 / 搜索框上时滚动预览栏）· flash（重放一次性 CSS 动画）
 //   滚动区      bounce（弹性过冲）· scrollArea（所有滚动容器：弹性 + 位置记忆，首次布局稳定后才恢复）
-//   遮罩        showVeil / unveil — 整屏 SVG，画出一条回复的锚点各指向正文的哪里（样式在 chat.css）
+//   遮罩        showVeil / unveil — 整屏 SVG，画出一条回复的锚点各指向正文的哪里（样式在 chat.css）；helpHints — F1 显示当前页面的提示
 //   文档条目    docItem — 药丸 / 抽屉行 / 搜索命中共用的手势（悬停预览、Ctrl+悬停固定、点击替换左栏）和状态类（on · pv · pin · 阅读进度）
 //   下拉菜单    menu — 搜索框补全、站点链接和最近话题
 //   聊天接缝    Host / hostOf（聊天挂载点）· slot（聊天告诉阅读器的状态）· chatDoc（聊天坐在哪篇文档旁）·
@@ -18,7 +18,7 @@
 //               spot / pick（mermaid 图按语义高亮：流程图节点+连线、时间线列、时序图消息/参与者、饼图、甘特图，其余变暗）
 //   其他        iconfont（图标字体，CDN 锁版本 + SRI，用到才加载）
 import { cx, narrow, coarse, titleOf, catOf, emit, sheet } from './util.js'
-import { app, root, index, ns, lsKey } from './store.js'
+import { app, root, index, ns, lsKey, T } from './store.js'
 import { docs } from './io/docs.js'
 import { unfoldAll, cfg } from './fmt/md.js'
 
@@ -127,43 +127,60 @@ export const
   el['_' + cls] = setTimeout(() => el.classList.remove(cls), ms) }
 
 , bounce = pane => {
-  const doc = pane.firstChild, rem = () => 4 * parseFloat(getComputedStyle(document.documentElement).fontSize)   // 4rem
-  let acc = 0, y = 0, v = 0, at = 0, side = 0, spring = 0, idle   // y: offset px (+ past the top, − past the bottom)
+  if (reduced.matches) return
+  const content = pane.firstChild, style = pane.style
+  const atEnd = top => top + pane.clientHeight >= pane.scrollHeight - 1
+  let acc = 0, y = 0, v = 0, at = 0, side = 0, bandAt   // y: offset px (+ past the top, − past the bottom)
+  let frame = 0, drawn = 0, glowSide = 0, springAt = null, x0, v0, idle = 0, wheelAt
   const draw = () => {
-    doc.style.transform = y ? `translateY(${y}px)` : ''
-    const glow = Math.min(1, Math.abs(y) / rem()) ** .7                    // quick to show, saturating at 4rem
-    pane.style.setProperty('--gy', Math.abs(y) + 'px')
-    pane.style.setProperty('--gt', side > 0 ? glow : 0); pane.style.setProperty('--gb', side < 0 ? glow : 0) }
-  const bounceBack = (x0, v0) => { const t0 = performance.now(); acc = 0; cancelAnimationFrame(spring)
-    spring = requestAnimationFrame(function step(now) {
-      const t = (now - t0) / 1000
-      y = t * 1000 >= RETURN_MS ? 0 : (x0 + v0 * AMPLITUDE * t) * Math.exp(-BAND / PERIOD * t)
-      if (Math.abs(y) < .3) y = 0
-      draw(); spring = y ? requestAnimationFrame(step) : 0 }) }
-  const release = () => bounceBack(y, performance.now() - at > ZERO_V_MS ? 0 : v)
-  const push = dy => {                                      // dy > 0 scrolls down. true = used (the pane itself must not scroll)
-    const top = pane.scrollTop <= 0, end = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
-    if (!y && !((top && dy < 0) || (end && dy > 0))) return false
-    if (spring) { cancelAnimationFrame(spring); spring = 0; acc = Math.sign(y) * accOf(Math.abs(y), rem()) }   // caught mid-spring
-    side = side && y ? side : dy < 0 ? 1 : -1
+    const nextSide = y ? side : 0
+    if (y === drawn && nextSide === glowSide) return
+    if (glowSide && glowSide !== nextSide) style.removeProperty(glowSide > 0 ? '--gt' : '--gb')
+    content.style.transform = y ? `translateY(${y}px)` : ''
+    if (y) {
+      const px = Math.abs(y)
+      style.setProperty('--gy', px + 'px')
+      style.setProperty(nextSide > 0 ? '--gt' : '--gb', Math.min(1, px / bandAt) ** .7)   // quick to show, saturating at 4rem
+    } else style.removeProperty('--gy')
+    drawn = y; glowSide = nextSide }
+  // Consume every delta, but paint only the latest displacement once per frame.
+  const step = now => {
+    frame = 0
+    if (springAt !== null) {
+      const elapsed = now - springAt, t = elapsed / 1000
+      y = elapsed >= RETURN_MS ? 0 : (x0 + v0 * AMPLITUDE * t) * Math.exp(-BAND / PERIOD * t)
+      if (Math.abs(y) < .3) { y = 0; springAt = null }
+      else schedule() }
+    draw() }
+  const schedule = () => { if (!frame) frame = requestAnimationFrame(step) }
+  const release = () => { if (!y) return
+    springAt = performance.now(); x0 = y; v0 = springAt - at > ZERO_V_MS ? 0 : v; acc = 0; schedule() }
+  const push = (target, dy) => {                             // dy > 0 scrolls down. true = used (the pane itself must not scroll)
+    if (!dy) return false
+    if (!y) { const top = pane.scrollTop; if (dy < 0 ? top > 0 : !atEnd(top)) return false }
+    if (inner(target, pane, dy)) return false
+    if (!y) bandAt = 4 * parseFloat(getComputedStyle(document.documentElement).fontSize)
+    if (springAt !== null) { springAt = null; acc = Math.sign(y) * accOf(Math.abs(y), bandAt) }   // caught mid-spring
+    if (!y) side = dy < 0 ? 1 : -1
     acc = Math.max(0, side * acc - dy * side) * side         // pushing back in shrinks it, never past 0
     const prev = y, now = performance.now()
-    y = side * overOf(Math.abs(acc), rem())
+    y = side * overOf(Math.abs(acc), bandAt)
     v = clamp((y - prev) / Math.max(.001, (now - at) / 1000), MAX_V); at = now
-    draw(); return true }
-  if (reduced.matches) return
-  pane.addEventListener('wheel', e => { const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1); if (inner(e.target, pane, dy) || !push(dy)) return
-    e.preventDefault(); clearTimeout(idle); idle = setTimeout(() => y && release(), 90) }, { passive: false })
+    schedule(); return true }
+  const wheelIdle = () => { const wait = wheelAt + 90 - performance.now()
+    if (wait > 0) idle = setTimeout(wheelIdle, wait)
+    else { idle = 0; release() } }
+  pane.addEventListener('wheel', e => { const mode = e.deltaMode; if (!push(e.target, e.deltaY * (mode === 1 ? 16 : 1))) return
+    e.preventDefault(); wheelAt = at; if (!idle) idle = setTimeout(wheelIdle, 90) }, { passive: false })
   // A non-passive touchmove handler makes the browser wait for the main thread on every scroll: it is only attached while the pane sits at an edge (or is springing back),
   // the one place where a push may be ours. In the middle of a document the scroll stays on the compositor.
   let last = 0, armed = false
-  const move = e => { const now = e.touches[0].clientY, d = last - now; last = now; if (!inner(e.target, pane, d) && push(d)) e.preventDefault() }
-  const arm = () => { const edge = !!y || pane.scrollTop <= 0 || pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
+  const move = e => { const now = e.touches[0].clientY, d = last - now; last = now; if (push(e.target, d)) e.preventDefault() }
+  const arm = () => { const top = pane.scrollTop, edge = !!y || top <= 0 || atEnd(top)
     if (edge !== armed) { armed = edge; pane[edge ? 'addEventListener' : 'removeEventListener']('touchmove', move, { passive: false }) } }
   pane.addEventListener('scroll', arm, { passive: true }); arm()
   pane.addEventListener('touchstart', e => { last = e.touches[0].clientY; arm() }, { passive: true })
-  const lift = () => y && release()
-  pane.addEventListener('touchend', lift); pane.addEventListener('touchcancel', lift) }
+  pane.addEventListener('touchend', release); pane.addEventListener('touchcancel', release) }
 
 , scrollArea = memo => ({
   oncreate: ({ dom }) => { place(dom, memo)
@@ -248,6 +265,55 @@ const
   const cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
   return Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60))
 }
+
+, helpHints = () => {
+  let overlay
+  const close = () => { overlay.close(); overlay.remove(); overlay = null }
+  addEventListener('keydown', e => {
+    const f1 = e.key === 'F1' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
+    if (!f1 && !overlay) return
+    e.stopPropagation()
+    if (!f1 && e.key !== 'Escape') return
+    e.preventDefault()
+    if (e.repeat) return
+    if (overlay) return close()
+
+    const dialog = Object.assign(document.createElement('dialog'), { className: 'f1-hints' }), badges = document.createDocumentFragment()
+    const hints = new Map(), seen = new Set(), gap = 6
+    for (const el of document.querySelectorAll('[title]')) {
+      const text = el.getAttribute('title').trim()
+      if (!text || seen.has(text) || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+      for (const r of el.getClientRects()) {
+        const l = Math.max(r.left, 0), t = Math.max(r.top, 0), b = Math.min(r.bottom, innerHeight), right = Math.min(r.right, innerWidth)
+        // A client rect can still be clipped by a scroller or covered by a menu or modal.
+        if (l >= right || t >= b || !el.contains(document.elementFromPoint((l + right) / 2, (t + b) / 2))) continue
+        const badge = Object.assign(document.createElement('span'), { className: 'f1-hint', tabIndex: 0,
+          textContent: text.replace(/\s+/g, ' ').replace(/^(.{9}).+$/u, '$1…') })
+        badge.setAttribute('aria-label', text)
+        badge.style.left = gap + clamp(l - gap, innerWidth - 40) + 'px'
+        badge.style.top = gap + clamp(t - gap, innerHeight - 28) + 'px'
+        badge.style.setProperty('--hint-width', Math.max(28, right - l) + 'px')
+        hints.set(badge, text); seen.add(text); badges.append(badge); break
+      }
+    }
+    if (!hints.size) return
+    const detail = Object.assign(document.createElement('span'), { className: 'f1-detail', hidden: true })
+    detail.setAttribute('aria-hidden', 'true') // the focusable badge already has the full label
+    const show = ({ target }) => {
+      const text = hints.get(target); if (!text) return
+      detail.textContent = text; detail.hidden = false
+      const r = target.getBoundingClientRect(), w = detail.offsetWidth, h = detail.offsetHeight
+      detail.style.left = gap + clamp(r.left - gap, innerWidth - w - 2 * gap) + 'px'
+      const y = r.bottom + gap + h <= innerHeight - gap ? r.bottom + gap : r.top - gap - h
+      detail.style.top = gap + clamp(y - gap, innerHeight - h - 2 * gap) + 'px' }
+    const hide = () => { detail.hidden = true }
+    dialog.addEventListener('pointerover', show); dialog.addEventListener('pointerout', hide)
+    dialog.addEventListener('focusin', show); dialog.addEventListener('focusout', hide)
+    dialog.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); close() })
+    dialog.setAttribute('aria-label', T`页面提示`)
+    document.body.append(dialog); overlay = dialog; dialog.showModal() // focus the dialog before inserting tabbable badges
+    dialog.append(badges, detail)
+  }, true) }
 
 , minutes = (s) => { return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 // Lines of a document's source ↔ its rendered text (the chat's anchors [[L12-L18]] and quotes): markdown syntax is stripped and whitespace ignored on both sides
@@ -514,6 +580,7 @@ document.addEventListener('scroll', e => { if (veil && (e.target === document ||
 for (const t of ['wheel', 'touchmove', 'pointerdown']) document.addEventListener(t, unveil, { capture: true, passive: true })
 addEventListener('resize', unveil)
 addEventListener('keydown', e => { if (e.key === 'Escape' || /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) unveil() })
+helpHints()
 
 docs.retryMs = inf.timing.RETRY_MS
 

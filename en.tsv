@@ -19,7 +19,7 @@ key	disp	lit
 0eikwrp	Reading progress cleared	已清除阅读进度
 0xiqkq9	Expected reading time	预期阅读耗时
 0g1w0mt	Auto-send prompt on each new doc (uses open doc context)	打开新文档时自动发送的提示词(基于当前上文)
-0wxt8vl	Save to chat/category/article-N.md · >>good title: set the first-line title	把对话存到 chat/分类/文章-N.md · >>good 标题: 设置首行标题
+1lz4p6d	Save to chat/category/article.md, article-1.md, … · >>good title: set the first-line title	把对话存到 chat/分类/文章.md、文章-1.md… · >>good 标题: 设置首行标题
 1xdosxi	Saved prompt	您定义的任务
 0vcbbsh	Continue	继续
 1jen0mt	Generate a list of Nutshell questions	生成一些nutshell问题列表
@@ -51,6 +51,7 @@ key	disp	lit
 08cfjmp	Done	完成
 1ti8xws	Save failed: {}	保存失败: {}
 1gjvt6i	Continuing · {}	继续对话 · {}
+1ojelty	Could not open the conversation file	无法打开对话文件
 15y3tff	Switch to {}	问问 {}
 1a77tdn	Model: {}	模型: {}
 0fvn28g	Current: {} · Available: {}	当前: {} · 可选: {}
@@ -92,6 +93,8 @@ key	disp	lit
 0otw753	Collapse all expanded notes ({})	折叠全部展开 ({})
 17ofp3u	AI not set up · right-click TLDR	AI 未配置 · 右键 TLDR
 0opl77s	Heading names	章节标题
+01y94fs	Page hints	页面提示
+0derohz	Collapse section	折叠章节
 1e6e33d	Save as footnote	写入脚注
 1csfa4z	saved	已写入
 1rfoe6h	No folder opened · >>set	没有打开文件夹 · >>set
@@ -141,7 +144,7 @@ key	disp	lit
 0519sfn	gruvbox	群青
 0w7ylyc	osaka-jade	翡翠
 010zrda	rice-dark	宣墨
-05c09ia	Refresh this article and the index	更新本篇和目录缓存
+0sfqjnt	Refresh this article, its chats, and the index	更新本篇、对话和目录缓存
 1lwc71g	This article	本文
 15hg3om	Copy as Nutshell links	复制果壳格式
 02zaaqj	Copy link	复制链接

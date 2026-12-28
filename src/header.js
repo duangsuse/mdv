@@ -73,15 +73,16 @@ export const
     return { href, title, note, logo: () => icon ? m('i', { class: `fa-${solid ? 'solid' : 'brands'} fa-${icon}` }) : title[0] }
   }).filter(x => /^(https?:|[^:]*$)/i.test(x.href))
   const refresh = e => {
-    if (e.button !== 0 || !e.target.closest('button.ttl') || !navigator.serviceWorker?.controller) return
-    const k = app.left
-    sh.refresh(root + 'index.json', ...(k ? [root + k + '.md'] : [])) }
+    if (e.button !== 0 || !e.target.closest('button.ttl')) return
+    const doc = app.left
+    sh.refresh(root, doc).then(cleared => { if (cleared) emit('chat-cache-cleared', doc) }) }
   return { view() {
     const n = nutCount(), items = n ? [...links, { title: T`折叠全部展开 (${n})`, logo: () => m('img', { src: 'vendor/nutshell.png', width: 18, alt: '' }) }] : links
     const current = links.find(x => x.href === app.lastLogo) || items[0], offline = !!navigator.serviceWorker?.controller
-    return (current || offline) && m('nav.logos', { onclick: refresh }, current ? list.dropdown({ items, title: current.title, label: current.logo(), pick: x => x.href ? app.lastLogo = x.href : nutClose(),
+    const title = T`更新本篇、对话和目录缓存`
+    return (current || offline) && m('nav.logos', { onclick: refresh }, current ? list.dropdown({ items, title, label: current.logo(), pick: x => x.href ? app.lastLogo = x.href : nutClose(),
       row: (x, at) => m(x.href ? 'a.res' : 'button.res.nut-all', { ...at, tabindex: -1, ...(x.href && { href: x.href, target: '_blank', rel: 'noopener' }) },
-        m('.rt', m('span', x.logo(), ' ', x.title), x.note && m('span.rc', x.note))) }) : m('button.ttl', { title: T`更新本篇和目录缓存` }, '↻')) } } }
+        m('.rt', m('span', x.logo(), ' ', x.title), x.note && m('span.rc', x.note))) }) : m('button.ttl', { title }, '↻')) } } }
 
 , Theme = { view: () => m('label.theme', { title: T`主题` }, [
   m('svg', { viewBox: '0 0 24 24' }, m('path', { d: 'M12 3a9 9 0 1 0 9 9c0-.5 0-.9-.1-1.3A5.5 5.5 0 0 1 13.3 3.1 9 9 0 0 0 12 3z' })),

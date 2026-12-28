@@ -39,12 +39,14 @@ export const
   const pane = (onScreen && (paneOf(document.activeElement) ?? paneOf(pointer))) || document.querySelector('.pane:not(.out)')
   if (!pane) return false
   const pr = onScreen && pane.getBoundingClientRect()
-  const links = [...pane.querySelectorAll('.md a.nut:not(.emb), .md .nut-recap .nut-lnk.open')].filter(a => { if (!pr) return true; const r = a.getBoundingClientRect()
+  const selector = '.md a.nut:not(.emb), .md .nut-recap .nut-lnk.open'
+  const links = [...pane.querySelectorAll(onScreen ? selector + ', .nut-box:not(.folding) > .nut-actions > .nut-fold' : selector)].filter(a => { if (!pr) return true; const r = a.getBoundingClientRect()
     return r.width && r.bottom > pr.top && r.top < pr.bottom && r.bottom > 0 && r.top < innerHeight })
   if (!links.length) return false
-  const open = links.filter(a => a.classList.contains('open'))
-  // an open recap link stands for its box's link: one click per box (a second click would reopen what the first closed)
-  const linkOf = a => a.classList.contains('nut-lnk') ? [...boxes].find(b => b._rest?.contains(a))?._link : a
+  const open = links.filter(a => a.matches('.open,.nut-fold'))
+  // Recaps and footers stand for the original link. Click each link once, so it cannot reopen in the same sweep.
+  const linkOf = a => a.classList.contains('nut-fold') ? a.closest('.nut-box')._link
+    : a.classList.contains('nut-lnk') ? [...boxes].find(b => b._rest?.contains(a))?._link : a
   const targets = new Set((open.length ? open : links).map(linkOf).filter(Boolean))
   const terms = !onScreen && !open.length ? new Set() : null   // only deduplicate when NUSH opens; closing still visits every box
   auto = true
@@ -213,6 +215,9 @@ const
     else alignTo(box._link, y) }
   m.redraw() }
 
+, actionRow = box => { const row = Object.assign(document.createElement('div'), { className: 'nut-actions' }); box.append(row); return row }
+, actionButton = (row, label, onclick, attrs = {}) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick, ...attrs }); row.append(b); return b }
+
 , nutContext = (e, src) => {
   const a = e.target.closest('a.nut'), owner = e.target.closest('.nut-box')
   let box = a ? a._box : owner
@@ -310,16 +315,14 @@ const
     if (!box._key) { if (again) box._actions = again; return }
     box._actions = () => {
       if (saveButton) return
-      const row = Object.assign(document.createElement('div'), { className: 'nut-actions' })
-      const button = (label, onclick, attrs = {}) => { const b = Object.assign(document.createElement('button'), { type: 'button', textContent: label, onclick, ...attrs }); row.append(b); return b }
-      saveButton = button(T`写入脚注`, async () => {
+      const row = actionRow(box)
+      saveButton = actionButton(row, T`写入脚注`, async () => {
         saveButton.disabled = true; if (againButton) againButton.disabled = true
         try { await saveNote(box._key, ref, answer); saveButton.textContent = '✓ ' + T`已写入` }
         catch (e) { saveButton.disabled = false; saveButton.textContent = '⚠ ' + (e.message || e) }
         finally { if (againButton) againButton.disabled = false }
       }, { className: 'nut-save', disabled: busy || answer == null, title: '[^' + ref + ']: …' })
-      if (again) againButton = button(T`重新生成`, again, { disabled: busy })
-      box.append(row) } }
+      if (again) againButton = actionButton(row, T`重新生成`, again, { disabled: busy }) } }
   const unwait = box._unwait = () => a.classList.remove('wait'), wait = () => a.classList.add('wait')                    // while the AI is asked the mark pulses
   function around() { const sib = k => { let e = blk[k]
       while (e?.classList?.contains('nut-box')) e = e[k];
@@ -359,6 +362,7 @@ const
       md = frag ? secOf(t, unesc(frag)) : whole(t) }
     else md = secOf(doc, unesc(frag))
     if (md == null) throw new Error('# ' + unesc(frag) + ' ?')
+    if (ref == null) actionButton(actionRow(box), 'h', e => { if (a._box === box) closeAt(box, e.currentTarget) }, { className: 'nut-fold', title: T`折叠章节` })
     show(render(md), true) }
   catch (e) { if (box._pin) shut(box, true); else fail(e) } }
 
@@ -384,7 +388,7 @@ cfg.nutContext = nutContext
 
 let
   va‍‍‍‍‍rs = 'initial'
-// Batch controls. The header acts on the whole document; h acts on the visible links
+// Batch controls. The header acts on the whole document; h acts on visible links and section footers
 // in the pane with focus, then the one under the pointer, falling back to the document.
 , auto = false   // batch clicks must neither ask the AI nor pin a hover preview
 

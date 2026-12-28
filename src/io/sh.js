@@ -15,6 +15,14 @@ const
   va‍rs = 'fn'
 , folderPath = p => p.replace(/^\/~gh\//, 'gh/').replace(/\/?$/, '/')   // keep one internal spelling for GitHub paths and their local overlays
 , githubRoot = p => /^gh\/[^/]+\/[^/]+\//.exec(p)?.[0] ?? ''
+
+, chatSources = root => {
+  const params = new URLSearchParams(location.search), wanted = params.get('mdChat') || params.get('mdchat')
+  const dir = wanted ? folderPath(wanted) : ''
+  if (dir === defaultChat || dir === '/' + defaultChat) return { site: dir, alternate: '' }
+  const base = root === githubRoot(root) ? root : root.replace(/[^/]+\/$/, ''), site = base + defaultChat
+  return { site, alternate: dir === site ? '' : dir } }
+
 , memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
 
 , split = path => { const p = path.split('/').filter(Boolean)
@@ -41,7 +49,7 @@ const
 , url = p => { const s = p.split('/').map(encodeURIComponent)    // gh/user/repo[@ref]/path → raw.githubusercontent.com; anything else is relative to the page
   if (s[0] !== 'gh') return s.join('/')
   const [repo, ref = 'HEAD'] = s[2].split('%40'); return ['https://raw.githubusercontent.com', s[1], repo, ref, ...s.slice(3)].join('/') }
-export { folderPath, githubRoot }
+export { folderPath, githubRoot, chatSources }
 
 const
   va‍‍rs = 'init'
@@ -52,6 +60,8 @@ const
 
 export const
   va‍‍‍rs = 'init-table'
+, defaultChat = 'chat/'
+
 , kv = {
   get: k => db.then(d => d && !mem.has(k) ? new Promise(ok => { try { const q = d.transaction('kv').objectStore('kv').get(k)
     q.onsuccess = () => ok(q.result); q.onerror = () => ok() } catch { ok() } }) : mem.get(k)),
@@ -86,9 +96,22 @@ export const
       if (h.kind === 'directory') await copy(h, await b.getDirectoryHandle(n, { create: true }))
       else { const w = await (await b.getFileHandle(n, { create: true })).createWritable(); await w.write(await h.getFile()); await w.close() } } }
     await copy(dir, await walk(split(to), true)); await src.removeEntry(name, { recursive: true }) },
-  site: path => web.cat(path),                              // → text | null: the web copy only (sh.read keeps saved topics, chat/…, to the folder)
-  refresh(...paths) { const signal = AbortSignal.timeout(15000)   // the web cache only; never touch the opened folder
-    for (const p of paths) fetch(url(p), { cache: 'reload', signal }).then(r => r.body?.cancel()).catch(() => {}) },
+  site: (path, options) => web.cat(path, options),            // → text | null: the web copy only (sh.read keeps saved topics, chat/…, to the folder)
+  async refresh(root, doc) {
+    if (!navigator.serviceWorker?.controller) return false
+    const signal = AbortSignal.timeout(15000), paths = [root + 'index.json']
+    if (doc) paths.push(root + doc + '.md')
+    for (const p of paths) fetch(url(p), { cache: 'reload', signal }).then(r => r.body?.cancel()).catch(() => {})
+    if (!doc) return false
+    const { site, alternate } = chatSources(root), stem = dir => new URL(url(dir + doc), document.baseURI).href
+    const stems = alternate ? [stem(site), stem(alternate)] : [stem(site)]
+    try {
+      const cache = await caches.open('res'), deletes = []   // the shared resource cache in sw.js
+      for (const key of await cache.keys()) if (stems.some(s => key.url.startsWith(s) && /^(?:-[1-9]\d*)?\.md$/.test(key.url.slice(s.length))))
+        deletes.push(cache.delete(key, { ignoreVary: true }))
+      await Promise.all(deletes)
+      return true
+    } catch { return false } },
   get folder() { return handle() },
   state: () => permission(),                                // none | prompt | granted | denied
   async pick() { const h = await showDirectoryPicker({ id: 'mdv-chat', mode: 'readwrite' }); await kv.set('dir', h); dir = h; perm = 'granted'; return h.name },
@@ -105,7 +128,7 @@ let
 const
   va‍‍‍‍‍rs = 'init-table'
 , web = {
-  cat: p => fetch(url(p)).then(r => r.ok ? r.text() : null, () => null),
+  cat: (p, options) => fetch(url(p), options).then(r => r.ok ? r.text() : null, () => null),
   async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
     const s = split(p), idx = async d => { try { return JSON.parse(await web.cat(d.concat('index.json').join('/'))) } catch { return null } }
     if (!s.length) return []
