@@ -5,7 +5,7 @@
 //   参数表      inf — 所有「定值」：聊天（轮数 / 重试 / 工具结果压缩 / read 上限 / 推理档位）、给模型的提示（SYS · SYS_EDIT · SYS_RO · NUT）、字体、模型预设、
 //               服务商识别、会话与变更账本的存储键、锚点吸附与配色，以及 timing（悬停 / 离开 / 长按 / 滚动保存 / 阅读速度等毫秒数）
 //   阅读时长    readSecs / readLabel — 文档的预计阅读秒数，和抽屉行右侧的 `<2m` / `N′` 标签
-//   原文 ↔ 页面  select / paneOf / scrollToRange · locate（搜索预览：滚到命中处并选中整行）· rangeFor（源码行号 → 页面 Range）·
+//   原文 ↔ 页面  select / paneOf / scrollToRange · locate（搜索预览：滚到命中处并选中整行）· rangeFor（源码行号 → 页面 Range）· showFrag（链接里的文字片段 → 选中并滚到那里）· picked（n 框用：选区及其覆盖的章节标题）·
 //               spanOf / docOf（锚点链接 → 行号、文档）· linesOf（选中的文字 → 源码行号）
 //   手势小件    scrollPreview（滚轮在标签 / 搜索框上时滚动预览栏）· flash（重放一次性 CSS 动画）
 //   滚动区      bounce（弹性过冲）· scrollArea（所有滚动容器：弹性 + 位置记忆，首次布局稳定后才恢复）
@@ -53,11 +53,11 @@ export const
   va‍‍rs = 'fn'
 , readSecs = k => { const t = docs.peek(k); if (!t) return 0
   let e = secsMemo.get(k)
-  if (e?.src !== t) { const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing, cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
-    secsMemo.set(k, e = { src: t, secs: Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60)) }) }
+  if (e?.src !== t) secsMemo.set(k, e = { src: t, secs: estimateReadSecs(t) })
   return e.secs }
 
-, readLabel = k => { const s = readSecs(k); return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
+, readLabel = k => minutes(readSecs(k))
+, readTextLabel = t => minutes(estimateReadSecs(t))
 , select = r => { const s = getSelection(); s.removeAllRanges(); s.addRange(r) }
 , paneOf = doc => [...document.querySelectorAll('.pane')].find(p => p.dataset.doc === doc)
 
@@ -77,11 +77,32 @@ export const
 , rangeFor = (doc, a, b) => {                           // source lines a..b → {r: the Range in the document's pane, pane}
   const pane = paneOf(doc), src = (docs.text(doc) || '').split('\n'); if (!pane) return
   const live = src.slice(a - 1, b).map(l => norm(plain(l))).filter(l => l.length > 1); if (!live.length) return
-  const at = []; let buf = ''
-  for (const n of texts(pane)) for (let i = 0; i < n.data.length; i++) if (!/\s/.test(n.data[i])) { buf += n.data[i].toLowerCase(); at.push([n, i]) }
+  const { buf, at } = flat(pane)
   let s = -1; for (const l of live) if ((s = buf.indexOf(l.slice(0, 14))) >= 0) break; if (s < 0) return
   const tail = live.at(-1).slice(-14), t = buf.indexOf(tail, s), e = t >= 0 ? t + tail.length - 1 : s, r = document.createRange()
   r.setStart(...at[s]); r.setEnd(at[e][0], at[e][1] + 1); return { r, pane } }
+
+// a link's text fragment (util.js fragOf: start[, end]) → the passage selected and put in the middle of its pane; false while it is not there (the document is not drawn yet, or has no such text)
+, showFrag = (doc, [start, end]) => { const pane = paneOf(doc); if (!pane?.querySelector('article.md')) return false
+  const { buf, at } = flat(pane, true), a = norm(start), i = a ? buf.indexOf(a) : -1; if (i < 0) return false
+  const b = end ? norm(end) : '', j = b ? buf.indexOf(b, i + a.length) : -1, z = j >= 0 ? j + b.length : i + a.length
+  const r = document.createRange(); r.setStart(...at[i]); r.setEnd(at[z - 1][0], at[z - 1][1] + 1)
+  select(r); scrollToRange(pane, r); return true }
+
+, showHead = (doc, id) => { const pane = paneOf(doc); if (!pane) return
+  for (const [h, key] of headings(pane)) if (key === id) { const r = document.createRange(); r.selectNodeContents(h); select(r); scrollToRange(pane, r); break } }
+
+// what is selected in a document's pane, for the n box: { doc, text, heads: [{ id, title }] } — null when it is nothing of the document's own text (none, in the chat, or reaching into an opened Nutshell box)
+, picked = () => { const s = getSelection(); if (!s.rangeCount || s.isCollapsed) return null
+  const r = s.getRangeAt(0), at = r.commonAncestorContainer, pane = (at.nodeType === 1 ? at : at.parentElement)?.closest('.pane[data-doc]'), text = s.toString().trim()
+  if (!pane || !text || [...pane.querySelectorAll('.nut-box')].some(b => r.intersectsNode(b))) return null
+  const heads = []
+  for (const [h, id, title] of headings(pane)) { if (!r.intersectsNode(h)) continue
+    const x = r.cloneRange(), all = document.createRange(); all.selectNodeContents(h)                    // some of its words are selected, not only its edge (a triple click ends at the start of the next block)
+    if (x.compareBoundaryPoints(Range.START_TO_START, all) < 0) x.setStart(all.startContainer, all.startOffset)
+    if (x.compareBoundaryPoints(Range.END_TO_END, all) > 0) x.setEnd(all.endContainer, all.endOffset)
+    if (x.toString().trim()) heads.push({ id, title }) }
+  return { doc: pane.dataset.doc, text, heads } }
 
 , spanOf = a => a.getAttribute('href').slice(8).split('-').map(Number)   // an anchor link "#anchor:12-18" → [12, 18]
 , docOf = a => a.closest('[data-doc]')?.dataset.doc   // …and the document its message was about
@@ -222,9 +243,32 @@ export const
 
 const
   va‍‍‍rs = 'fn'
+, estimateReadSecs = (t) => {
+  const { READ_CJK_PER_MIN, READ_WORDS_PER_MIN, READ_MIN_SECS } = inf.timing
+  const cjk = (t.match(CJK) || []).length, words = (t.replace(CJK, ' ').match(/[\p{L}\p{N}]+/gu) || []).length
+  return Math.max(READ_MIN_SECS, Math.round(cjk / READ_CJK_PER_MIN * 60 + words / READ_WORDS_PER_MIN * 60))
+}
+
+, minutes = (s) => { return s ? (s < 90 ? '<2m' : Math.round(s / 60) + '′') : '' }
 // Lines of a document's source ↔ its rendered text (the chat's anchors [[L12-L18]] and quotes): markdown syntax is stripped and whitespace ignored on both sides
 , plain = l => l.replace(/<[^>]+>/g, '').replace(/^[\s#>*\-+\d.|]+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`~]/g, '').trim()
 , norm = s => s.replace(/\s+/g, '').toLowerCase()
+
+// Section IDs are scoped to the article; keep Unicode and disambiguate repeated headings in document order.
+, headings = function* (pane) { const used = new Set()
+  for (const h of pane.querySelectorAll('article.md :is(h1,h2,h3,h4,h5,h6)')) { if (h.closest('.nut-box,.tgq,blockquote')) continue
+    const title = h.textContent.trim(); if (!title) continue
+    const base = title.replace(/\s+/g, '-'); let id = base
+    for (let n = 2; used.has(id); n++) id = base + '-' + n
+    used.add(id); yield [h, id, title] } }
+
+// a pane's text without whitespace, lower-cased, and where each of its characters is: { buf, at: [[text node, index]] } (own: not what an opened Nutshell box adds)
+, flat = (pane, own = false) => { const at = []; let buf = ''
+  for (const n of texts(pane)) { if (own && n.parentElement.closest('.nut-box')) continue
+    for (let i = 0; i < n.data.length; i++) { if (/\s/.test(n.data[i])) continue
+      const c = n.data[i].toLowerCase(); buf += c; for (let k = 0; k < c.length; k++) at.push([n, i]) } }
+  return { buf, at } }
+
 , clamp = (x, m) => Math.max(-m, Math.min(m, x))
 , accOf = (o, d) => o <= d ? o * SOFT : d * SOFT + (o - d) * BAND   // overscroll → accumulated push
 , overOf = (a, d) => a <= d * SOFT ? a / SOFT : d + (a - d * SOFT) / BAND   // accumulated push → overscroll
@@ -390,7 +434,7 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
   // chat · models and services
   MODELS: [                            // the presets `>>sw` picks from (short = what you type); the reader's own additions / removals live in chat.js (`>>sw id`, `>>rm sw name`)
     { id: 'google/gemini-4-neon', short: 'neon' },
-    { id: 'openai/gpt-6-astra', short: 'astra' },
+    { id: 'openai/gpt-6.3-astra', short: 'astra' },
     { id: 'anthropic/claude-haiku-5.5', short: 'haiku' },
     { id: 'deepseek/deepseek-v4.1-flash', short: 'dpsc' }],
   PROVIDERS: [                         // by the key's prefix: [pattern, name, base URL]
@@ -416,9 +460,10 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
     PEEK_MS: 100,                        // rest on the end of the bar to open the drawer, or on a Nutshell link to peek
     LONG_PRESS_MS: 450,                  // touch / pen: a press this long on TLDR is the toggle
     DOUBLE_TAP_MS: 300,                  // touch / pen: a second tap on an article this soon opens the quick box
+    SEEK_MS: 5000,                       // a link to a passage (#文:~:text=…) waits this long for its document to be drawn
     SAVE_SCROLL_MS: 250,                 // a document's scroll position is stored this long after it stopped moving
     RETRY_MS: 3000,                      // a document that failed to load is asked for again on the draw after this (a really gone one: every RETRY_MS while it is open)
-    TOPICS_CLOSE_MS: 250,                // chat: the recent-topics list closes this long after the pointer left it
+    TOPICS_CLOSE_MS: 250,                // chat: the recent-topics list closes this long after the pointer left it · touch: the quick box still knows the selection the first tap of a double tap cleared
     CLOCK_MS: 250,                       // chat: the reply clock ticks this often
     JUMP_MS: 450,                        // chat: an anchor in another document waits this long for it to open, then points
     ANCHOR_MS: 3500,                     // chat: the pointed-at passage stays highlighted this long

@@ -1,7 +1,7 @@
 // Nutshell (ncase.me/nutshell) for the reader: a `.nut` link (md.js writes it for `[:词](…)` / `[:词]`) opens a `.nut-box` under the block it is in — a section of a document, a footnote, or the AI's
 // answer to the link text; boxes nest. md.js only parses; it hands the click over through cfg.expand. The other expanders (a runnable python block, goal-pyassist.md) belong here too.
 import { cfg, fill, render, renderNow, nutLinkInspector, reduced, glide } from './md.js'
-import { reEsc, pointer } from '../util.js'
+import { reEsc, pointer, unesc } from '../util.js'
 import { T } from '../store.js'
 import { reader, inf, ui } from '../kit.js'
 import { sh } from '../io/sh.js'
@@ -160,8 +160,6 @@ const
   if (await sh.state() !== 'granted') throw new Error(T`没有打开文件夹 · >>set`)
   const file = reader.root + key + '.md', before = await sh.read(file); if (before.text == null) throw new Error('not found: ' + key)
   await save(file, key, before, withFootnote(before.text, ref, md)) }
-
-, unesc = t => { try { return decodeURIComponent(t) } catch { return t } }
 
 , tailOf = (frag, n) => { const box = document.createElement('div'); box.append(frag)                     // the markup from the n-th character on
   const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); let node, left = n

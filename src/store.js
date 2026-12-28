@@ -30,7 +30,7 @@ export const
   for (const [c, fs] of Object.entries(extra)) out[c] = [...(out[c] || []), ...fs.filter(f => !(out[c] || []).includes(f))]
   return out }
 
-, hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1)) } catch { return '' } }   // the open doc lives in #hash
+, hashDoc = () => { try { return decodeURIComponent(location.hash.slice(1).split(/#|:~:/, 1)[0]) } catch { return '' } }   // #doc, #doc#heading, or #doc:~:text=…
 
 , stored = (defaults, ns = '') => Object.fromEntries(Object.entries(defaults).map(([k, d]) => {
   let v; try { v = JSON.parse(ls[ns + k]) } catch {}
@@ -161,7 +161,7 @@ export const
   openDrawer(sticky) { this.drawer = true; this.sticky = sticky },
   expandAll() { this.rows = this.mostRows; this.openDrawer(true) },            // 余下N项: show everything
   syncUrl(replace) {                          // the open doc is the #hash; a new doc is a history entry (back button works)
-    if (!replace && hashDoc() === this.left) return
+    if (hashDoc() === this.left && (!replace || /#|:~:/.test(location.hash.slice(1)))) return
     history[replace ? 'replaceState' : 'pushState'](0, '', location.pathname + location.search + (this.left ? '#' + encodeURIComponent(this.left) : '')) },
 }
 

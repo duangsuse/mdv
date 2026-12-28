@@ -3,10 +3,9 @@
 // (a guest of the reader, kit.js: the chat seam: mounts its own Mithril roots in the reader's Host divs, hears the reader's events, does everything else to it through `reader`).
 // The main chat follows the reader, not one session per document: each message remembers the document that was open when it was written (anchors point there).
 // It only becomes a file on `>>good`.
-import { on, transition, narrow, pointer } from '../util.js'
+import { on, transition, narrow, pointer, copyText } from '../util.js'
 import { T, lsKey, stored } from '../store.js'
 import { inf, reader, slot, chatDoc, ui } from '../kit.js'
-import { sh } from '../io/sh.js'
 import { accept, made } from '../io/changes.js'
 import { api, parts, toMd, fromMd } from './chat-api.js'
 import { labelOf, toolOf } from './chat-tools.js'
@@ -44,7 +43,8 @@ export const
 
   // Recent topics: leaving a session (Ctrl+J, picking another, continuing an old md one) files it at the front of `chat.recent` (8 at most, the oldest drops off).
   , snapOf = t => { const first = t.msgs.find(x => x.role === 'user'), last = [...t.msgs].reverse().find(x => x.role === 'assistant' && parts(x.text).some(p => p.text?.trim()))
-    return { md: toMd(t), good: t.good || '', source: t.source, at: Date.now(), n: t.msgs.length, title: (first?.text ?? '').split('\n')[0].trim().slice(0, 60) || titleOf(t.msgs[0].doc || here()),
+    return { md: toMd(t), good: t.good, source: t.source, topicTitle: t.title, at: Date.now(), n: t.msgs.length,
+      title: t.title || firstLine(first?.text) || titleOf(t.msgs[0].doc || here()),
       snip: last ? parts(last.text).filter(p => p.text != null).map(p => p.text).join(' ').replace(/\s+/g, ' ').trim().slice(0, 100) : '' } }
 
   // the glossary is in memory only: a session taken up again gets it back by replaying its own `set-nutwords` calls (their fences are in the saved text)
@@ -52,48 +52,42 @@ export const
 
   , stash = () => { if (!session.msgs.length) return false
     const s = snapOf(session)
-    chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good))].slice(0, inf.RECENT)
+    chat.recent = [s, ...chat.recent.filter(x => !(s.good && x.good === s.good || s.source && x.source === s.source))].slice(0, inf.RECENT)
     api.setRecents(chat.recent)
     return true }
 
   , reset = (extra = {}) => { session.busy?.abort(); const n = left ? 0 : accept(); if (!left) made.clear()                                  // the changes so far are accepted
-    Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', source: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
+    Object.assign(session, { msgs: [], injected: [...reader.pins], good: '', source: '', title: '', queued: false, ask: null, busy: null, autoed: new Set([here()]), ...extra })
     chat.draft = ''; chat.clock = null; chat.topics.open = false; return n }
 
-  , clearTopic = () => { const saved = stash(), n = reset(); keep()
+  , clearTopic = () => { const saved = stash(), n = reset(); chat.commandsOpen = false; keep()
     say(n ? T`话题已清空` + ' · ' + T`${n} 个文件的变更已保留` : saved ? T`话题已存档 · 点左上角切回` : T`话题已清空`); m.redraw() }
 
   , swap = s => transition(() => { if (!left) chat.recent = chat.recent.filter(x => x !== s)
     stash()                // cross-fades (view transition) · the one picked leaves the list; the current one takes the front
-    const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good, source: s.source }); regloss(r.msgs)
+    const r = fromMd(s.md); reset({ msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: s.good || '', source: s.source || '', title: s.topicTitle || '' }); regloss(r.msgs)
     api.setRecents(chat.recent); keep(); say(T`切到话题 · ${s.title}`); stick() })
 
-  // ">>good [name]": the session becomes chat/分类/文.md (the first document it was about) or chat/<name>.md; a name taken by an older session gets -2, -3…; asking again updates the same file
-  , good = async name => { const t = session; if (!t.msgs.length) return say(T`还没有内容可存`)
-    try { name = name?.replace(/^\/+|\.md$/g, '')
-      if (name || t.good.startsWith('/')) {                                       // with a name: a document in the docs root's "all" category (t.good "/all/名"), readable in the drawer
-        const nm = (name ?? t.good.slice(5)).replace(/\//g, '-'), key = 'all/' + nm
-        if (reader.docs.includes(key) && t.good !== '/' + key) return say(T`已有同名文档: ${key}`)
-        const md = toMd(t)
-        await sh.set(reader.root + key + '.md', md)
-        reader.addCat('all')
-        reader.addDoc(key, md)
-        t.good = '/' + key
-        keep()
-        say(T`已存为 ${reader.root + key + '.md'}`) }
-      else { const base = t.msgs[0].doc || here() || 'all/Chat'; let path = t.good || base
-        if (!t.good) for (let n = 2; await api.exists(path); n++) path = base + '-' + n
-        await api.save(path, t); t.good = path; archives.clear(); keep(); say(T`已存为 ${'chat/' + path + '.md'}`) } }
-    catch (e) { say(T`保存失败: ${e.message}`) } m.redraw() }
+  , firstLine = s => (s ?? '').split(/\r?\n/, 1)[0].trim().slice(0, 60)
+  // A new topic gets the next number under its first article. Saving a resumed numbered topic updates it in place.
+  , good = async name => { const t = session, msgs = t.msgs; if (!msgs.length) return say(T`还没有内容可存`)
+    const base = msgs[0].doc || here() || 'all/Chat', old = t.good
+    const title = name.replace(/[\r\n]+/g, ' ').trim() || t.title || firstLine(msgs.find(x => x.role === 'user')?.text) || titleOf(base)
+    try {
+      const path = await api.save(base, old === base || old.startsWith('/') ? '' : old, title, toMd(t))
+      if (t.msgs === msgs) { Object.assign(t, { good: path, source: '', title }); keep() }
+      archives.clear(); say(T`已存为 ${'chat/' + path + '.md'}`) }
+    catch (e) { say(T`保存失败: ${e.message}`) } }
 
-  , archiveOf = doc => { if (!archives.has(doc)) { archives.set(doc, null)
-    api.find(doc).then(r => { archives.set(doc, r && { ...r, msgs: r.msgs.map(x => ({ ...x, id: ++uid })) }); m.redraw() }).catch(() => {}) }
+  , archivesOf = doc => { if (!archives.has(doc)) { const rows = []; archives.set(doc, rows)
+    api.find(doc).then(found => { rows.push(...found); m.redraw() }).catch(() => { if (archives.get(doc) === rows) archives.delete(doc) }) }
     return archives.get(doc) }
 
-  , resume = a => { stash()
-    // An archive from a different directory is not a local save: >>good must pick a free filename.
-    reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.source ? '' : a.path, source: a.source }); regloss(a.msgs)
-    keep(); say(T`继续对话 · ${a.source || 'chat/' + a.path + '.md'}`); stick(); m.redraw() }
+  , resume = a => { const saved = chat.recent.find(x => a.source ? x.source === a.source : x.good === a.path)
+    if (saved) return swap(saved)
+    stash()
+    reset({ msgs: a.msgs.map(x => ({ ...x, id: ++uid })), injected: [...a.injected], good: a.source ? '' : a.path, source: a.source, title: a.title }); regloss(a.msgs)
+    keep(); say(T`继续对话 · ${a.title}`); stick(); m.redraw() }
 
   , pending = () => session.ask && `${session.ask.c.name} ${labelOf(session.ask.c.args)}`.trim()   // what waits for the reader's yes / no
 
@@ -158,13 +152,11 @@ export const
   , copyMine = () => { const rows = log()?.querySelectorAll('.msg.u')
     if (!rows?.length) return
     const text = Array.from(rows, el => el.textContent.trim()).join('\n---\n')
-    navigator.clipboard?.writeText(text).catch(() => {                // refused (no activation / focus): the old way
-      const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0'
-      document.body.append(t); t.select(); document.execCommand('copy'); t.remove() })
+    copyText(text)
     rows.forEach(el => ui.flash(el, 'copied', 500)) }
 
-  // `>>fold` holds Shift across input focus. Tapping a question releases it; repeating the command instead is Shift+C.
-  , foldCmd = () => {
+  // `>>shift` holds Shift across input focus. Tapping a question releases it; repeating the command instead is Shift+C.
+  , shiftCmd = () => {
     if (!chat.fold) { chat.fold = 'cmd'; return m.redraw() }
     copyMine()
     unfold() }
@@ -179,6 +171,7 @@ export const
     provider: '', folder: '', mdRoot: '',
     get setup() { return reader.settings }, set setup(v) { reader.settings = v },   // the settings dialog is the reader's; this part of it shows while it is open
     model: (left ? primary.chat.model : params.get('chat')) || models().find(x => x.id === prefs.model)?.id || models()[0]?.id || inf.MODELS[0].id,                                // ?chat=google/gemini-4-neon
+    commandsOpen: false,                                                     // folded command suggestions revealed until a new topic
     fold: false, hold: null, follow: { on: prefs.top == null },               // null is the saved tail, a number is a reading position
     input: '', get draft() { return prefs.draft }, set draft(v) { prefs.draft = v }, effort: null, prefix: null,           // draft: textarea text = pending messages split by \n---\n · effort: one-shot · prefix: >>md
     effortDefault: left ? primary.chat.effortDefault : localStorage['mdv.effort'] || null,                        // >>H with nothing after it
@@ -186,7 +179,7 @@ export const
     note: '', clock: null,                                                    // clock: ms since the running reply started (or how long the last one took)
     get recent() { return recent }, set recent(v) { recent = v }, topics: ui.menu() }   // recent topics (newest first, at most inf.RECENT) and their dropdown
 
-  , session = { msgs: [], injected: [...reader.pins], busy: null, queued: false, ask: null, good: '', source: '', autoed: new Set() }   // source: alternate archive it was resumed from · good: file saved by >>good
+  , session = { msgs: [], injected: [...reader.pins], busy: null, queued: false, ask: null, good: '', source: '', title: '', autoed: new Set() }
 
 
   // ---- the main session, loaded from the autosave ----
@@ -199,7 +192,7 @@ export const
   , preview = null   // the log and scrollTop before Shift, retained until scrolling input or restoration
   , cycle = { key: '', n: 0 }
 
-  if (!left) api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '', source: r.source }), regloss(r.msgs);
+  if (!left) api.restore().then(r => { if (r && !session.msgs.length) Object.assign(session, { msgs: r.msgs.map(x => ({ ...x, id: ++uid })), injected: r.injected, good: r.good || '', source: r.source || '', title: r.title || '' }), regloss(r.msgs);
     if (follow.on) stick(); else memo.hold(readingTop)
     ;
     m.redraw() })   // back where the log was left, or at its end (no top-level await: the reader mounts us as soon as this file has run)
@@ -207,8 +200,7 @@ export const
   // The log follows the bottom only while the reader is at the bottom: scrolling up lets go, coming back to the end (or sending) takes hold again.
   // Growth is followed by a ResizeObserver (Chat.oncreate) — after layout, before paint — so streaming text never jitters and never drags a reader who is browsing back.
   const follow = chat.follow
-  // A document that already has a saved session (>>good) shows it read-only above the live one; "(继续对话?)" on its divider replaces the live session with it
-  , archives = new Map()   // doc → {path, source?, msgs, injected} | null
+  , archives = new Map()   // doc → saved topics listed above the active transcript
 
   // The log's scroll position outlives the chat's remounts and a reload. The replies are laid out late (markdown, fonts), so a restored position is held for 1.5 s while the log grows
   // (Chat.oncreate's ResizeObserver re-applies it; those programmatic scrolls are not saved) and let go at the first wheel / touch / press.
@@ -260,7 +252,7 @@ export const
   const dispose = () => {
     life.abort(); session.busy?.abort(); session.busy = null; session.msgs = []
     clearTimeout(say.t); clearTimeout(memo.t) }
-  return { left, root, log, dispose, signal: life.signal, chat, session, prefs, follow, memo, models, configure, say, keep, keepSoon, here, add, shown, drop, stick, pauseFollow, nextId, pending, openSetup, foldCmd, holdMessage, revealMessage, cancelNut, clearTopic, swap, resume, archiveOf, good }
+  return { left, root, log, dispose, signal: life.signal, chat, session, prefs, follow, memo, models, configure, say, keep, keepSoon, here, add, shown, drop, stick, pauseFollow, nextId, pending, openSetup, shiftCmd, holdMessage, revealMessage, cancelNut, clearTopic, swap, resume, archivesOf, good }
 }
 
 const

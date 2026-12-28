@@ -18,7 +18,7 @@ const
   view: () => m('.chat-setup', [
     m('label', 'token', m('input.secret', { type: 'text', name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,     // no <form>/password field: Chrome would offer to save a "password"
       placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : T`OpenRouter / ZenMux token · Magpie本机`, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
-    m('.det', T`话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md`),
+    m('.det', T`用 >>good [标题] 为文章保存多段对话`),
     m('.row.links', TRY.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon }), label()]))),
     m('.row', [
       m('button', { onclick: async () => { try { chat.folder = await api.pickFolder()
@@ -34,7 +34,7 @@ const
 export const
   va‍‍rs = 'fn'
 , createView = (lane) => {
-  const { left, root, log, chat, session, follow, memo, shown, drop, say, stick, pauseFollow, models, pending, holdMessage, revealMessage, cancelNut, clearTopic, swap, archiveOf, resume } = lane
+  const { left, root, log, chat, session, follow, memo, shown, drop, say, stick, pauseFollow, models, pending, holdMessage, revealMessage, cancelNut, clearTopic, swap, archivesOf, resume } = lane
   const sendFollowing = text => { stick(); return run.sendNext(text) }
   const run = createRun(lane, sendFollowing), cmds = createCmds(lane, { sendNext: sendFollowing })
   const { subtitleOf, edit } = run, { commands, picks, submit } = cmds
@@ -62,7 +62,7 @@ export const
     onmousedown: e => { if (!chat.fold) return; e.preventDefault(); e.redraw = false   // no edit focus; Shift holds the row until keyup
       if (chat.fold === true) holdMessage(e.currentTarget) },
     onclick: e => { if (chat.fold === 'cmd') { e.preventDefault(); revealMessage(e.currentTarget) } } }
-  const User = { view: ({ attrs: { i, msg, ro } }) => ro ? m('.msg.u.ro', { ...pickMessage, ondblclick: e => copyAll(e, msg.text) }, msg.text) : m('.msg.u', {
+  const User = { view: ({ attrs: { i, msg } }) => m('.msg.u', {
     ...pickMessage,
     oncreate: ({ dom }) => { dom.contentEditable = 'plaintext-only'   // not an attr: Mithril would rewrite the content on redraw, eating the edit
       if (!msg.slideIn) return
@@ -115,25 +115,31 @@ export const
     const end = ps.findLastIndex(s => s.text != null && s.text.trim())            // the reply's last piece of prose: its last paragraph holds the quick replies (pyexpander.js)
     let left = msg.shown ?? Infinity
     const typing = left !== Infinity    // the typewriter (chat-run.js): how many more characters of prose may show; a tool block comes out once the prose before it has
+    const live = typing || msg.live      // the reply still streams with reduced motion (no typewriter)
     const out = ps.flatMap((s, i) => { if (s.text == null) return s.kind === 'tool' && left >= 0 ? [Call(msg, s.json, ps.find(x => x.kind === 'result' && x.json.id === s.json.id)?.json, state)] : []
-      const shown = s.text.slice(0, Math.max(0, left)), done = typing && left >= s.text.length && i < ps.length - 1; left -= s.text.length   // done: all of it is out and a tool call follows, so it is final while the run goes on
+      const shown = s.text.slice(0, Math.max(0, left)), done = left >= s.text.length && i < ps.length - 1; left -= s.text.length   // done: all of it is out and a tool call follows, so it is final while the run goes on
       return shown.trim() ? [m('.msg.a', { key: 'a' + i, class: cx(typing && 'writing', i === end && 'end'), 'data-doc': msg.doc, ondblclick: e => { const el = e.currentTarget
         copyAll(e, s.text.trim())
-        showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: typing && !done })))] : [] })   // data-doc: where its anchors point
+        showAnchors(el) } }, m('.body', m(MdView, { src: withAnchors(shown), live: live && !done, figureMs: inf.timing.ANCHOR_MS })))] : [] })   // data-doc: where its anchors point
     return th.length || out.length || !msg.live ? th.concat(out) : [m('.msg.a', { key: 'typing' }, m('.body', m('.typing', '…')))] } }
 
-  , Topics = t => { const label = t.good ? '★ ' + (t.good[0] === '/' ? reader.root + t.good.slice(1) : 'chat/' + t.good) + '.md' : t.msgs.length ? T`话题` + ' · ' + T`未保存` : T`话题`
+  , Topics = t => { const label = t.good || t.source ? '★ ' + (t.title || titleOf(t.good)) : t.msgs.length ? T`话题` + ' · ' + T`未保存` : T`话题`
     return m('.ttlw', [chat.topics.dropdown({ items: chat.recent, pick: swap, hover, empty: m('.none', T`还没有存档的话题` + ' · ' + T`Ctrl J 新建`),
         title: T`最近话题` + ' · ' + (t.good ? T`Ctrl J 新建` : T`只有 >>good 才会存成文件`), label: [label, chat.recent.length > 0 && m('i.n', chat.recent.length)],
         row: (s, at) => m('button.res', { key: s.at, title: s.good ? '★ ' + s.good : '', ...at }, [m('.rt', (s.good ? '★ ' : '') + s.title, m('span.rc', when(s.at) + ' · ' + s.n)), s.snip && m('.rs', s.snip)]) }),
       m('button.new', { title: T`新建话题 (Ctrl+J)`, onclick: clearTopic }, '+')]) }
 
-  , Archive = doc => { const a = archiveOf(doc); if (!a || (a.source ? session.source === a.source : session.good === a.path)) return null
-    const banner = key => m('.at', { key }, [m('span', titleOf(doc) + ' · ' + T`旧话题只读`),
-        m('button', { title: a.source || 'chat/' + a.path + '.md', onclick: () => resume(a) }, T`(继续对话?)`)])
-    return m('.arch', { key: 'arch' }, [banner('arch-top'),
-      ...a.msgs.map(x => x.role === 'user' ? m(User, { key: x.id, msg: x, ro: true }) : m(Assistant, { key: x.id, msg: x })),
-      banner('arch-bottom')]) }
+  , Archives = doc => { const topics = archivesOf(doc), first = topics[0]
+    if (topics.length === 1 && first.legacy) {
+      if (session.source === first.source) return []
+      const banner = key => m('.at', { key }, m('span', titleOf(doc) + ' · ' + T`旧话题只读`),
+        m('button', { type: 'button', title: first.file, onclick: () => resume(first) }, T`(继续对话?)`))
+      return [m('.arch', { key: first.file }, [banner('top'), ...first.msgs.map((msg, i) => msg.role === 'user'
+        ? m('.msg.u.ro', { key: i, ...pickMessage, ondblclick: e => copyAll(e, msg.text) }, msg.text)
+        : m(Assistant, { key: i, msg })), banner('bottom')])] }
+    return topics.map(a => m('.at', { key: 'archive:' + a.file },
+      m('button', { type: 'button', title: a.file, disabled: a.source ? session.source === a.source : session.good === a.path, onclick: () => resume(a) },
+        m('span', a.title), m('small', a.duration)))) }
 
   , Changes = () => { const fs = Object.entries(changes.files), { add, del } = totals(); if (!fs.length) return [null, null]
     const undo = f => revert(f).catch(e => say(T`撤回失败: ${e.message}`))
@@ -154,7 +160,7 @@ export const
       if (!left && !chatDoc()) return null
       const doc = lane.here()                                   // (the reader is about to remove the Host)
       const t = session, d = chat.draft
-      const [chip, panel] = Changes(), arch = !left && Archive(doc)
+      const [chip, panel] = Changes(), arch = left ? [] : Archives(doc)
       let at = ''                                                                   // the session spans documents: a divider where the open one changes
       const rows = t.msgs.flatMap((x, i) => { const sep = x.doc && x.doc !== at ? (at = x.doc, [m('.at', { key: 'at' + x.id, onclick: () => reader.open(x.doc) }, m('span', titleOf(x.doc)))]) : []
         return [...sep, x.role === 'user' ? m(User, { key: x.id, i, msg: x }) : m(Assistant, { key: x.id, msg: x })] })
@@ -177,7 +183,7 @@ export const
         m('.log.scroll', { class: t.msgs.length ? 'has' : '', ...ui.scrollArea(memo), ondblclick: rowOf, onwheel: free, ontouchstart: free, onpointerdown: free }, m('.doc', [                                  // the same scroll area as the document panes: native scroll + elastic overscroll
           arch,
           Context(doc),
-          !t.msgs.length && !arch && m('.hint', { key: 'hint' }, T`问点什么。三击Tab拉开导航 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文`),
+          !t.msgs.length && !arch.length && m('.hint', { key: 'hint' }, T`问点什么。三击Tab拉开导航 · 选中原文双击 Ctrl+C 引用 · Ctrl+悬停 固定为上文`),
           rows,
           m('i.caret', { key: 'caret', oncreate: v => place(v.dom), onupdate: v => place(v.dom) })].flat().filter(Boolean))),
         m('.foot', [

@@ -19,7 +19,7 @@ key	disp	lit
 0eikwrp	Reading progress cleared	已清除阅读进度
 0xiqkq9	Expected reading time	预期阅读耗时
 0g1w0mt	Auto-send prompt on each new doc (uses open doc context)	打开新文档时自动发送的提示词(基于当前上文)
-1rjau20	Save topic to chat/category/doc.md · >>good name: into the all category of the docs	把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类
+0wxt8vl	Save to chat/category/article-N.md · >>good title: set the first-line title	把对话存到 chat/分类/文章-N.md · >>good 标题: 设置首行标题
 1xdosxi	Saved prompt	您定义的任务
 0vcbbsh	Continue	继续
 1jen0mt	Generate a list of Nutshell questions	生成一些nutshell问题列表
@@ -42,7 +42,7 @@ key	disp	lit
 0m1u2ai	Mock mode ready	mock 模式已就绪
 1xvdf3p	Token saved	已保存 token
 1vmubx9	Settings	设置
-0e4ldaa	Topics save only via >>good to chat/<category>/<name>.md	话题只在 >>good 时存为 Chat文件夹/:分类/:内容名.md
+1d5p63y	Use >>good [title] to save multiple conversations for an article	用 >>good [标题] 为文章保存多段对话
 1shq75p	Folder access requires a Chromium browser	此浏览器不能打开文件夹(需要 Chromium)
 0due8f2	Open local folder…	打开 chat 文件夹…
 12pbnrf	Try mock mode	用 mock 试试
@@ -67,7 +67,6 @@ key	disp	lit
 0fmarj0	Topic filed away · click the title (top left) to switch back	话题已存档 · 点左上角切回
 0x441ai	Switched to topic · {}	切到话题 · {}
 0rkb9lh	Saved as {}	已存为 {}
-1aszv5b	A document of that name exists: {}	已有同名文档: {}
 0ihneth	New topic (Ctrl+J)	新建话题 (Ctrl+J)
 0hko0y8	Configured ({}) · leave blank to keep	已配置 ({}) · 留空保持不变
 10aev35	Clear token	清除 token
@@ -130,6 +129,7 @@ key	disp	lit
 11488it	Chinese reader	中文读者
 0qn196i	NUSH: open each Nutshell term once / fold open terms	展开全篇的 Nutshell 词（每词一次） / 折叠已展开的词
 1kvae0t	Copy all my messages and unfold	复制我的全部消息并展开
+157lbjq	Show remaining commands · resets after Ctrl+J	展开其余命令 · Ctrl+J 后重置
 1amutlw	Fold replies · then tap one of your messages	折叠回复 · 再点一条自己的消息
 0wfnnxi	Theme	主题
 1n5492c	bright-white	亮白
@@ -142,3 +142,6 @@ key	disp	lit
 0w7ylyc	osaka-jade	翡翠
 010zrda	rice-dark	宣墨
 05c09ia	Refresh this article and the index	更新本篇和目录缓存
+1lwc71g	This article	本文
+15hg3om	Copy as Nutshell links	复制果壳格式
+02zaaqj	Copy link	复制链接

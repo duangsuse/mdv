@@ -102,14 +102,14 @@ export const
       + 'Line mode (like ripgrep), on when regex, literal, path, glob, ignoreCase or context is given: every matching line as "分类/文.md:N: text" (context lines "分类/文.md-N- text", groups split by "--"); N works for read offset / edit line / #L links.',
     run: a => {                                                                    // the Ctrl K box, same lookup and same facts per hit
       if (a.regex || a.literal || a.path != null || a.glob || a.ignoreCase != null || a.context != null) return lines(a)
-      let q = a.pattern.trimStart(); const { lookup, quotedBy } = reader
+      let q = a.pattern.trimStart(); const { lookup, quotedBy, quotes, quoter } = reader
       if (/^##\S+$/.test(q) && lookup(q).cats.some(x => x.cat.toLowerCase() === q.slice(2).split(':')[0].toLowerCase())) q += ' '   // "##pin" alone: that folder's documents
       const r = lookup(q)
       if (r.cats) return r.cats.map(x => '##' + x.cat + ' · ' + (x.what === 'pinned' ? x.n + ' pinned' : x.what === 'quoted' ? 'documents quoted by others' : x.what === 'updated' ? 'documents with an update time (#dt:YYYYMMDD)' : x.what === 'sections' ? 'heading names (##sec words → 分类/文.md#标题, for [:词](…) links)' : x.n + ' docs')).join('\n') || 'no matches'
       if (/^##sec\b/i.test(q)) return r.hits.flatMap(h => h.heads.map(x => h.k + '.md#' + x)).slice(0, 60).join('\n') || 'no matches'    // the sections a [:词](分类/文.md#标题) can open
       const xref = /^##xref\b/i.test(q)
       const flags = k => [k === reader.left && 'open', reader.pins.includes(k) && 'pinned', reader.progress(k) > 1 && 'read ' + reader.progress(k) + '%', quotedBy(k).length && 'quoted by ' + quotedBy(k).length, reader.dtOf(k) && 'updated ' + reader.dtOf(k)].filter(Boolean)
-      const snipOf = h => xref && !h.w ? '← ' + quotedBy(h.k).length + ' · ' + quotedBy(h.k).join(' · ') : h.snip
+      const snipOf = h => xref && !h.w ? '← ' + quotes(h.k).length + ' · ' + quotes(h.k).map(x => quoter(x, h.k, (k, self) => self ? 'itself' : k)).join(' · ') : h.snip
       return r.hits.map(h => h.k + '.md' + (flags(h.k).length ? ' [' + flags(h.k).join(', ') + ']' : '') + (snipOf(h) ? ': ' + snipOf(h) : '')).concat(r.more ? `… ${r.more} more` : []).join('\n') || 'no matches' } },
   { name: 'read', args: 'path offset?:integer limit?:integer', desc: { path: '分类/文.md', offset: '1-based start line', limit: 'Max lines (e.g. 1 for header tags)' }, at: 'doc',
     description: `Read a document (分类/文.md) not already in # DOC. Returns up to ${inf.MAX_READ} chars; use offset (1-based line) and limit (max lines) for partial reads.`,

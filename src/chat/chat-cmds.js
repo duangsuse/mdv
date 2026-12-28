@@ -7,24 +7,25 @@ import { api } from './chat-api.js'
 export const
   va‍rs = 'fn'
 , createCmds = (lane, { sendNext }) => {
-  const { left, signal, chat, session, prefs, models, say, here, add, shown, pending, good, openSetup, foldCmd, archiveOf } = lane
+  const { left, signal, chat, session, prefs, models, say, here, add, shown, pending, good, openSetup, shiftCmd } = lane
   // ">>N" (0-10): the first N results of the search box's query (the one typed now, or the last one it was left with);
   // with no query, the documents opened from search, then history. Never one that is already context (the open one, a pinned one, an earlier >>N).
   const fresh = keys => keys.filter((k, i, a) => a.indexOf(k) === i && !shown(here()).includes(k))
   , pick = n => fresh(reader.candidates()).slice(0, n)
   , prompts = () => prefs.prompts.length ? prefs.prompts : [T`继续`, T`生成一些nutshell问题列表`]
 
-  , commands = v => { const own = Object.entries(CMDS).find(([k, c]) => c.sub && v.startsWith('>>' + k))
-    return own ? own[1].sub() : ORDER[coarse.matches ? 'touch' : 'keys'].flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
+  , order = () => ORDER[coarse.matches ? 'touch' : 'keys'][chat.commandsOpen ? 'open' : 'folded']
+  , commands = v => { const keys = order(), own = keys.find(k => CMDS[k].sub && v.startsWith('>>' + k))
+    return own ? CMDS[own].sub() : keys.flatMap(k => [...CMDS[k].taps?.() ?? [], ...CMDS[k].typed ? [CMDS[k].typed] : []]) }
 
-  , picks = () => Object.values(CMDS).flatMap(c => [...c.taps?.().map(r => r[0]) ?? [], ...c.sub?.().map(r => r[0]) ?? [], ...c.also ?? []])   // what a datalist pick submits at once
+  , picks = () => order().flatMap(k => { const c = CMDS[k]; return [...c.taps?.().map(r => r[0]) ?? [], ...c.sub?.().map(r => r[0]) ?? [], ...c.also ?? []] })   // what a datalist pick submits at once
 
   , submit = async () => {
     if (chat.nutAsk) { const a = chat.nutAsk, v = chat.input.trim()
       chat.nutAsk = null
       chat.input = ''
       return a.ok(v) }      // the hint for the right-clicked Nutshell link
-    if (/^>>\s*fold$/.test(chat.input.trim())) { chat.input = ''; return foldCmd() }   // synchronous: the clipboard write needs the Enter keypress' user activation, which `await` below can outlive
+    if (/^>>\s*shift$/.test(chat.input.trim())) { chat.input = ''; return shiftCmd() }   // synchronous: the clipboard write needs the Enter keypress' user activation, which `await` below can outlive
     await api.ensure()
     if (signal.aborted) return
     reader.rescan().catch(() => {})                                   // (permission asked on this keypress) the folder may have become readable
@@ -62,7 +63,8 @@ export const
     urgent: { taps: () => [...pending() ? [['>>y', T`全部批准` + ' · ' + pending()], ['>>n', T`全部拒绝` + ' · ' + pending()]] : [], ...session.busy && coarse.matches ? [STOP()] : []],   // always first (>>stop on touch too; a keyboard has it last: stop)
       is: /^stop$/, run: () => { if (!session.busy) return say(T`没有在生成`); session.busy.abort(); session.queued = false; say(T`已停止生成`) } },
     stop: { taps: () => session.busy && !coarse.matches ? [STOP()] : [] },   // keyboard: the very last row
-    fold: { is: /^fold$/, taps: () => session.msgs.length || (!left && archiveOf(here())?.msgs.length) ? [['>>fold', chat.fold ? T`复制我的全部消息并展开` : T`折叠回复 · 再点一条自己的消息`]] : [], run: foldCmd },
+    unfold: { is: /^unfold$/, taps: () => [['>>unfold', T`展开其余命令 · Ctrl+J 后重置`]], run: () => { chat.commandsOpen = true; m.redraw() } },
+    shift: { is: /^shift$/, taps: () => [['>>shift', chat.fold ? T`复制我的全部消息并展开` : T`折叠回复 · 再点一条自己的消息`]], run: shiftCmd },
     prompt: { taps: () => prompts().map(s => ['>>' + s, T`您定义的任务`]) },
     sw: { is: /^sw$/, taps: () => models().map(x => ['>>sw ' + x.short, T`问问 ${x.id}`]), sub: () => models().map(x => ['>>sw ' + x.short, x.id]),   // each command is one help line; its arguments only show once you type it
       run: k => { if (!k) return say(T`当前: ${chat.model} · 可选: ${models().map(y => y.short).join(' ')}`)
@@ -72,7 +74,7 @@ export const
             mod = pre } else { mod = { id: k, short: k.split('/').pop() }
             prefs.models = { ...prefs.models, add: [...prefs.models.add, mod] } } }
         chat.model = prefs.model = mod.id; say(T`模型: ${mod.id}`) } },
-    good: { is: /^good$/, taps: () => [['>>good', T`把这段会话存成 chat/分类/文.md · >>good 名: 存进文集的 all 分类`]], run: name => good(name) },
+    good: { is: /^good$/, taps: () => [['>>good', T`把对话存到 chat/分类/文章-N.md · >>good 标题: 设置首行标题`]], run: good },
     set: { is: /^set(up)?$/, taps: () => [['>>set', T`Chat 设置 (token / 文件夹 / mdRoot)`]], run: () => openSetup() },
     N: { is: /^(10|\d)$/, taps: () => [['>>3', T`0-10 = 注入搜索结果前 N 篇 · 试试 Ctrl+悬停 文档`]], also: ['>>0', '>>1', '>>2'],
       run: (arg, w, d) => { const keys = pick(+w)
@@ -96,8 +98,12 @@ export const
         prefs.models = { add: prefs.models.add.filter(y => y.id !== mod.id), rm: inf.MODELS.some(y => y.id === mod.id) ? [...new Set([...prefs.models.rm, mod.id])] : prefs.models.rm }
         say(T`已删除模型: ${mod.id}`) } } }
 
-  // Touch has no typing: what is one tap away comes first — your prompts, then the models, then the one-tap commands, the typed ones last. A keyboard reaches the commands by typing, so there the prompts are last.
-  , ORDER = { touch: ['urgent', 'prompt', 'sw', 'good', 'set', 'N', 'M', 'fold', 'md', 'rm'], keys: ['urgent', 'set', 'rm', 'M', 'N', 'fold', 'md', 'good', 'sw', 'prompt', 'stop'] }
+  // Fold the advanced desktop suggestions, and on touch hide model choices and the commands below >>good.
+  , BASIC = ['good', 'sw', 'prompt', 'stop']
+  , TOUCH_HEAD = ['urgent', 'prompt', 'shift', 'set']
+  , ORDER = {
+    keys: { folded: ['unfold', ...BASIC], open: ['urgent', 'set', 'rm', 'M', 'N', 'shift', 'md', ...BASIC] },
+    touch: { folded: [...TOUCH_HEAD, 'unfold', 'good'], open: [...TOUCH_HEAD, 'sw', 'good', 'N', 'M', 'md', 'rm'] } }
 
   return { submit, commands, picks, wireCmds }
 }

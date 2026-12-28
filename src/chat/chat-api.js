@@ -4,8 +4,7 @@
 // from the test kit's canned replies instead (mock.js: the same events, so the same loop runs it).
 
 import { sh, kv, folderPath, githubRoot } from '../io/sh.js'
-import { reEsc } from '../util.js'
-import { inf, reader } from '../kit.js'
+import { inf, reader, readTextLabel } from '../kit.js'
 
 export const
   va‍rs = 'fn'
@@ -68,18 +67,34 @@ const
 
 , levelOf = effort => effort && (effort === 'max' ? 'xhigh' : effort)
 
-, localTopic = async (dir, cat, re) => { let best, seq = -1
-  for (const file of await sh.ls(dir + cat, false)) { const match = re.exec(file); if (!match) continue
-    const n = +(match[1] || 1); if (n > seq) { best = file; seq = n } }
-  if (!best) return null
-  const path = cat + '/' + best.slice(0, -3), { text } = await sh.read(dir + path + '.md', false)
-  return text == null ? null : { path, ...fromMd(text) } }
+, siteChat = () => { if (sameFolder) return chatDir
+  const root = reader.root
+  return (root === githubRoot(root) ? root : root.replace(/[^/]+\/$/, '')) + defaultChat }
 
-// A site cannot be listed, so probe 文.md, 文-2.md, … (as >>good numbers them), up to the first gap.
-, siteTopic = async (dir, doc) => { let found = null
-  for (let n = 1; n < 50; n++) { const path = doc + (n > 1 ? '-' + n : ''), text = await sh.site(dir + path + '.md')
-    if (text == null) break; found = { path, text } }
-  try { return found && { path: found.path, ...fromMd(found.text) } } catch { return null } }
+, topicText = async (dir, site, path) => { const file = path + '.md'
+  return (await sh.read(dir + file, false)).text ?? sh.site(site + file) }
+
+// The first missing number ends the list and is also the filename for the next save.
+, scanTopics = async (dir, site, doc, visit) => {
+  for (let n = 1; ; n++) {
+    const path = `${doc}-${n}`, text = await topicText(dir, site, path)
+    if (text == null) return path
+    visit?.(path, text) } }
+
+, readTopic = (text, dir, doc, path, alternate) => {
+  if (text == null) return null
+  const file = dir + path + '.md', legacy = path === doc
+  // The marker disambiguates titles that look like turns; also accept numbered files with a plain title above the transcript.
+  const head = /^([^\r\n]+)\r?\n<!-- chat -->\r?\n/.exec(text) ?? (!legacy && !/^(?:>>(?: |\r?\n)|<!-- )/.test(text) && /^([^\r\n]+)\r?\n(?:\r?\n)*(?=>>[ \r\n]|<!-- (?:doc|injected): )/.exec(text))
+  const t = fromMd((head ? text.slice(head[0].length) : text).replace(/\r\n/g, '\n'))
+  if (!t.msgs.length) return null
+  for (const x of t.msgs) x.doc ||= doc
+  return { ...t, path, file, legacy, source: alternate || legacy ? file : '', title: head?.[1] || t.msgs[0].text.split('\n', 1)[0],
+    duration: readTextLabel(t.msgs.map(x => x.role === 'assistant' ? x.text.replace(inf.FENCE, '') : x.text).join('\n')) } }
+
+, numberedTopics = async (dir, site, doc, alternate) => { const rows = []
+  await scanTopics(dir, site, doc, (path, text) => { const row = readTopic(text, dir, doc, path, alternate); if (row) rows.push(row) })
+  return rows }
 
 // What the model sees of the earlier tool rounds (a round = an assistant message with calls + their results). Only a copy is changed — the transcript and the saved session keep everything.
 // The newest KEEP rounds stay whole; the older ones are shrunk in steps of STEP rounds (the request prefix then changes only every STEP rounds, which keeps the provider's prompt cache).
@@ -156,22 +171,21 @@ export const
   // The recent topics (the 8 most recently left sessions, newest first): one list per docs root in IndexedDB. Not files; >>good makes a file.
   recents: async () => (await kv.get('sessions:' + reader.root)) ?? [],
   setRecents: list => kv.set('sessions:' + reader.root, list),
-  // >>good: the session becomes a markdown file in the folder (chat/<path>.md). Until then it only lives in this page (and the autosave below)
-  async save(path, t) { await sh.set(defaultChat + path + '.md', toMd(t)) },
-  // Try ?mdChat= first (folder overlay, then site), then the opened folder's chat/, then the site's chat/ beside the docs root.
+  async save(doc, path, title, md) {
+    path ||= await scanTopics(defaultChat, siteChat(), doc)
+    await sh.set(defaultChat + path + '.md', `${title}\n<!-- chat -->\n\n${md}`)
+    return path },
   async find(doc) {
-    const i = doc.indexOf('/'), cat = doc.slice(0, i), re = new RegExp('^' + reEsc(doc.slice(i + 1)) + '(?:-(\\d+))?\\.md$')
-    if (chatDir) {
-      const topic = await localTopic(chatDir, cat, re) ?? await siteTopic(chatDir, doc)
-      if (topic) { if (!sameFolder) topic.source = chatDir + topic.path + '.md'; return topic } }
-    if (!sameFolder) { const topic = await localTopic(defaultChat, cat, re); if (topic) return topic }
-    const root = reader.root, beside = (root === githubRoot(root) ? root : root.replace(/[^/]+\/$/, '')) + defaultChat
-    return chatDir === beside ? null : siteTopic(beside, doc) },
-  exists: async path => (await sh.read(defaultChat + path + '.md', false)).text != null,
+    const site = siteChat(), extra = chatDir && chatDir !== site
+    const [normal, alternate] = await Promise.all([numberedTopics(defaultChat, site, doc), extra ? numberedTopics(chatDir, chatDir, doc, true) : []])
+    const legacy = (extra && readTopic(await topicText(chatDir, chatDir, doc), chatDir, doc, doc, true))
+      || readTopic(await topicText(defaultChat, site, doc), defaultChat, doc, doc)
+    if (legacy) alternate.unshift(legacy)
+    return alternate.concat(normal) },
   // the live session survives a reload, in IndexedDB (localStorage's 5 MB filled up silently; an old localStorage copy moves over once). Not a file; nothing else reads it.
   // keep → true when it was stored for real
-  keep: t => { localStorage.removeItem(inf.ls); return kv.set(inf.ls, t ? { md: toMd(t), good: t.good || '', source: t.source } : null) },
+  keep: t => { localStorage.removeItem(inf.ls); return kv.set(inf.ls, t ? { md: toMd(t), good: t.good, source: t.source, title: t.title } : null) },
   async restore() { let j = await kv.get(inf.ls)
     if (j == null) { try { j = JSON.parse(localStorage[inf.ls]) } catch {}; if (j && await kv.set(inf.ls, j)) localStorage.removeItem(inf.ls) }
-    try { return j && { ...fromMd(j.md), good: j.good, source: j.source } } catch { return null } },
+    try { return j && { ...fromMd(j.md), good: j.good, source: j.source, title: j.title } } catch { return null } },
 }

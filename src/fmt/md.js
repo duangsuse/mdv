@@ -23,36 +23,6 @@ export const
 , IcoChev = () => m('svg.q-ico.q-chev', { viewBox: '0 0 24 24' },
   m('path', { d: 'M7 10l5 5 5-5', fill: 'none', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }))
 
-, MdView = {
-  view: v => m('article.md', {
-    oncreate: x => cfg.mark?.(x.dom, v.attrs.src), onupdate: x => cfg.mark?.(x.dom, v.attrs.src),
-    onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
-    oncontextmenu(e) { e.redraw = false; cfg.nutContext?.(e, v.attrs.src) },
-    onpointerover(e) { e.redraw = false
-      const a = e.pointerType === 'mouse' && e.target.closest('a.nut:is([data-nut],[data-ref]):not([data-ask])')
-      if (a && !a.contains(e.relatedTarget) && !(v.attrs.live && typed(a))) cfg.peek?.(a, v.attrs.src) },
-    onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
-      const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(v.attrs.live && typed(nut))) cfg.expand?.(nut, v.attrs.src, e); return }
-      const go = e.target.closest('a[data-go]')
-      if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`)
-        if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' })
-          to.classList.add('hit')
-          to.addEventListener('animationend', () => to.classList.remove('hit'), { once: true }) }
-        return }
-      const img = e.target.closest('img')
-      if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a'))
-        return cfg.zoom?.(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
-      const fig = e.target.closest('div.fig.mermaid')?.querySelector('svg'); if (fig && getSelection().isCollapsed) return cfg.zoom?.([{ html: fig.outerHTML, alt: '' }], 0)   // a diagram: the same lightbox (zoom / pan)
-      const code = e.target.closest('code[data-doc]'); if (code && getSelection().isCollapsed) return cfg.open?.(code.dataset.doc)
-      const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
-      const a = e.target.closest('a[data-q]'); if (!a) return
-      e.preventDefault(); const id = a.dataset.q
-      if (cfg.docOf(id)) cfg.openq?.(id)
-    },
-  }, (v.attrs.live ? segmentsOf : segments)(v.attrs.src).map(s =>      // live: a reply still being typed, every frame a new string: not worth remembering
-    s.quote ? m(Quote, { ...s.quote, tldr: v.attrs.tldr, live: v.attrs.live }) : m(Html, { html: v.attrs.live ? renderNow(s.md, true) : render(s.md), live: v.attrs.live }))),
-}
-
 const
   va‍‍rs = 'view'
 , IcoQuote = () => m('svg.q-ico', { viewBox: '0 0 24 24' },
@@ -69,14 +39,14 @@ const
   onbeforeupdate: (v, old) => { if (v.attrs.body !== old.attrs.body) old.dom.querySelectorAll('.nut-box').forEach(dropBox) },
   onremove(v) { v.state.ro?.disconnect(); if (v.state.folded) { folded.delete(v.state); m.redraw() } },
   view(v) {
-    const { title, body, tldr, live } = v.attrs, s = v.state
+    const { title, body, tldr, live, scan } = v.attrs, s = v.state
     const clamped = s.overflow && !s.expanded, hid = tldr && s.long && !s.expanded
     return m('blockquote.tgq', {
       class: (s.overflow ? 'expandable ' : '') + (clamped ? 'collapsed' : s.overflow ? 'expanded' : '') + (hid ? ' tldr-hidden' : '') + (s.long && !s.expanded ? ' fold' : ''),
       onclick(e) { e.redraw = false; if (e.target.closest('a, video, .nut-box')) return; if (s.overflow && (clamped || getSelection().isCollapsed)) toggle(v) },
     }, [
       title && m('.q-title', title),
-      m('.q-body', { oncreate: fill, onupdate: fill }, m.trust(live ? renderNow(body, true) : render(body))),
+      m('.q-body', { oncreate: fill, onupdate: fill }, m.trust(live ? renderMd(body, true, words, scan) : render(body))),
       s.overflow ? IcoChev() : IcoQuote(),
     ])
   },
@@ -133,11 +103,23 @@ export const
 
 const
   va‍‍‍‍rs = 'fn'
+, watchFigures = ({ attrs: { live, figureMs }, state: s }) => {
+  if (live && figureMs) {
+    s.figureTimer ??= setInterval(() => {
+      if (s.src === s.scanned) return
+      s.scanFigures = true; m.redraw()
+    }, figureMs)
+  } else if (s.figureTimer != null) {
+    clearInterval(s.figureTimer); delete s.figureTimer
+    s.scanFigures = false
+  }
+}
+
 , nut = (c, attr, v, t) => c == '::' ? `<a class="nut emb" data-embed="1" role="button" tabindex="0">\\(ツ)&gt; ${t}</a>` : `<a class="nut" data-${attr}="${v}" role="button" tabindex="0">${t}</a>`   // `[:词]` · `[::词]` (c = the colons)
 , words = s => !cfg.words ? s : s.split(/(<a [^>]*>[^<]*<\/a>)/).map((p, i) => i % 2 ? p : p.replace(cfg.words, (all, g) => nut(':', 'ref', esc(typeof g == 'string' ? g : all), all))).join('')   // never inside a link already made
 
-, renderMd = (md, typing, gloss) => { live = !!typing; tex.length = 0; quotes.length = 0
-  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)), gloss)))) } finally { live = false } }
+, renderMd = (md, typing, gloss, scan) => { live = !!typing; scanFigures = !live || scan; tex.length = 0; quotes.length = 0
+  try { return sanitize(unparkTex(docs(tags(unpark(qd(md)), gloss)))) } finally { live = false; scanFigures = false } }
 
 , tags = (html, gloss = s => s) => { // hashtag pills, but never inside <code>/<pre>/<a>
   let skip = 0
@@ -169,8 +151,8 @@ const
 , katex = () => (make.k ??= (sheet(...CDN.katexCss), script(...CDN.katex).then(() => window.katex)))
 
 , fig = (kind, code, tag = 'div') => {
-  const key = kind + '\0' + code
-  if (!live && !figs.has(key)) figs.set(key, { kind, code, tag, cache: new Map() })   // don't render half-written replies
+  if (scanFigures) { const key = kind + '\0' + code
+    if (!figs.has(key)) figs.set(key, { kind, code, tag, cache: new Map() }) }   // live: only at a scan; quikdown calls fence only for closed blocks
   return tag == 'div' ? `<div class="fig ${kind}" data-fig="${kind}"><pre><code>${esc(code)}</code></pre></div>` : `<span class="fig ${kind}" data-fig="${kind}">${esc(code)}</span>`
 }
 
@@ -289,7 +271,8 @@ const
     x = after }
   while (x) { const after = x.nextSibling; if (!x.matches?.('.nut-box, .nut-rest')) x.remove(); x = after } }
 
-, same = (x, y) => x.matches?.('a.nut') && y.matches?.('a.nut') && x.dataset.ref === y.dataset.ref && x.dataset.nut === y.dataset.nut && x.firstChild?.data === y.textContent   // a link pyexpander has marked (❓ ❗ open seen) is the same link
+, same = (x, y) => x._fig && x.nodeName === y.nodeName && x.classList.contains('done') && x._fig.kind === y.dataset.fig && x._fig.code === y.textContent   // keep rendered MathML / SVG when the reply grows
+  || x.matches?.('a.nut') && y.matches?.('a.nut') && x.dataset.ref === y.dataset.ref && x.dataset.nut === y.dataset.nut && x.firstChild?.data === y.textContent   // a link pyexpander has marked (❓ ❗ open seen) is the same link
 
 , attrsOf = (x, y) => { for (const n of x.getAttributeNames()) if (!y.hasAttribute(n)) x.removeAttribute(n)
   for (const n of y.getAttributeNames()) if (x.getAttribute(n) !== y.getAttribute(n)) x.setAttribute(n, y.getAttribute(n)) }
@@ -334,7 +317,47 @@ const
 }
 
 export const
-  va‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍rs = 'view'
+, MdView = {
+  oncreate: watchFigures, onupdate: watchFigures,
+  onremove: ({ state }) => clearInterval(state.figureTimer),
+  view(v) {
+    const { src, live, tldr } = v.attrs, s = v.state
+    const scan = live && s.scanFigures
+    s.src = src
+    if (scan) { s.scanFigures = false; s.scanned = src }
+    return m('article.md', {
+      oncreate: x => cfg.mark?.(x.dom, src), onupdate: x => cfg.mark?.(x.dom, src),
+      onkeydown(e) { if (e.key === 'Enter' && e.target.matches?.('a.nut')) e.target.click() },
+      oncontextmenu(e) { e.redraw = false; cfg.nutContext?.(e, src) },
+      onpointerover(e) { e.redraw = false
+        const a = e.pointerType === 'mouse' && e.target.closest('a.nut:is([data-nut],[data-ref]):not([data-ask])')
+        if (a && !a.contains(e.relatedTarget) && !(live && typed(a))) cfg.peek?.(a, src) },
+      onclick(e) { // delegated: #q:ID pill → open that doc (nothing when not collected) · `xx.md` code → the left pane · footnote ↔ note · an image → the lightbox
+        const nut = e.target.closest('a.nut'); if (nut) { e.preventDefault(); if (!nut.dataset.embed && !(live && typed(nut))) cfg.expand?.(nut, src, e); return }
+        const go = e.target.closest('a[data-go]')
+        if (go) { const to = e.currentTarget.querySelector(`[data-fn="${CSS.escape(go.dataset.go)}"]`)
+          if (to) { to.scrollIntoView({ block: 'center', behavior: reduced.matches ? 'auto' : 'smooth' })
+            to.classList.add('hit')
+            to.addEventListener('animationend', () => to.classList.remove('hit'), { once: true }) }
+          return }
+        const img = e.target.closest('img')
+        if (img && !img.closest('a')) { const all = [...e.currentTarget.querySelectorAll('img')].filter(x => !x.closest('a'))
+          return cfg.zoom?.(all.map(x => ({ src: x.currentSrc || x.src, alt: x.alt })), all.indexOf(img)) }
+        const fig = e.target.closest('div.fig.mermaid')?.querySelector('svg'); if (fig && getSelection().isCollapsed) return cfg.zoom?.([{ html: fig.outerHTML, alt: '' }], 0)   // a diagram: the same lightbox (zoom / pan)
+        const code = e.target.closest('code[data-doc]'); if (code && getSelection().isCollapsed) return cfg.open?.(code.dataset.doc)
+        const tag = e.target.closest('a[data-find]'); if (tag) return cfg.find?.('#' + tag.dataset.find)
+        const a = e.target.closest('a[data-q]'); if (!a) return
+        e.preventDefault(); const id = a.dataset.q
+        if (cfg.docOf(id)) cfg.openq?.(id)
+      },
+    }, (live ? segmentsOf : segments)(src).map(s =>      // live: a reply still being typed, every frame a new string: not worth remembering
+      s.quote ? m(Quote, { ...s.quote, tldr, live, scan }) : m(Html, { html: live ? renderMd(s.md, true, words, scan) : render(s.md), live })))
+  },
+}
+
+export const
+  va‍‍‍‍‍‍rs = 'init-table'
 // `#id:N` opens the message N of a sample link (T_ME, e.g. https://t.me/dsuse/23927: its trailing number is replaced). Unknown: t.me/wtf/1.
 // cfg.docOf(id) → doc title|undefined and cfg.openq(id) are set by the app: `#q:ID` (quoted message) acts like a nav pill.
 // cfg.keyOf(text) → the document key a `xx.md` in inline code points at (or undefined), cfg.open(key) opens it in the left pane: such code is a link.
@@ -344,7 +367,7 @@ export const
 , cfg = { zoom: null, expand: null, load: null, gen: null, tme: '', docOf: () => undefined, openq: null, find: null, keyOf: () => undefined, open: null, words: null, gloss: new Map(), mark: null, send: null, cached: null, rev: 0 }   // bump rev when docOf answers change (invalidates the render cache)
 
 const
-  va‍‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍‍rs = 'init-table'
 // Sanitize: the corpus may come from anywhere (?mdroot=gh/…, a pasted AI reply), and raw HTML passes through quikdown (`allow_unsafe_html`: corpus is local; <u> etc. must survive), so the result goes through
 // the browser's own Sanitizer API (setHTML: scripts, handlers and javascript: URLs never survive) with this whitelist. Without the API nothing is trusted: the markup shows as text.
 , KEEP = ['a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'dd', 'del', 'details', 'div', 'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 'q', 's', 'samp', 'small', 'span', 'strike', 'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul', { name: 'video', attributes: ['controls', 'playsinline', 'preload'] }]
@@ -383,7 +406,7 @@ const
 , DET = /<details(\s+open)?\s*>\s*(?:<summary>([\s\S]*?)<\/summary>)?([\s\S]*?)<\/details>/g
 
 const
-  va‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍rs = 'init'
 , native = typeof Sanitizer == 'function' && 'setHTML' in Element.prototype ? new Sanitizer({ elements: KEEP, attributes: ATTR, dataAttributes: true }) : null
 , figs = new Map()
 , palettes = new Map()
@@ -391,8 +414,9 @@ const
 , folded = new Set()   // long blocks shown folded, page-wide: the TLDR toggle shows its size
 
 let
-  va‍‍‍‍‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍‍‍‍‍rs = 'initial'
 , live = false
+, scanFigures = false
 , queue = Promise.resolve()
 // Code blocks are coloured by gpu-lexer (vendor/gpu-lexer.js, imported on the first block; needs WebGPU) or else sugar-high (vendor/sugar-high.js): spans, classes tk-<type> (md.css).
 , lexer
@@ -401,6 +425,6 @@ let
 , lq = Promise.resolve()
 
 export const
-  va‍‍‍‍‍‍‍‍‍rs = 'init'
+  va‍‍‍‍‍‍‍‍‍‍rs = 'init'
 , render = memo(a => renderNow(a))
 , reduced = matchMedia('(prefers-reduced-motion: reduce)')

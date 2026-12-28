@@ -92,14 +92,17 @@
 .chgs .rv{border:0;font-size:14px;padding:0 .3em}
 .chgs .all{display:flex;justify-content:space-between;align-items:center;padding:.4rem .8rem;border-top:1px solid var(--line);color:var(--dim)}
 
-/* ---- a saved session of the open document: read-only, dimmed, the divider carries the "continue" button ---- */
+/* ---- one divider per saved conversation of the open article ---- */
+.at:has(button){cursor:default}
+.at button{display:flex;align-items:center;gap:.8em;min-width:0;max-width:90%;font:inherit;color:var(--accent);background:none;border:1px solid currentColor;border-radius:99px;padding:.1em .8em;cursor:pointer}
+.at button small{flex:none;font:inherit;opacity:.7}
+.at button:not(:disabled):hover,.at button:disabled{background:var(--accent);color:var(--bg)}
+.at button:disabled{cursor:default}
 .arch{display:flex;flex-direction:column;gap:.8rem}
 .arch>:not(.at){opacity:.8}
 .arch .msg.u{cursor:default}
-.arch .at{cursor:default;color:var(--accent)}
+.arch .at{color:var(--accent)}
 .arch .at::before,.arch .at::after{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
-.arch .at button{flex:none;font:inherit;color:var(--accent);background:none;border:1px solid var(--accent);border-radius:99px;padding:.05em .8em;cursor:pointer}
-.arch .at button:hover{background:var(--accent);color:var(--bg)}
 
 /* ---- foot: note, staged effort, the draft (send queue), the input ---- */
 .foot{flex:none;padding:.5rem 1rem 1rem;display:flex;flex-direction:column;gap:.4rem}

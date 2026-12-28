@@ -1,8 +1,8 @@
 // The documents' text and what is searched in it: fetched once and cached (never touched again), a plain object `docs` for everything that reads or changes the document set.
 // The set changes only here (and in app.load for a whole new index): the drawer (app.idx), the text cache and `ids` stay in step. The chat reaches it as `reader` (kit.js).
 import { sh } from './sh.js'
-import { WORK, catOf, titleOf } from '../util.js'
-import { app, root, hashDoc, overlay, merge } from '../store.js'
+import { WORK, catOf, titleOf, unesc } from '../util.js'
+import { app, root, hashDoc, overlay, merge, T } from '../store.js'
 
 const
   va‍rs = 'fn'
@@ -20,7 +20,7 @@ const
 , addDoc = (k, t) => { const c = catOf(k), list = app.idx[c] || []; put(k, t)
   if (!list.includes(titleOf(k))) app.idx = { ...app.idx, [c]: [...list, titleOf(k)] } }
 
-, forgetText = k => { cache.delete(k); lower.delete(k); idOf(k, null); refs = null }
+, forgetText = k => { cache.delete(k); lower.delete(k); nuts.delete(k); idOf(k, null); refs = null }
 
 , removeDoc = k => { const c = catOf(k), list = (app.idx[c] || []).filter(t => t !== titleOf(k)), idx = { ...app.idx, [c]: list }
   if (!list.length && !WORK.test(c)) delete idx[c]               // a category left empty goes (a work folder made by mkdir stays, empty)
@@ -59,19 +59,46 @@ const
 , dtOf = k => /(?:^|\s)#dt:(\d{8})\b/.exec((text(k) || '').split('\n', 1)[0])?.[1]   // the first line may carry #dt:20261201 (updated that day) next to #id / #q / #img
 , day = d => d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6)
 
-, xrefs = () => { if (refs) return refs; refs = new Map()
-  for (const [from, t] of cache) for (const [, id] of (t || '').matchAll(/#q:(\d+)/g)) { const to = ids[id]
-    if (to && to !== from) (refs.get(to) ?? refs.set(to, new Set()).get(to)).add(from) }
+, lines = t => { let f = false                                         // a text's lines outside code fences
+  return t.split('\n').filter(l => { if (/^\s*(```|~~~)/.test(l)) f = !f; return !f }) }
+
+// A document named the way a link names it: `分类/文.md`, `doc/分类/文.md`, or `文.md` when that title is unique; undefined when it is none. Built once per document set (app.idx is replaced, never changed in place).
+, resolver = () => { if (named?.idx === app.idx) return named.of
+  const known = new Set(app.docs), titles = new Map()
+  for (const k of known) titles.set(titleOf(k), titles.has(titleOf(k)) ? null : k)   // null: two documents share the title
+  named = { idx: app.idx, of: t => { let k = t.trim().replace(/^\/+/, '').replace(/\.md$/, ''); if (k.startsWith(root)) k = k.slice(root.length)
+    return known.has(k) ? k : titles.get(k) ?? undefined } }
+  return named.of }
+
+, keyOf = t => resolver()(t)
+
+// The Nutshell links of a text, outside code: [[path, heading]] of `[:词](路径#标题)` (path '' = the text itself); parsed once per text
+, nutsOf = (k, t) => { let e = nuts.get(k)
+  if (e?.src !== t) nuts.set(k, e = { src: t, list: t.includes('[:') ? [...lines(t).join('\n').replace(/`[^`\n]*`/g, '').matchAll(NUT)].map(x => [unesc(x[1]), x[2] == null ? '' : unesc(x[2])]) : [] })
+  return e.list }
+
+// Who points at a document: `#q:ID`, and a Nutshell link into it (a link to a heading of its own text counts). Per document: [{ k: who points, kind, secs: the headings its Nutshell links open }], best kind first.
+, xrefs = () => { if (refs?.idx === app.idx) return refs      // (a new document set changes what a link names)
+  const key = resolver(), found = new Map()
+  const add = (to, from, kind, sec) => { const by = found.get(to) ?? found.set(to, new Map()).get(to), x = by.get(from)
+    if (!x) by.set(from, { k: from, kind, secs: sec ? [sec] : [] })
+    else { x.kind = Math.min(x.kind, kind); if (sec && !x.secs.includes(sec)) x.secs.push(sec) } }
+  for (const [from, t] of cache) { if (!t) continue
+    for (const [, id] of t.matchAll(/#q:(\d+)/g)) { const to = ids[id]; if (to && to !== from) add(to, from, QUOTE) }
+    for (const [path, frag] of nutsOf(from, t)) { const to = path ? key(path) : from
+      if (to) add(to, from, to === from ? NUT_HERE : NUT_ELSE, frag) } }
+  refs = new Map([...found].map(([to, by]) => [to, [...by.values()].sort((a, b) => a.kind - b.kind)])); refs.idx = app.idx
   return refs }
 
-, headsOf = k => { const out = []; let f = false                       // a document's heading texts (outside code fences), in order
-  for (const l of (text(k) || '').split('\n')) { if (/^\s*(```|~~~)/.test(l)) f = !f;
-    if (f) continue;
-    const h = /^#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(l)
+, headsOf = k => { const out = []                                       // a document's heading texts (outside code fences), in order
+  for (const l of lines(text(k) || '')) { const h = /^#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/.exec(l)
     if (h?.[1]) out.push(h[1]) }
   return out }
 
-, quotedBy = k => [...xrefs().get(k) ?? []]
+// what points at k: its own text first, then #q:, then other documents' links (read only; k itself is there when its own links lead to it) · the same without k · one entry as a line, "标题 #节 #节 +2" (name(who, isK): how a document is called)
+, quotes = k => xrefs().get(k) ?? []
+, quotedBy = k => quotes(k).filter(x => x.k !== k).map(x => x.k)
+, quoter = (x, k, name = (a, self) => self ? T`本文` : titleOf(a)) => name(x.k, x.k === k) + x.secs.slice(0, 3).map(s => ' #' + s).join('') + (x.secs.length > 3 ? ' +' + (x.secs.length - 3) : '')
 
 // What Ctrl K shows for a query, for the search box and the chat's grep alike: "##" + a partial name lists categories {cat, n (how many docs), what ('pinned' | 'quoted' | 'updated' for the pseudo ones)}, ##dt, ##pin, ##xref in that order; anything else is hits (capped; `more` = how many were cut)
 , lookup = q => { const typing = /^##([^\s:]*)(:\S*)?$/.exec(q)               // (a ##dt:mask is still typing the name)
@@ -82,16 +109,16 @@ const
 , search = q => {                  // all terms must appear (title or body); title matches first
   const cat = /^##([^\s:]*)(?::(\S*))?\s*/.exec(q), name = cat?.[1].toLowerCase(), xref = name === XREF, dt = name === DT, sec = name === SEC, titleOnly = !cat && /^#(\s|$)/.test(q)    // "##分类 词…" = text inside that category · "##pin 词…" = inside the pinned docs · "# 词" (with a space) = titles only · "#词" is plain text
   const pool = !cat || sec ? app.docs : name === PIN ? app.pins.filter(k => app.docs.includes(k))   // pins that exist, in pin order
-    : xref ? app.docs.filter(k => quotedBy(k).length).sort((a, b) => quotedBy(b).length - quotedBy(a).length)   // most quoted first
+    : xref ? app.docs.filter(k => quotes(k).length).sort((a, b) => quotes(a)[0].kind - quotes(b)[0].kind || quotes(b).length - quotes(a).length)   // its own text first, then #q:, then other documents; most quoted first within each
     : dt ? app.docs.filter(k => dtOf(k) && [...(cat[2] || '').toUpperCase()].every((c, i) => c === 'X' || c === '?' || c === dtOf(k)[i])).sort((a, b) => dtOf(b).localeCompare(dtOf(a)))   // ##dt:2026XXXX = a mask (X / ? = any digit; shorter = a prefix), newest first
     : app.docs.filter(k => catOf(k).toLowerCase().includes(cat[1].toLowerCase()))
   const terms = q.slice(cat ? cat[0].length : titleOnly ? 1 : 0).toLowerCase().split(/\s+/).filter(Boolean)
-  const who = k => { const by = quotedBy(k); return '← ' + by.length + ' · ' + by.map(titleOf).join(' · ') }      // ##xref: how many quote it, and who
+  const who = k => { const by = quotes(k); return '← ' + by.length + ' · ' + by.map(x => quoter(x, k)).join(' · ') }      // ##xref: how many point at it, and who (with the sections a Nutshell link opens)
   if (sec) return terms.length ? pool.flatMap(k => { const hs = headsOf(k).filter(h => terms.every(w => h.toLowerCase().includes(w)))
     return hs.length ? [{ k, heads: hs, snip: hs.map(h => '#' + h).join(' · ') }] : [] }) : []   // ##sec 词: the headings with it
   if (!terms.length) return cat || titleOnly ? pool.map(k => ({ k, title: true, snip: xref ? who(k) : dt ? day(dtOf(k)) : '' })) : []
   const hits = pool.flatMap(k => {
-    const t = titleOf(k).toLowerCase(), b = titleOnly ? '' : lo(k), by = xref ? quotedBy(k).map(x => titleOf(x).toLowerCase()).join('\n') : ''   // reverse lookup: a term can also name a quoting doc
+    const t = titleOf(k).toLowerCase(), b = titleOnly ? '' : lo(k), by = xref ? quotes(k).map(x => titleOf(x.k) + ' ' + x.secs.join(' ')).join('\n').toLowerCase() : ''   // reverse lookup: a term can also name a quoting doc or a section it opens
     if (!terms.every(w => t.includes(w) || b.includes(w) || by.includes(w))) return []
     const w = terms.find(w => b.includes(w)), i = w ? b.indexOf(w) : -1
     return [{ k, w, title: terms.every(w => t.includes(w)),
@@ -105,6 +132,7 @@ const
 // Full-text search needs no backend: every source is already in `cache` (scan above), so just filter it.
 // Lower-cased copies are built lazily, on the first query (and rebuilt if a source changes).
 , lower = new Map()
+, nuts = new Map()   // document → its Nutshell links (nutsOf)
 
 const
   va‍‍‍rs = 'init-table'
@@ -112,12 +140,17 @@ const
 , PIN = 'pin'
 , XREF = 'xref'
 , DT = 'dt'
-, SEC = 'sec'   // the query language's pseudo-categories (private: callers get them as lookup's `what`) — ##sec: the docs whose headings (the sections `[:词](分类/文.md#标题)` can open) match, with those headings · ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID), with who quotes them · ##dt: the docs with an update time, newest first (##dt:2026XXXX: only those matching the mask)
+, SEC = 'sec'   // the query language's pseudo-categories (private: callers get them as lookup's `what`) — ##sec: the docs whose headings (the sections `[:词](分类/文.md#标题)` can open) match, with those headings · ##pin: the pinned docs · ##xref: the docs other docs quote (#q:ID or a Nutshell link), with who quotes them · ##dt: the docs with an update time, newest first (##dt:2026XXXX: only those matching the mask)
+, NUT_HERE = 0
+, QUOTE = 1
+, NUT_ELSE = 2   // a quoting document's kind, ##xref's order: a Nutshell link into its own text · #q:ID · a Nutshell link into another document
+, NUT = /\[:(?!:)[ \t]*[^\]\n]+\]\((?!\))([^()#\n]*)(?:#((?:[^()\n]|\([^()\n]*\))*))?\)/g   // `[:词](路径#标题)` → path, heading (`[::词]` is an embed, no link; `()` is no link either)
 
 let
   va‍‍‍‍rs = 'initial'
-, refs = null   // Map<quoted key, Set<quoting keys>>, rebuilt lazily after any source changed (put / scan / removal)
+, refs = null   // Map<quoted key, quoting entries> (+ .idx: the document set it was read for), rebuilt lazily after any source changed (put / scan / removal)
+, named = null   // resolver's answer for the current app.idx
 
 export const
   va‍‍‍‍‍rs = 'init-table'
-, docs = { retryMs: 0, ids, text, peek, load, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotedBy, dtOf }
+, docs = { retryMs: 0, ids, text, peek, load, put, addDoc, addCat, removeDoc, dropCats, rescan, scan, search, lookup, quotes, quotedBy, quoter, keyOf, dtOf }

@@ -42,13 +42,13 @@ export const
   const go = h => {
     if (h.cat) { app.q = `##${h.cat} `; list.reset(); return }             // a completed category: carry on typing the terms (the box keeps the focus)
     close(false); app.searched = [h.k, ...app.searched.filter(k => k !== h.k)].slice(0, 10); app.promote(h.k); document.activeElement.blur() }
-  const xref = h => /^##xref\s/i.test(app.q) && docs.quotedBy(h.k).length
+  const xref = h => /^##xref\s/i.test(app.q) && docs.quotes(h.k).length
   const row = (h, at) => h.cat
     ? m('button.res', { key: '##' + h.cat, ...unmoved(at, at.onpointerenter) }, m('.rt', '##' + h.cat, m('span.rc', h.what === 'pinned' ? T`已固定 ${h.n} 篇` : h.what === 'quoted' ? T`被引用` : h.what === 'updated' ? T`有更新时间` : h.what === 'sections' ? T`章节标题` : h.n)))
     : m('button.res', { key: h.k, title: T`Ctrl+悬停:固定 / 选为上文`,
         ...unmoved(docItem(h.k, { cls: at.class, enter: at.onpointerenter, pick: at.onclick, found: () => h.w && locate(h.k, h.w) }), at.onpointerenter) },
       [m('.rt', titleOf(h.k), m('span.rc', catOf(h.k))),
-        xref(h) ? m('.rs.by', docs.quotedBy(h.k).map(k => m('span', { key: k, title: k, onclick: e => { e.stopPropagation(); go({ k }) } }, '← ' + titleOf(k)))) : h.snip && m('.rs', h.w ? mark(h) : h.snip)])   // ##xref: who quotes it, one per line (each opens that document)
+        xref(h) ? m('.rs.by', docs.quotes(h.k).map(x => m('span', { key: x.k, title: x.k, onclick: e => { e.stopPropagation(); go({ k: x.k }) } }, '← ' + docs.quoter(x, h.k)))) : h.snip && m('.rs', h.w ? mark(h) : h.snip)])   // ##xref: who points at it (a link's sections after the title), one per line (each opens that document)
   return { view() {
     const q = app.q, shownQ = q.trim() ? q : '##', found = focused ? docs.lookup(shownQ) : {}      // an empty focused box shows the categories (##) to pick from              // "##" + a partial name: complete the category (##pin = the pinned docs, first)
     const hits = found.cats ?? found.hits ?? []

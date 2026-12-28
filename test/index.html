@@ -15,7 +15,7 @@ let fr
 const until = async (f, what, ms = 10000) => { for (const t = Date.now(); Date.now() - t < ms; await new Promise(r => setTimeout(r, 50))) { const v = f(); if (v) return v } throw new Error('timeout: ' + what) }
 const boot = async ({ rw = true, hash = DOC, token = 'mock', article, other, query = '', files = {} } = {}) => {
   localStorage.clear(); fr?.remove()
-  for (const k of ['mdv.session', 'changes']) await kv.set(k, null)
+  for (const k of ['mdv.session', 'changes', 'sessions:doc/']) await kv.set(k, null)
   await kv.set('token', token)
   if (rw) { await kv.set('dir', OPFS); for (const n of await sh.ls('')) await sh.rm(n.replace(/\/$/, ''), true) } else await kv.set('dir', null)
   if (article) await sh.set(P, article)
@@ -60,6 +60,74 @@ t('Search: n menu m and Ctrl+K keep the query and the chosen row after switching
   same(input.value, '##PNP '); same($('.find .res.sel .rt').firstChild.textContent, title)
   keyAt(input, 'Escape'); await until(() => input.value === '', 'Escape still clears the query') })
 
+const xr = { 'doc/xr/甲.md': '[:甲到乙](xr/乙.md#节一) [:又](乙.md#节二) [:再](乙.md#节二) [:缺](xr/无.md#x) [:::嵌](xr/丙.md) `[:码](xr/丙.md)`\n\n```\n[:围栏](xr/丙.md)\n```\n',
+  'doc/xr/乙.md': '#id:99001\n\n## 节一\n\n[:自链](#节一) [:空]() [:本篇](乙.md#节二)\n\n## 节二\n', 'doc/xr/丙.md': 'plain', 'doc/xr/丁.md': '#q:99001 #q:99002\n\ntext',
+  'doc/xr/庚.md': '#id:99002\n\ntext', 'doc/xr/戊.md': '[:去己](xr/己.md#a%20b)', 'doc/xr/己.md': '## a b\n' }
+t('##xref: #q: and Nutshell links; own text first, then #q:, then other documents', { files: xr }, async () => {
+  const d = fr.contentDocument, w = fr.contentWindow      // the app's own docs.js (a module script of its page: its CSP has no eval)
+  d.head.append(Object.assign(d.createElement('script'), { type: 'module', textContent: "import { docs } from './src/io/docs.js'; window.mdvDocs = docs" }))
+  const docs = await until(() => w.mdvDocs, 'docs.js')
+  await until(() => docs.quotes('xr/己').length && docs.quotes('xr/庚').length, 'the documents scanned')
+  const q = k => docs.quotes(k).map(x => [x.k, x.kind, x.secs])
+  same(q('xr/乙'), [['xr/乙', 0, ['节一', '节二']], ['xr/丁', 1, []], ['xr/甲', 2, ['节一', '节二']]])   // self-links count (own text first), #q: next, a link from another document last; sections once each
+  same(q('xr/庚'), [['xr/丁', 1, []]]); same(q('xr/己'), [['xr/戊', 2, ['a b']]])                         // a link's heading is decoded
+  same(docs.quotedBy('xr/乙'), ['xr/丁', 'xr/甲'])                                                          // the foot line: not the document itself
+  same(q('xr/丙'), [])                                                                                     // an embed, code and a fence are no links; neither is a missing document
+  const mine = q => docs.search(q).map(h => h.k).filter(k => k.startsWith('xr/'))                         // (the site's own documents are in the set too)
+  same(mine('##xref '), ['xr/乙', 'xr/庚', 'xr/己'])                                                        // best kind first; then the most quoted
+  same(mine('##xref 甲'), ['xr/乙']); same(mine('##xref 节二'), ['xr/乙'])                                   // reverse lookup: a quoting document, or an opened section
+  assert(keyAt(d.body, 'k', { ctrlKey: true }), 'open search'); const input = d.querySelector('.search')
+  input.value = '##xref 节一'; input.dispatchEvent(new w.InputEvent('input', { bubbles: true }))
+  const row = await until(() => [...d.querySelectorAll('.find .res')].find(r => r.querySelector('.rt')?.firstChild.textContent === '乙'), 'the row of 乙')
+  same([...row.querySelectorAll('.rs.by span')].map(s => s.textContent.replace(/^← (This article|本文)/, '← 本文')), ['← 本文 #节一 #节二', '← 丁', '← 甲 #节一 #节二']) })
+
+const sections = { article: '## 甲 乙😀\n\n第一段，足够长的一行文字用来测试。\n\n第二段，另一行足够长的文字也在这里。\n\n## [丙](https://example.org) (丁)\n\n' + '尾。'.repeat(40) + '\n\n## 甲 乙😀\n\n后记。\n' }
+t('heading and passage links: 🍺 copies readable URLs without changing Nutshell Markdown', sections, async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s), u = await import('./src/util.js')
+  const key = (k, el = d.body) => el.dispatchEvent(new w.KeyboardEvent('keydown', { key: k, bubbles: true }))
+  const heads = [...d.querySelectorAll('.pane.l article.md h1, .pane.l article.md h2')]; assert(heads.length >= 2, 'headings')
+  const pick = (a, b) => { const r = d.createRange(); r.setStart(a, 0); r.setEnd(b, b.length ?? b.childNodes.length); w.getSelection().removeAllRanges(); w.getSelection().addRange(r) }
+  const box = async () => { key('n'); await until(() => $('.quick:not(.out)'), 'n box'); return [...d.querySelectorAll('.quick:not(.out) button')].filter(b => /^(Copy|复制)/.test(b.title)).map(b => b.title) }   // (not the one still fading out)
+  const written = []; w.navigator.clipboard.writeText = async s => { written.push(s) }
+  pick(heads[0], heads[2])                                                                                         // three headings, including one repeated title and one inline link
+  same((await box()).length, 2); $('.quick:not(.out) img[alt="Nutshell"]').closest('button').click()
+  await until(() => written.length, 'copied'); const base = w.location.href.split('#')[0] + '#' + DOC + '#'
+  same(written[0].split('\n'), Array(2).fill(`[:甲 乙😀](${DOC}.md#甲%20乙😀)`))
+  await until(() => !$('.quick:not(.out)'), 'the box closes after the copy')
+  pick(heads[0].firstChild, d.querySelector('.pane.l article.md p').firstChild); await box()                           // a heading and a paragraph: 🍺 links to the heading
+  const beer = async () => { const n = written.length
+    $('.quick:not(.out) button[title^="Copy link"], .quick:not(.out) button[title^="复制链接"]').click()
+    await until(() => written.length > n, 'copied URL'); await until(() => !$('.quick:not(.out)'), 'box closed after the copy'); return written[n] }
+  same(await beer(), base + '甲-乙😀')
+  pick(heads[2], heads[2]); same((await box()).length, 2)
+  const repeat = await beer(); same(repeat, base + '甲-乙😀-2')
+  w.getSelection().removeAllRanges(); w.location.hash = repeat.slice(base.indexOf('#'))
+  await until(() => heads[2].contains(w.getSelection().anchorNode), 'repeated heading selected by ID')
+  const p = [...d.querySelectorAll('.pane.l article.md p')].find(x => x.textContent.trim().length > 10 && !x.textContent.includes('\n'))
+  pick(p.firstChild, p.firstChild); const want = w.getSelection().toString().trim(); same((await box()).length, 1)   // one line of text: 🍺 only
+  const link = await beer(); same(link, base.slice(0, -1) + ':~:text=' + want); same(u.fragsOf(link), [[want]])
+  w.getSelection().removeAllRanges(); $('.pane.l').scrollTop = 0
+  w.location.hash = link.slice(link.indexOf('#'))                                                                  // followed as a link in the open page
+  await until(() => w.getSelection().toString().trim() === want, 'the passage selected')
+  const two = [...d.querySelectorAll('.pane.l article.md p')].filter(x => x.textContent.trim()).slice(0, 2)
+  pick(two[0].firstChild, two[1].firstChild); same(await box().then(x => x.length), 0)                              // several paragraphs, no heading: nothing to copy
+  key('Escape'); await until(() => !$('.quick:not(.out)'), 'box closed')
+  const { inf } = await import('./src/kit.js'), pause = ms => new Promise(r => setTimeout(r, ms))
+  const copies = () => [...d.querySelectorAll('.quick:not(.out) button')].filter(b => /^(Copy|复制)/.test(b.title)).length
+  const touch = (type, el) => el.dispatchEvent(new w.PointerEvent(type, { pointerType: 'touch', bubbles: true, cancelable: true, clientX: 200, clientY: 200 }))
+  const doubleTap = async gap => { const q = [...d.querySelectorAll('.pane.l article.md p')].find(x => x.textContent.trim().length > 10 && !x.textContent.includes('\n'))   // (the article was drawn again since)
+    pick(q.firstChild, q.firstChild); touch('pointerdown', q); w.getSelection().removeAllRanges()                  // the first tap clears the selection
+    await pause(gap); touch('click', q); touch('click', q); await until(() => $('.quick:not(.out)'), 'the box by the finger') }
+  await doubleTap(inf.timing.TOPICS_CLOSE_MS / 4); same(copies(), 1)                                                      // a selection the tap just cleared: 🍺 is still offered
+  touch('pointerdown', d.body); await until(() => !$('.quick:not(.out)'), 'closed by a press elsewhere')
+  await doubleTap(inf.timing.TOPICS_CLOSE_MS * 2); same(copies(), 0)                                                        // …but not one that went away long ago
+  key('Escape'); await until(() => !$('.quick:not(.out)'), 'box closed')
+  pick(heads[1], heads[1]); same((await box()).length, 1)                                                         // a formatted heading still has a 🍺 URL
+  const inline = await beer(); same(inline, base + '丙-(丁)')
+  const fresh = Object.assign(d.createElement('iframe'), { src: inline }); document.body.append(fresh)
+  try { await until(() => fresh.contentWindow.getSelection().toString() === '丙 (丁)', 'heading opened in a fresh page')
+    same(decodeURIComponent(fresh.contentWindow.location.hash), '#' + DOC + '#丙-(丁)') }
+  finally { fresh.remove() } })
 t('setup: links navigate; left chat is independent and temporary', async () => {
   const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s)
   const setup = () => { $('.tldr').dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
@@ -303,42 +371,84 @@ t('改写, approved: the document is edited', async () => { const r = await send
   const f = await sh.read(P); assert(f.from === 'folder' && f.text.includes(' ✎'), 'edited in the folder') })
 t('改写, refused: the document stays', async () => { const r = await send('改写', '>>n'); same(failed(r), ['refused by the reader']); assert((await sh.read(P)).from === 'web', 'still the web copy') })
 t('搜索: grep', async () => { const r = await send('搜索'); same(names(r), ['grep']); same(failed(r), []); has(r, '搜索 `#math`') })
-t('旧话题: both banners resume the conversation; saved grep starts folded', async () => {
-  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
-  await send('搜索'); await until(() => $('.msg.c pre'), 'new grep is expanded')
-  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '>>good' }))
-  await until(() => $('.ttlw')?.textContent.includes(DOC), 'saved topic')
-  $('.chat .new').click()
-  const arch = await until(() => $('.arch'), 'read-only topic')
-  const top = arch.firstElementChild, bottom = arch.lastElementChild
-  assert(top.matches('.at') && bottom.matches('.at') && top !== bottom, 'banners at both ends')
-  same(top.textContent, bottom.textContent); same(top.querySelector('button').title, 'chat/' + DOC + '.md')
-  assert($('.arch .msg.c') && !$('.arch .msg.c pre'), 'archived grep is folded')
-  $('.arch .msg.c').click(); await until(() => $('.arch .msg.c pre'), 'expand archived grep')
-  bottom.querySelector('button').click(); await until(() => !$('.arch') && $('.msg.c'), 'resume from bottom')
-  assert(!$('.msg.c pre'), 'resumed grep is folded again') })
-t('mdChat: prefer the newest archive, fall back locally, and save a separate copy', {
-  query: '?mdChat=/topics', files: {
-    ['topics/' + DOC2 + '.md']: '>> preferred older\n', ['topics/' + DOC2 + '-3.md']: '>> preferred newest\n',
-    ['chat/' + DOC + '.md']: '>> local fallback\n', ['chat/' + DOC2 + '.md']: '>> local original\n' }
+const archive = file => [...fr.contentDocument.querySelectorAll('.main .at:has(button) button')].find(b => b.title === file)
+const command = text => { const w = fr.contentWindow; w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: text })) }
+t('Commands: desktop and touch suggestions unfold until Ctrl+J without disabling hidden commands', {
+  files: { [`chat/${DOC}-1.md`]: 'First title\n\n>> First topic\n', [`chat/${DOC}-2.md`]: 'Second title\n\n>> Second topic\n' }
 }, async () => {
-  const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
-  const question = () => $('.arch .msg.u')?.textContent
-  await until(() => question() === 'local fallback', 'local fallback when mdChat is missing')
+  const w = fr.contentWindow, d = fr.contentDocument, input = d.querySelector('.main .say'), touch = w.matchMedia('(pointer: coarse)').matches
+  const options = () => [...input.list.options].map(o => o.value), model = c => c.startsWith('>>sw ')
+  const advanced = ['>>set', '>>rm ', '>>M ', '>>3', '>>shift', '>>md ']
+  const folded = rows => touch ? rows.includes('>>unfold') && rows.includes('>>shift') && rows.includes('>>set') && !rows.some(model)
+    : rows[0] === '>>unfold' && rows[1] === '>>good' && advanced.every(c => !rows.includes(c))
+  assert(folded(options()), 'default command suggestions for this pointer type')
+  command('>>H'); await until(() => d.querySelector('.main .head .eff'), 'typed effort command still runs')
+  input.value = '>>unfold'; input.dispatchEvent(new w.InputEvent('input', { inputType: 'insertReplacementText', bubbles: true }))
+  const open = await until(() => { const rows = options(); return rows.includes('>>shift') && !rows.includes('>>unfold') && rows.some(model) && rows }, 'unfold shows Shift even before any messages')
+  if (touch) { const sw = open.findIndex(model); same(open.slice(sw - 2, sw), ['>>shift', '>>set']) }
+  else same(open.slice(0, open.indexOf('>>good')), advanced)
+  const first = await until(() => archive(`chat/${DOC}-1.md`), 'first archive'); first.click()
+  await until(() => d.querySelector('.main .msg.u')?.textContent === 'First topic', 'active conversation')
+  archive(`chat/${DOC}-2.md`).click(); await until(() => d.querySelector('.main .msg.u')?.textContent === 'Second topic', 'switch to a saved conversation')
+  assert(options().includes('>>shift') && !options().includes('>>unfold'), 'switching topics does not collapse the menu')
+  keyAt(input, 'j', { ctrlKey: true }); await until(() => !d.querySelector('.main .msg.u') && folded(options()), 'Ctrl+J starts fresh and collapses the menu') })
+t('>>good: numbered article conversations put the title on line one and resume independently', async () => {
+  const $ = s => fr.contentDocument.querySelector(s), path = n => `chat/${DOC}-${n}.md`
+  const save = async (arg, n, title) => { command('>>good' + (arg ? ' ' + arg : ''))
+    await until(() => $('.main .note')?.textContent.includes(path(n)) && archive(path(n))?.disabled && archive(path(n)).firstChild.textContent === title, 'saved ' + title)
+    same((await sh.cat(path(n))).split('\n', 1)[0], title) }
+  await send('搜索'); await until(() => $('.msg.c pre'), 'new grep is expanded')
+  await save('wtf', 1, 'wtf')
+  $('.main .new').click(); await send('second topic')
+  await save('>> other / title', 2, '>> other / title'); same(archive(path(2)).querySelector('small').textContent, '<2m')
+  assert(await sh.cat(`chat/${DOC}.md`) == null && await sh.cat('doc/all/wtf.md') == null, 'only numbered chat files are created')
+  await send('unsaved follow-up')
+  archive(path(1)).click(); await until(() => $('.main .msg.u')?.textContent === '搜索' && $('.msg.c'), 'resume first')
+  assert(!$('.msg.c pre'), 'resumed grep starts folded')
+  await send('first follow-up'); await save('renamed', 1, 'renamed')
+  has(await sh.cat(path(1)), '>> first follow-up'); assert(!(await sh.cat(path(2))).includes('first follow-up'), 'updating one file does not affect the other')
+  archive(path(2)).click(); await until(() => [...fr.contentDocument.querySelectorAll('.main .msg.u')].some(el => el.textContent === 'unsaved follow-up'), 'resume the latest draft for the second archive')
+  await save('', 2, '>> other / title')
+  $('.main .new').click(); await until(() => !$('.main .msg.u'), 'blank live transcript')
+  await kv.set('sessions:doc/', null)
+  await new Promise(ok => { fr.addEventListener('load', ok, { once: true }); fr.contentWindow.location.reload() })
+  const b = await until(() => archive(path(2)), 'read numbered archive from disk after reload')
+  same(b.firstChild.textContent, '>> other / title'); b.click()
+  await until(() => $('.main .msg.u')?.textContent === 'second topic', 'title is not a transcript turn')
+  same(fr.contentDocument.querySelectorAll('.main .at:has(button)').length, 2) })
+t('mdChat: stop at gaps, expand the unnumbered fallback, and fill the first gap on save', {
+  query: '?mdChat=/topics', files: {
+    ['topics/' + DOC2 + '-1.md']: 'Alternate title\n\n>> alternate prompt\n\n' + 'word '.repeat(660),
+    ['topics/' + DOC2 + '-3.md']: '>> hidden alternate\n',
+    ['chat/' + DOC + '.md']: '>> local fallback\n\nVisible legacy reply.', ['chat/' + DOC + '-2.md']: '>> hidden without -1\n',
+    ['chat/' + DOC2 + '.md']: '>> legacy alongside numbered\n', ['chat/' + DOC2 + '-1.md']: '>> local original\n',
+    ['chat/' + DOC2 + '-3.md']: '>> local after gap\n' }
+}, async () => {
+  const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s), other = '/topics/' + DOC2, local = 'chat/' + DOC2
+  const preview = await until(() => $('.arch .msg.u.ro')?.textContent === 'local fallback' && $('.arch'), 'unnumbered preview expanded without a click')
+  assert(!$('.arch .msg.u').isContentEditable && $('.arch .msg.a').textContent.trim() === 'Visible legacy reply.', 'old transcript is visible and read-only')
+  assert(!archive('chat/' + DOC + '-2.md'), 'missing -1 stops at the start')
+  preview.lastElementChild.querySelector('button').click()
+  await until(() => !$('.arch') && $('.main .msg.u')?.isContentEditable, 'resume from the old lower banner')
   w.location.hash = '#' + DOC2
-  await until(() => question() === 'preferred newest', 'mdChat wins, including the highest suffix')
-  const button = $('.arch button'); same(button.title, '/topics/' + DOC2 + '-3.md'); button.click()
-  await until(() => !$('.arch') && $('.main .msg.u')?.textContent === 'preferred newest', 'resume the preferred archive')
-  w.dispatchEvent(new w.CustomEvent('mdv:send', { detail: '>>good' }))
-  const copied = 'chat/' + DOC2 + '-2.md'
-  await until(() => $('.ttlw')?.textContent.includes(copied), 'save to an unused local filename')
-  has(await sh.cat(copied), '>> preferred newest'); same(await sh.cat('chat/' + DOC2 + '.md'), '>> local original\n') })
+  await until(() => archive(local + '-1.md') && archive(other + '-1.md') && archive(local + '.md'), 'zero and both numbered sequences listed')
+  const b = archive(other + '-1.md'), zero = archive(local + '.md')
+  same(b.firstChild.textContent, 'Alternate title'); same(b.querySelector('small').textContent, '3′')
+  same(zero.firstChild.textContent, 'legacy alongside numbered'); same(zero.querySelector('small').textContent, '<2m')
+  assert(!$('.arch') && !archive(local + '-3.md') && !archive(other + '-3.md'), 'do not auto-expand zero or list rows after the first gap')
+  same(d.querySelectorAll('.main .at:has(button)').length, 3)
+  zero.click(); await until(() => zero.disabled && $('.main .msg.u')?.textContent === 'legacy alongside numbered' && $('.main .msg.u').isContentEditable, 'open zero alongside numbered archives')
+  b.click(); await until(() => !zero.disabled && $('.main .msg.u')?.textContent === 'alternate prompt', 'switch back to a numbered archive')
+  command('>>good')
+  const copied = local + '-2.md'; await until(() => archive(copied)?.disabled && archive(local + '-3.md'), 'filling -2 reveals the rest of the local sequence')
+  has(await sh.cat(copied), 'Alternate title\n', '>> alternate prompt'); same(await sh.cat(local + '-3.md'), '>> local after gap\n')
+  assert(!archive(other + '-3.md') && !archive(local + '.md').disabled, 'the alternate gap remains and zero stays selectable') })
 
 t('Shift: releasing an untouched preview restores the original scroll position', async () => {
   const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
   await sh.set('chat/' + DOC2 + '.md', Array.from({ length: 16 }, (_, i) => `>> question ${i}\n\n` + 'answer\n\n'.repeat(12)).join(''))
   w.location.hash = '#' + DOC2
-  const reply = await until(() => $('.arch .msg.a'), 'long read-only topic'), log = $('.main .log')
+  const reply = await until(() => $('.arch .msg.a'), 'expanded legacy reply'), log = $('.main .log')
   const shift = down => log.dispatchEvent(new w.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Shift', shiftKey: down, bubbles: true }))
   const over = el => el.dispatchEvent(new w.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }))
   over($('.pane')); shift(true); await new Promise(r => setTimeout(r, 100)); assert(!$('.main.fold'), 'no fold with the pointer elsewhere'); shift(false)
@@ -361,12 +471,12 @@ t('Shift: releasing an untouched preview restores the original scroll position',
   log.scrollTop -= 100
   await expanded(); assert(log.scrollTop < bottom - 100, 'scrolling the preview does not restore the original position') })
 
-t('Shift: keep the selected question in place when a read-only topic unfolds', async () => {
+t('Shift: keep the selected question in place when a legacy preview unfolds', async () => {
   const w = fr.contentWindow, $ = s => fr.contentDocument.querySelector(s)
   await sh.set('chat/' + DOC2 + '.md', ['first', 'middle', 'last'].map(q => `>> ${q}\n\n` + 'answer\n\n'.repeat(20)).join(''))
   w.location.hash = '#' + DOC2
-  const arch = await until(() => $('.arch .msg.u')?.textContent === 'first' && $('.arch'), 'read-only questions')
-  const log = $('.main .log'), question = arch.querySelectorAll('.msg.u')[1], reply = arch.querySelector('.msg.a')
+  const log = await until(() => $('.arch .msg.u')?.textContent === 'first' && $('.main .log'), 'expanded legacy questions')
+  const question = log.querySelectorAll('.arch .msg.u')[1], reply = log.querySelector('.arch .msg.a')
   log.dispatchEvent(new w.PointerEvent('pointermove', { pointerType: 'mouse', bubbles: true }))
   const shift = down => log.dispatchEvent(new w.KeyboardEvent(down ? 'keydown' : 'keyup', { key: 'Shift', shiftKey: down, bubbles: true }))
   const offset = () => question.getBoundingClientRect().top - log.getBoundingClientRect().top
@@ -374,10 +484,10 @@ t('Shift: keep the selected question in place when a read-only topic unfolds', a
   const before = offset()
   question.dispatchEvent(new w.MouseEvent('mousedown', { shiftKey: true, bubbles: true, cancelable: true }))
   shift(false); await until(() => reply.offsetHeight > log.clientHeight && !reply.getAnimations().length, 'replies expanded')
-  assert(!question.isContentEditable && Math.abs(offset() - before) < 2, 'read-only question stayed at the clicked position')
+  assert(Math.abs(offset() - before) < 2, 'the question stayed at the clicked position')
   const writes = [], input = $('.main .say')
   Object.defineProperty(w.navigator, 'clipboard', { value: { writeText: s => (writes.push(s), Promise.resolve()) } })
-  const fold = () => { input.value = '>>fold'; input.dispatchEvent(new w.InputEvent('input', { inputType: 'insertReplacementText', bubbles: true })) }
+  const fold = () => { input.value = '>>shift'; input.dispatchEvent(new w.InputEvent('input', { inputType: 'insertText', bubbles: true })); keyAt(input, 'Enter') }
   fold(); await until(() => $('.main.fold') && log.scrollHeight === log.clientHeight, 'fold command')
   const picked = offset(); question.click()
   await until(() => !$('.main.fold') && reply.offsetHeight > log.clientHeight && !reply.getAnimations().length, 'tap unfolds')
@@ -389,15 +499,14 @@ t('Shift+brackets: jump directly to prompts with or without a folded chat', asyn
   const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s)
   await sh.set('chat/' + DOC2 + '.md', Array.from({ length: 5 }, (_, i) => `>> prompt ${i}\n\n` + 'answer\n\n'.repeat(20)).join(''))
   w.location.hash = '#' + DOC2
-  const log = await until(() => $('.arch .msg.u')?.textContent === 'prompt 0' && $('.main .log'), 'prompts')
+  const log = await until(() => $('.arch .msg.u')?.textContent === 'prompt 0' && $('.main .log'), 'expanded legacy prompts')
   const rows = [...log.querySelectorAll('.arch .msg.u')], off = row => row.getBoundingClientRect().top - log.getBoundingClientRect().top
   const bracket = (next, target = d.body) => keyAt(target, next ? '}' : '{', { code: next ? 'BracketRight' : 'BracketLeft', shiftKey: true })
   log.scrollTop += off(rows[1]) + 100
   await until(() => off(rows[1]) < -95 && off(rows[2]) > 100, 'between the second and third prompts')
   assert(bracket(false) && !$('.main.fold') && Math.abs(off(rows[1])) < 2, 'jump back without a Shift preview')
   assert(bracket(true) && Math.abs(off(rows[2])) < 2, 'jump forward without a Shift preview')
-  const say = $('.main .say'); say.value = '>>fold'
-  say.dispatchEvent(new w.InputEvent('input', { inputType: 'insertReplacementText', bubbles: true }))
+  command('>>shift')
   await until(() => $('.main.fold') && !$('.arch .msg.a').getAnimations().length, 'fold via command')
   log.scrollTop = 0
   assert(bracket(true), 'choose first prompt in the folded view')
@@ -465,6 +574,17 @@ t('Markdown: GitHub video markers leave ordinary images and code alone', pure, a
   assert(unsafe && !['src', 'onerror', 'autoplay'].some(n => unsafe.hasAttribute(n)), 'unsafe video attributes are removed')
   same([...box.content.querySelectorAll('img')].map(el => el.getAttribute('src')), [img, 'https://example.org/still.png'])
   same(box.content.querySelector('code')?.textContent, example) })
+t('heading and passage URLs keep Unicode and escape fragment delimiters', pure, async () => { const u = await import('./src/util.js')
+  same(u.fragOf('  a \n b  '), ['a b']); same(u.fragOf('  '), null)
+  const long = 'x'.repeat(40) + 'MID' + 'y'.repeat(40); same(u.fragOf(long), ['x'.repeat(30), 'y'.repeat(30)])   // a long passage: its first and last 30 characters
+  const link = u.linkTo('分类/定义', '甲😀-乙,丙 & 100%'); has(link, '#分类/定义:~:text=甲😀-乙%2C丙 %26 100%25')
+  same(u.fragsOf(new URL(link).href), [['甲😀-乙,丙 & 100%']])
+  same(u.fragsOf(link.replace('text=', 'text=pre-,') + ',-suf'), [['甲😀-乙,丙 & 100%']])                          // a browser's own prefix / suffix are dropped
+  same(u.fragsOf('http://x/#a'), []); same(u.fragsOf('http://x/#a:~:text=%E3%80%90,b&text=c'), [['【', 'b'], ['c']])
+  const head = u.headLink('分类/定义#1', '标题😀#100%')
+  same(head.slice(head.indexOf('#')), '#分类/定义%231#标题😀%23100%25'); same(u.fragsOf(head), [])
+  same(u.nutOf('PNP/定义', 'A (b) 100%'), '[:A (b) 100%](PNP/定义.md#A%20%28b%29%20100%25)')
+  same(u.nutOf('c/d', 'x[1]'), '[:x1](c/d.md#x[1])') })
 t('secOf: a heading runs to the next one of its level or above', pure, async () => { const { secOf } = await import('./src/fmt/pyexpander.js')
   const d = '# T\nintro\n## A\na1\n### A1\na11\n## B\nb1'
   same(secOf(d, 'A'), 'a1\n### A1\na11'); same(secOf(d, 'A1'), 'a11'); same(secOf(d, 'B'), 'b1')
