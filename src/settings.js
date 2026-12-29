@@ -9,8 +9,10 @@ import { sh } from './io/sh.js'
 
 export const
   va‍rs = 'view'
-, Settings = { view: () => app.settings &&
-  m('dialog.setup', { class: live ? 'live' : '', oncreate: v => { v.dom.showModal(); live = false }, oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (outside(e)) close() },
+// Mount before showModal (and Chat's input autofocus) so TTS can capture the reader's selection.
+, Settings = { view: ({ attrs: { mountTts } }) => app.settings &&
+  m('dialog.setup', { class: live ? 'live' : '', oncreate: v => { v.state.unmountTts = mountTts(v.dom.querySelector('.tts-setup')); v.dom.showModal(); live = false },
+    onremove: v => v.state.unmountTts(), oncancel: e => { e.preventDefault(); close() }, onclick: e => { if (outside(e)) close() },
     onbeforeremove: v => { v.dom.classList.add('out')
       return new Promise(r => setTimeout(r, 80)) } }, [   // a native modal: the top layer, the focus trap, the inert page and Esc come with it
     m('h3', T`设置`),
@@ -26,6 +28,7 @@ export const
       inf.FONTS.CJK.map(([label, f], i) => [i === 4 && m('option', { value: 'toggle' }, prefs.cjkFirst ? T`（覆盖英文体-点此切换）` : T`（不覆盖英文体-点此切换）`),
         m('option', { value: f, selected: f === prefs.cjk }, label)]))),
     m(Offline),
+    m('.tts-setup'),
     m(Host, { name: 'chat-setup' }),
     m('.row', [m('button', { onclick: close }, T`取消`), m('button.go', { onclick: () => { close(); emit('settings', 'done') } }, T`完成`)]) ]) }
 

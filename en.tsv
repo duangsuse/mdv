@@ -54,7 +54,7 @@ key	disp	lit
 15y3tff	Switch to {}	问问 {}
 1a77tdn	Model: {}	模型: {}
 0fvn28g	Current: {} · Available: {}	当前: {} · 可选: {}
-1dlt5gl	>>md: auto-send "{}" whenever you open a new doc (until reload)	>>md: 之后每打开一篇没发过的文档,自动发送「{}」(刷新页面前有效)
+1dlt5gl	">>md: auto-send ""{}"" whenever you open a new doc (until reload)"	>>md: 之后每打开一篇没发过的文档,自动发送「{}」(刷新页面前有效)
 0vu9aff	Revert failed: {}	撤回失败: {}
 17k50qy	{} file(s)	{} 个文件
 13w2h0u	Context	上文
@@ -62,7 +62,7 @@ key	disp	lit
 1ddp49r	quoted	被引用
 0yvj5b7	OpenRouter / ZenMux token · local Magpie (sk-magpie-…)	OpenRouter / ZenMux token · Magpie本机
 1tdwyf7	Thinking	推理
-1q42lsk	⚠ Reached the {}-round limit · say "continue" to go on	⚠ 已到 {} 轮上限 · 说「继续」接着做
+1q42lsk	"⚠ Reached the {}-round limit · say ""continue"" to go on"	⚠ 已到 {} 轮上限 · 说「继续」接着做
 01vc55r	Removed model: {}	已删除模型: {}
 0fmarj0	Topic filed away · click the title (top left) to switch back	话题已存档 · 点左上角切回
 0x441ai	Switched to topic · {}	切到话题 · {}
@@ -81,7 +81,7 @@ key	disp	lit
 15rlpfs	Hit the length limit · reply cut off	已达长度上限 · 回复被截断
 14jaik2	Hover to preview · Click to open on left · Ctrl+hover to pin	悬停标签 → 在此预览 · 单击 → 替换左栏 · Ctrl+悬停 → 固定
 1q7iays	Reading font (Latin)	阅读字体(英文)
-0qr77pc	Reading font (Chinese)	阅读字体(中文)
+0qr77pc	Reading font (Asia, others)	阅读字体(中文)
 1e3rp8l	System	跟随系统
 1u3wrjt	Column width	栏宽
 0d9xdkj	Text size	字号

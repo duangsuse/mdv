@@ -1,0 +1,697 @@
+{
+  "targetLufs": -23,
+  "sentences": [
+    {
+      "text": "而这个判定过【一切算法】的式，给不出“公式 ≠ 电路 ≠ 代码”，画不出雪崩效应和陷门，甚至在图灵机里，Rule与i8真正意义上没区别，甚至i8和u8这个正确性的 off-by-one 也没有“本质差异”……",
+      "rows": [
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro:free",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro:free",
+              "label": "18yo boy",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.972158,
+              "file": "fish-free-1.mp3",
+              "sha256": "e607fd0e891a1ceb1ec22ac10e0ff0742edc66469b307661c951c90e56f38d7c",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 20.140375,
+              "bytes": 322382
+            },
+            {
+              "model": "fish-audio/s3-pro:free",
+              "label": "Adrian",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.846266,
+              "file": "fish-free-2.mp3",
+              "sha256": "4caf88c7a9adbbe80643878585dc16a3d95ceb8e67852d69287e659104f0e3e5",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 20.00975,
+              "bytes": 320292
+            },
+            {
+              "model": "fish-audio/s3-pro:free",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.569895,
+              "file": "fish-free-3.mp3",
+              "sha256": "d113583b6f99d2b3ca742835302637cb4ddc9059ff94025b4054c043d08def61",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 16.744438,
+              "bytes": 268047
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro",
+              "label": "18yo boy",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.687073,
+              "file": "fish-pro-1.mp3",
+              "sha256": "66515aa29ba4005634e8bb0cfcbfdddfa413c054c0c952ae250ca682becee883",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 17.632625,
+              "bytes": 282258
+            },
+            {
+              "model": "fish-audio/s3-pro",
+              "label": "Adrian",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 5.455525,
+              "file": "fish-pro-2.mp3",
+              "sha256": "a07f2f0be31a7373adf798b152978db482a8a382c707b82cd5393101164313ba",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 16.5355,
+              "bytes": 264704
+            },
+            {
+              "model": "fish-audio/s3-pro",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.416856,
+              "file": "fish-pro-3.mp3",
+              "sha256": "a5930239e7c66f12ded4f5ff21902b0db3e7c8901a78794e7ed251b1dd5c0470",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 16.3265,
+              "bytes": 261360
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "stepfun/stepaudio-3-tts",
+          "got": [
+            {
+              "model": "stepfun/stepaudio-3-tts",
+              "label": "lively-girl",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 5.04906,
+              "file": "stepfun-1.mp3",
+              "sha256": "64de97dec80cd0fc761470cbff57b4eeb070fc5173420abd63e045ee6f650b4b",
+              "codec": "mp3",
+              "rate": 24000,
+              "channels": 1,
+              "length": 18.144,
+              "bytes": 291752
+            },
+            {
+              "model": "stepfun/stepaudio-3-tts",
+              "label": "elegantgentle-female",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 5.627495,
+              "file": "stepfun-2.mp3",
+              "sha256": "19f319cdd5fe540d93ad0d3602d75c33c25eb3b9d501c38ed88eba208d021521",
+              "codec": "mp3",
+              "rate": 24000,
+              "channels": 1,
+              "length": 20.688,
+              "bytes": 332456
+            },
+            {
+              "model": "stepfun/stepaudio-3-tts",
+              "label": "magnetic-voiced-male",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.944006,
+              "file": "stepfun-3.mp3",
+              "sha256": "d8f4d588a57bf005890941ce1aeca188c037dfcbb67382b8e811c3e806045296",
+              "codec": "mp3",
+              "rate": 24000,
+              "channels": 1,
+              "length": 17.568,
+              "bytes": 282538
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-lite-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-lite-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 5.157456,
+              "file": "gemini-lite-1.opus",
+              "decodedMime": "audio/wav",
+              "effectiveModel": "google/gemini-3.8-flash-lite-tts",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 19.28,
+              "bytes": 156040,
+              "sha256": "d46894898734bb277263e014fe0644c099cc004bc1cc49a7bc07a8da06aef7dd",
+              "source": {
+                "file": "gemini-lite-1.wav",
+                "sha256": "5ed7bf490045e34ca0687f44e3fdbe8453169ecff1c23e6314311938617f54cc",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 933200
+              }
+            },
+            {
+              "model": "google/gemini-3.8-flash-lite-tts",
+              "label": "Kore",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 4.327935,
+              "file": "gemini-lite-2.opus",
+              "decodedMime": "audio/wav",
+              "effectiveModel": "google/gemini-3.8-flash-lite-tts",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 19.88,
+              "bytes": 160870,
+              "sha256": "93250b0291eb44dd8dd9cb0465cf4bbf7724eedf9f3acb31e7638bac9db2a6b0",
+              "source": {
+                "file": "gemini-lite-2.wav",
+                "sha256": "ec58bce10bfb21e28449c5a7e1f1f276d3659e255896e466814c00eaa52617f2",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 962000
+              }
+            },
+            {
+              "model": "google/gemini-3.8-flash-lite-tts",
+              "label": "Puck",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 4.087839,
+              "file": "gemini-lite-3.opus",
+              "decodedMime": "audio/wav",
+              "effectiveModel": "google/gemini-3.8-flash-lite-tts",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 16.76,
+              "bytes": 135673,
+              "sha256": "0361a456e1198ed5e955b858d6fa47e288dc74501b2a6181281afd98966fe0f2",
+              "source": {
+                "file": "gemini-lite-3.wav",
+                "sha256": "8fbd5ab5427469af96c04ce263968fd593400d38c81e43253fb3f9a40f9ce430",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 812240
+              }
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 6.459048,
+              "file": "gemini-flash-1.opus",
+              "decodedMime": "audio/wav",
+              "effectiveModel": "google/gemini-3.8-flash-tts",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 17.16,
+              "bytes": 138920,
+              "sha256": "4a510537791e970ef0fa9ca32bdc589c2947b71c424a1d44f69cb702f36f2108",
+              "source": {
+                "file": "gemini-flash-1.wav",
+                "sha256": "ccc47adfb1bf78d08dfecc15408e3b5d7df92429d495e77563f5339e52be31e9",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 831440
+              }
+            },
+            {
+              "model": "google/gemini-3.8-flash-tts",
+              "label": "Kore",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 7.245391,
+              "file": "gemini-flash-2.opus",
+              "decodedMime": "audio/wav",
+              "effectiveModel": "google/gemini-3.8-flash-tts",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 20.88,
+              "bytes": 168947,
+              "sha256": "d8c79cc2b456fa41b1ef5c5339cfdaf8ec62f52d18e63f4baf72b858534612d4",
+              "source": {
+                "file": "gemini-flash-2.wav",
+                "sha256": "0019d80d3fd8a0313262d55a6b899e7aab9e6f33e2501f52e9d3d6ddaf12f807",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 1010000
+              }
+            },
+            {
+              "model": "google/gemini-3.8-flash-tts",
+              "label": "Puck",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 5.795189,
+              "file": "gemini-flash-3.opus",
+              "decodedMime": "audio/wav",
+              "effectiveModel": "google/gemini-3.8-flash-tts",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 17.28,
+              "bytes": 139886,
+              "sha256": "c5494d52725be4e6bd56b1a77c53fbd295d0f21e7e8907b5721bde69d661a14e",
+              "source": {
+                "file": "gemini-flash-3.wav",
+                "sha256": "87c9b2fba292e3569b2e4e9c53b1f3a9d5cafb2a1abbba34185c0c7d378912f7",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 837200
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "把 Promise.all 换成 Promise.allSettled 以后，单个 timeout 不会让整批结果提前返回。但如果 retry 不加 jitter，三台 worker 还是可能在同一毫秒重新发请求。",
+      "rows": [
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro:free",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro:free",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.887038,
+              "file": "s2-fish-free-3.mp3",
+              "sha256": "f50208a90a13c948668a8c664c774a8dec87c467d7eed01bd30c78f0fd45bf1a",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 12.146938,
+              "bytes": 194487,
+              "lu": -20.32,
+              "peak": -2.6
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.328979,
+              "file": "s2-fish-pro-3.mp3",
+              "sha256": "4a353afff14ed15e3b02b136038f8e1d2992b6eb2f07c92d8529098356e0e1b4",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 12.382,
+              "bytes": 198248,
+              "lu": -20.03,
+              "peak": -2.76
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "stepfun/stepaudio-3-tts",
+          "got": [
+            {
+              "model": "stepfun/stepaudio-3-tts",
+              "label": "magnetic-voiced-male",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.497299,
+              "file": "s2-stepfun-3.mp3",
+              "sha256": "a0d8175b4408ce3e1d881c6a13946f7f1c304c18d67eda88c66dd7531bc775a9",
+              "codec": "mp3",
+              "rate": 24000,
+              "channels": 1,
+              "length": 13.008,
+              "bytes": 209580,
+              "lu": -20.88,
+              "peak": -2.33
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-lite-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-lite-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 4.239631,
+              "decodedMime": "audio/wav",
+              "file": "s2-gemini-lite-1.opus",
+              "sha256": "5456518ef59802092201caa5afcbec5c12f498c018ea3de492039f0865956ae5",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 13.72,
+              "bytes": 111120,
+              "source": {
+                "file": "s2-gemini-lite-1.wav",
+                "sha256": "46eebc58a8ab9392c1d4f6e6883a0d4301c18c4520c91ec643dd4a6959945223",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 666320,
+                "lu": -16.97,
+                "peak": 0.44
+              }
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 5.090376,
+              "decodedMime": "audio/wav",
+              "file": "s2-gemini-flash-1.opus",
+              "sha256": "0bd12b1368eb34de4cdde1cf7c7cf2997e04d1b7aec7790964b154450500efa3",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 11.84,
+              "bytes": 95932,
+              "source": {
+                "file": "s2-gemini-flash-1.wav",
+                "sha256": "2173c7513a239658ea15ca33b8c358af6572fcdb1230be0328b126c06d5d580f",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 576080,
+                "lu": -18.33,
+                "peak": 0.29
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "论文写的是 P ≠ NP，不是 P < NP。别急着把 decision problem 换成 search problem；先读清 reduction 的箭头：是从 SAT 归约到这个问题，还是反过来？",
+      "rows": [
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro:free",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro:free",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 2.793781,
+              "file": "s3-fish-free-3.mp3",
+              "sha256": "c87c97ebdd93cbbd63d75e07692b2b1bf33d0d50d7be666a3bf8ba0c23990c2f",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 12.982813,
+              "bytes": 207861,
+              "lu": -19.71,
+              "peak": -3.63
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.734409,
+              "file": "s3-fish-pro-3.mp3",
+              "sha256": "7c752528b3d18ea12f4e13c8bca8f1ba759f562af82a34c08055966729a92f31",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 12.982813,
+              "bytes": 207861,
+              "lu": -19.54,
+              "peak": -3.66
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "stepfun/stepaudio-3-tts",
+          "got": [
+            {
+              "model": "stepfun/stepaudio-3-tts",
+              "label": "magnetic-voiced-male",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 4.77742,
+              "file": "s3-stepfun-3.mp3",
+              "sha256": "ae6595bda01279940043b2c2a857494fbb300afc8d3a400423e10503c6c32849",
+              "codec": "mp3",
+              "rate": 24000,
+              "channels": 1,
+              "length": 13.656,
+              "bytes": 219948,
+              "lu": -19.83,
+              "peak": -2.1
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-lite-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-lite-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 3.575092,
+              "decodedMime": "audio/wav",
+              "file": "s3-gemini-lite-1.opus",
+              "sha256": "e719ffe82adb67674a6a77fbbdcab03355e67fdbd12834dd3924f3a5b70f7349",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 12.84,
+              "bytes": 104009,
+              "source": {
+                "file": "s3-gemini-lite-1.wav",
+                "sha256": "08cb696ad95ae49fece4a69be0fc3aa45190a40608892bb9469d9a5ca3d89661",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 624080,
+                "lu": -18.55,
+                "peak": 0.12
+              }
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 4.974976,
+              "decodedMime": "audio/wav",
+              "file": "s3-gemini-flash-1.opus",
+              "sha256": "0489ca0068bb9617a575209383c38138b5a3891a48931b6acbd2c37a704cb230",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 12.96,
+              "bytes": 104975,
+              "source": {
+                "file": "s3-gemini-flash-1.wav",
+                "sha256": "de10a7d779cff524c9ec2088f08ba8eded41644758c66709be1dc7d7cc998913",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 629840,
+                "lu": -17.79,
+                "peak": 0.26
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "text": "p99 从 1.2 s 掉到 80 ms，不代表 cold start 消失了。看一眼 trace：cache hit 直接返回 Blob，cache miss 才去拉文件；遇到 HTTP 429，先读 Retry-After。",
+      "rows": [
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro:free",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro:free",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.025132,
+              "file": "s4-fish-free-3.mp3",
+              "sha256": "47542d5eea773e5f0ca632d6b485e51e4d82f749e9a480b38f1cc47538540ca8",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 13.400813,
+              "bytes": 214549,
+              "lu": -20.39,
+              "peak": -4.25
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "fish-audio/s3-pro",
+          "got": [
+            {
+              "model": "fish-audio/s3-pro",
+              "label": "id=5af102e656be4fcf9fe8a1af16950395",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.225448,
+              "file": "s4-fish-pro-3.mp3",
+              "sha256": "fb5c9b14f5fd07d3247f6c63e7d600452ab5eb4c4a42ece4b3589bea788304fe",
+              "codec": "mp3",
+              "rate": 44100,
+              "channels": 1,
+              "length": 13.035063,
+              "bytes": 208697,
+              "lu": -20.96,
+              "peak": -3.15
+            }
+          ]
+        },
+        {
+          "gw": "OR",
+          "model": "stepfun/stepaudio-3-tts",
+          "got": [
+            {
+              "model": "stepfun/stepaudio-3-tts",
+              "label": "magnetic-voiced-male",
+              "status": 200,
+              "type": "audio/mpeg",
+              "elapsed": 3.509519,
+              "file": "s4-stepfun-3.mp3",
+              "sha256": "ff7ec871d318f5a38f5ee0a08b75c14b941c1f82e229716aa1113de9db07d6b1",
+              "codec": "mp3",
+              "rate": 24000,
+              "channels": 1,
+              "length": 16.296,
+              "bytes": 262184,
+              "lu": -21.01,
+              "peak": -2.02
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-lite-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-lite-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 3.069329,
+              "decodedMime": "audio/wav",
+              "file": "s4-gemini-lite-1.opus",
+              "sha256": "0f9eaeaab8abf1ec2a0f43d65ac5be7f94089fccb0358d7d7c2c7d51ddd78b31",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 14.56,
+              "bytes": 117909,
+              "source": {
+                "file": "s4-gemini-lite-1.wav",
+                "sha256": "87cfa78e65514ab018a34503a3f067482efc70fa77133191542d32bce86aa9c0",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 706640,
+                "lu": -16.36,
+                "peak": 0.39
+              }
+            }
+          ]
+        },
+        {
+          "gw": "Magpie",
+          "model": "google/gemini-3.8-flash-tts",
+          "got": [
+            {
+              "model": "google/gemini-3.8-flash-tts",
+              "label": "Charon",
+              "status": 200,
+              "type": "application/json",
+              "elapsed": 5.306778,
+              "decodedMime": "audio/wav",
+              "file": "s4-gemini-flash-1.opus",
+              "sha256": "0bb6a05b370fc297a0ea73840800fc32f067bff4499496c563337e343c414a7d",
+              "codec": "opus",
+              "rate": 48000,
+              "channels": 1,
+              "length": 13.16,
+              "bytes": 106612,
+              "source": {
+                "file": "s4-gemini-flash-1.wav",
+                "sha256": "e4d8414b15e1d04f4d5944bcbd847bc6889dd824d37ad78ded2e2deb71e433ab",
+                "codec": "pcm_s16le",
+                "rate": 24000,
+                "bytes": 639440,
+                "lu": -18.19,
+                "peak": 0.32
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

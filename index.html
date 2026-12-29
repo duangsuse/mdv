@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh-CN"><meta charset=utf-8><title>mdv</title>
 <link rel=icon href=vendor/logo.svg type=image/svg+xml><link rel=manifest href=manifest.webmanifest><meta name=theme-color content="#1B4B58">
-<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; manifest-src 'self' data:; img-src * data: blob:; media-src 'self' https://github.com https://github-production-user-asset-6210df.s3.amazonaws.com; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv=Content-Security-Policy content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://cdn.bootcdn.net https://cdn.jsdelivr.net; font-src 'self' https://cdn.bootcdn.net https://cdn.jsdelivr.net data:; manifest-src 'self' data:; img-src * data: blob:; media-src 'self' blob: https://github.com https://github-production-user-asset-6210df.s3.amazonaws.com; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <link rel=stylesheet href=src/themes.css><link rel=stylesheet href=src/fmt/md.css><link rel=stylesheet href=src/fmt/pyexpander.css><link rel=stylesheet href=src/ui.css>
 <body><script src=vendor/mithril.min.js></script>
@@ -9,13 +9,14 @@
 import { titleOf, catOf, cx, narrow, pointer, mouseAt, linkTo, headLink, fragsOf, unesc, nutOf, copyText } from './src/util.js'
 import { app, index, T, root, hashDoc } from './src/store.js'
 import { docs } from './src/io/docs.js'
-import { sh } from './src/io/sh.js'
+import { kv, sh, readBlob, prepareBlobWrite } from './src/io/sh.js'
 import { cfg, setTme, MdView } from './src/fmt/md.js'
 import { Bar, Drawer, unpeek } from './src/nav.js'
 import { Tldr, More, Search, Logos, Theme, focusSearch, searchAgain } from './src/header.js'
 import { inf, readSecs, scrollArea, Host, chatDoc, slot, iconfont, Lightbox, ui, paneOf, showHead, showFrag, picked } from './src/kit.js'
 import { secOf } from './src/fmt/pyexpander.js'
 import { Settings } from './src/settings.js'
+import { createTts } from './src/tts.js'
 
 // Two columns: left = pinned doc, right = temporary preview. A pane is keyed by its doc, so promoting the right
 // one just changes its slot: the CSS transition slides it over while the old left leaves.
@@ -25,11 +26,21 @@ const docLang = /(?:^|\/)doc-((?:en|zh)(?:-[a-z0-9]+)*)\/$/i.exec(root)?.[1]
 const siblings = doc => (app.idx[catOf(doc)] || []).map(t => catOf(doc) + '/' + t)      // the document's category, in order: j / k step through it (wrapping)
 const step = (list, d) => { const i = list.indexOf(app.left); if (i < 0 || list.length < 2) return false      // the open document's neighbour in `list`
   app.promote(list[(i + d + list.length) % list.length]); return true }
-// Touch / pen: two quick taps on an article (not on what acts on a tap) open a box by the finger: TLDR, j, k, m. It stays through j / k; a press elsewhere closes it. The first tap clears a selection: the box remembers it (seen) for a moment.
+
+const mainDoc = () => narrow.matches ? app.right || app.left : app.dual ? '' : app.left
+// TTS reads the panes marked data-tts and hears of their changes by one event, `tts-change` on the pane.
+const tts = createTts({
+  files: { path: doc => 'chat/' + doc.slice(root.length, -3) + '.tts', read: readBlob, prepare: prepareBlobWrite },
+  host: async () => { const token = String(await kv.get('token') ?? '').trim(), provider = inf.PROVIDERS.find(([prefix]) => prefix.test(token))?.[1]
+    return provider ? { provider, token } : null } })
+const ttsMarks = doc => narrow.matches && slot.full ? {} : { 'data-tts': root + doc + '.md', 'data-tts-main': doc === mainDoc() }
+const ttsChange = pane => pane.dispatchEvent(new Event('tts-change', { bubbles: true }))
+
+// Touch / pen: two quick taps on an article open a box by the finger. It stays through j / k; a press elsewhere closes it. The first tap clears a selection: the box remembers it for a moment.
 // The n key opens the same box by the mouse; n again or Esc closes it. The Nutshell icon copies Markdown links; 🍺 copies a URL to the first selected heading or a single line of text.
 let tapped = null, quick = null, byFinger = false   // the last tap {t, x, y} · where the box was asked for [x, y] · the last press was a touch / pen (the double tap)
-let shot = null, copied = null   // what was selected when the box opened (kit.js picked) · the button whose copy just went through (shown as ✓)
-let seen = null   // the article selection a finger press found: { shot, gone } — gone: when it went away (0: still there). The first tap of a double tap clears it: the box still gets it for TOPICS_CLOSE_MS
+let shot = null, quickPick, copied = null   // the share and speech selections at menu open · the button whose copy just went through (shown as ✓)
+let seen = null   // a selection the finger found before the browser cleared it. The quick box still gets it for TOPICS_CLOSE_MS.
 let articleSelected = false
 const hasArticleSelection = s => { if (s.isCollapsed) return false
   const at = s.getRangeAt(0).commonAncestorContainer
@@ -41,11 +52,14 @@ const doubleTap = e => { e.redraw = false   // on click: a swipe or a long press
   const { timeStamp: t, clientX: x, clientY: y } = e, last = tapped
   tapped = { t, x, y }
   if (!last || t - last.t > inf.timing.DOUBLE_TAP_MS || Math.hypot(x - last.x, y - last.y) > 30) return
-  tapped = null; quick = [x, y]; shot = seen && (!seen.gone || performance.now() - seen.gone <= inf.timing.TOPICS_CLOSE_MS) ? seen.shot : null; seen = null
+  const retained = seen && (!seen.gone || performance.now() - seen.gone <= inf.timing.TOPICS_CLOSE_MS) ? seen : null
+  tapped = null; quick = [x, y]; shot = retained?.shot; quickPick = retained?.speech; seen = null
   getSelection().removeAllRanges(); m.redraw() }   // (a double tap may have selected a word on the way)
 addEventListener('pointerdown', e => { byFinger = ui.finger(e); if (quick && !e.target.closest('.quick')) { quick = null; m.redraw() }
-  if (byFinger) { const s = picked(); if (s) seen = { shot: s, gone: 0 } } }, true)   // (the press comes before the browser reacts to it: a tap elsewhere is about to clear this)
-document.addEventListener('selectionchange', () => { if (seen && !seen.gone && getSelection().isCollapsed) seen.gone = performance.now() })
+  if (byFinger) { const s = picked(), speech = tts.pick(); if (s || speech !== undefined) seen = { shot: s, speech, gone: 0 } } }, true)   // a tap elsewhere is about to clear this
+document.addEventListener('selectionchange', () => {
+  if (seen && !seen.gone && getSelection().isCollapsed) seen.gone = performance.now()
+})
 const placeQuick = ({ dom }) => { const [x, y] = quick, w = dom.offsetWidth, h = dom.offsetHeight, above = y - h - 24      // above the finger, else below; never off screen
   dom.style.left = Math.max(8, Math.min(x - w / 2, innerWidth - w - 8)) + 'px'
   dom.style.top = (above < 8 ? y + 24 : above) + 'px' }
@@ -60,6 +74,8 @@ const Share = { view: () => { if (!shot) return
       copied === 'link' ? '✓' : '🍺')] } }
 const Quick = { view: () => quick && m('.quick', { oncreate: placeQuick, onupdate: placeQuick, onclick: e => { if (e.target.closest('.tldr')) quick = null },
   onbeforeremove: ({ dom }) => { dom.classList.add('out'); return new Promise(done => setTimeout(done, 80)) } }, m(Tldr, { selected: articleSelected }),   // as long as .quick.out (ui.css)
+  m('button.pill', { title: 'TTS (B)', 'aria-label': 'TTS (B)', onpointerdown: e => { if (e.button === 0) e.preventDefault() },
+    onclick: () => { tts.toggle({ pick: quickPick }); quick = null } }, '🎉'),
   [['j', -1], ['k', 1]].map(([key, d]) => m('button.pill', { onclick: () => step(siblings(app.left), d) }, key)),
   m('button.pill', { onclick: () => quickSearch(quick) }, 'm'), m(Share)) }
 // The line under a document: who quotes it (#q or a Nutshell link), and where j / k lead (the open one only: they step from it)
@@ -69,10 +85,12 @@ const Foot = { view: ({ attrs: { doc, left } }) => {
     m('.by', by.length > 0 && ['←', ...by.map(k => m('a', go(k), titleOf(k)))]),
     left && n > 1 && m('.jk', [['j', all[(i - 1 + n) % n]], ['k', all[(i + 1) % n]]].map(([key, k]) => m('a', { key, ...go(k) }, [m('kbd', key), titleOf(k)])))]) } }
 const Pane = {
-  onbeforeremove: ({ dom }) => {                           // wait for the exit animation unless a view transition does it
+  onbeforeremove: ({ dom }) => {                    // a leaving pane is no longer read aloud
+    delete dom.dataset.tts; ttsChange(dom)
     if (app.vt) return
     dom.classList.add('out'); return new Promise(done => setTimeout(done, inf.timing.FADE_MS)) },
   oncreate: v => { const { dom, state: s } = v, doc = v.attrs.doc                 // a document that fits one screen cannot be scrolled to its end: it counts as read once it stayed open (tab visible) for its reading time
+    new MutationObserver(() => ttsChange(dom)).observe(dom, { childList: true, characterData: true, subtree: true, attributeFilter: ['data-tts'] }); ttsChange(dom)
     s.seen = 0; s.tick = setInterval(() => { if (document.visibilityState !== 'visible' || typeof docs.text(doc) != 'string') return
       if (dom.scrollHeight > dom.clientHeight + 1) return clearInterval(s.tick)                  // longer than a screen: scrolling to the end is what counts
       if (++s.seen >= readSecs(doc)) { app.markRead(doc); m.redraw(); clearInterval(s.tick) } }, 1000)
@@ -83,7 +101,7 @@ const Pane = {
   onremove: v => { clearInterval(v.state.tick); v.state.ro.disconnect() },
   view: ({ attrs: { doc, slot } }) => {
     const src = docs.text(doc), ready = typeof src == 'string'
-    return m('.pane', { class: slot ? 'r' : 'l', 'data-doc': doc, style: { '--slot': slot }, onclick: doubleTap,
+    return m('.pane', { class: slot ? 'r' : 'l', 'data-doc': doc, ...ttsMarks(doc), style: { '--slot': slot }, onclick: doubleTap,
       onpointerenter: slot ? e => { e.redraw = false; app.keepPreview() } : null, onpointerleave: slot ? e => { e.redraw = false; app.leave(inf.timing.LEAVE_MS) } : null,   // resting in the preview keeps it; leaving it closes it
       ...scrollArea({ at: () => ready ? app.scroll[doc] || 0 : null, save: (top, frac) => typeof docs.text(doc) == "string" && app.keepScroll(doc, top, frac, inf.timing.SAVE_SCROLL_MS) }) },   // back where this doc was left, once its text is there
       m('.doc', { lang: docLang ?? (ready && /\p{Script=Han}/u.test(src) ? 'zh-CN' : undefined) }, [m('h1.title', titleOf(doc)), ready ? [m(MdView, { src, tldr: app.tldr }), m(Foot, { doc, left: !slot })] : m('p.empty', '…')])) } }
@@ -140,8 +158,13 @@ addEventListener('keydown', e => {
   else if (tab && tabWalk()) e.preventDefault()
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); focusSearch() }
   else if (!e.ctrlKey && !e.metaKey && !e.altKey && !(narrow.matches && slot.full) && !document.querySelector('dialog') && !e.target.closest('input,textarea,select,[contenteditable]')) {   // not under a dialog or the phone's fullscreen chat · n = the box, m = Ctrl K with the last search (both by the mouse) · [ ] = previous / next of the bar (pins, then recents) · j k = previous / next in the category
-    if (e.key === 'm') { e.preventDefault(); quickSearch() }      // (prevented: the m must not be typed into the box it focuses)
-    else if (e.key === 'n' && !e.repeat || e.key === 'Escape' && quick) { quick = quick ? null : mouseAt(); shot = quick && picked(); m.redraw() }
+    if (e.key === 'b' || e.key === 'B') {
+      if (e.defaultPrevented || e.repeat || e.isComposing || e.target.closest('button,a[href],summary,audio,video,[role=button]')) return
+      if (tts.toggle({ fresh: e.shiftKey })) e.preventDefault()
+    } else if (e.key === 'm') { e.preventDefault(); quickSearch() }      // (prevented: the m must not be typed into the box it focuses)
+    else if (e.key === 'n' && !e.repeat || e.key === 'Escape' && quick) {
+      quick = quick ? null : mouseAt(); shot = quick && picked(); quickPick = quick ? tts.pick() : undefined; m.redraw()
+    }
     else if (!e.shiftKey && (e.key === '[' ? step(app.barDocs, -1) : e.key === ']' ? step(app.barDocs, 1)
       : e.key === 'j' ? step(siblings(app.left), -1) : e.key === 'k' && step(siblings(app.left), 1))) e.preventDefault() } })
 
@@ -151,7 +174,7 @@ m.mount(document.body, { view: () => {
   articleSelected = hasArticleSelection(getSelection())
   return [ m('header', { ...unpeek }, m(Search), m(Bar), m('.side', m(Logos), m(Tldr, { selected: articleSelected }), m(More), m(Theme)), m(Drawer)),
     m('.scrim', { class: app.drawer ? 'on' : '', onclick: () => app.drawer = false }),   // click outside closes
-    m(Panes), m(Quick), m(Settings), m(Lightbox) ] } })
+    m(Panes), m(Quick), m(Settings, { mountTts: tts.mount }), m(Lightbox) ] } })
 
 // The chat is optional: ?chat=no leaves it out altogether (neither its code nor its stylesheet is loaded; only sw.js keeps a copy). Any other ?chat= value is the model id (chat.js).
 // It loads after the reader's first paint and finds its Host divs when it arrives (kit.js: hostOf / the 'host' event).

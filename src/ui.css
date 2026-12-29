@@ -1,6 +1,8 @@
 /* App chrome: header (pill bar + drawer), search, and the two panes. Theme variables only (themes.css). */
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg)}
 ::selection{background:var(--sel);color:inherit}
+::highlight(mdv-tts-cached){background-color:color-mix(in srgb,var(--accent) 12%,transparent)}
+::highlight(mdv-tts-current){background-color:color-mix(in srgb,var(--accent) 42%,transparent)}
 *{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--fg) 28%,var(--bg)) transparent}
 body{display:flex;flex-direction:column;height:100dvh;box-sizing:border-box;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}   /* standalone: clear of the notch / gesture bar (index.html: viewport-fit=cover) */
 header{position:relative;z-index:6;flex:none;display:flex;gap:.8rem;align-items:flex-start;padding:calc(.6rem + env(safe-area-inset-top)) 1rem .6rem;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -168,6 +170,9 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 .setup select{padding:.45rem .6rem;font:13px var(--mono);color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px}
 .setup input{padding:.5rem .7rem;font:13px var(--mono);color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:8px;outline:0}
 .setup input:focus{border-color:var(--accent)}
+.setup .tts-sliders{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.5rem}
+.setup .tts-sliders input{min-width:0}
+.setup .tts-pair{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end}
 .setup .det{font:12px/1.5 var(--mono);color:var(--dim)}
 .setup .row.look{justify-content:space-between;align-items:center;font:12px var(--mono);color:var(--dim)}
 .setup .look button{width:1.875rem;height:1.875rem;padding:0;border-radius:50%}

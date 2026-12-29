@@ -1,3 +1,5 @@
 node_modules/
 .last
 chat/mdv.htm
+lab/tts-demo/*.mp3
+lab/tts-demo/*.opus

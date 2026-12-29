@@ -11,8 +11,49 @@
 //   sh.state()          → 'none' (no folder remembered) | 'prompt' | 'granted' | 'denied'
 // `kv` (IndexedDB) keeps what must survive reloads: the folder handle, the token, the chosen mdRoot.
 // No IndexedDB (private mode, blocked by policy, a value it cannot clone): `kv` falls back to memory, so the reader still starts — only persistence is lost.
-const
+export const
   va‍rs = 'fn'
+, readBlob = async path => { const parts = split(path), name = parts.pop()
+  try { return await safe(async () => { const d = await walk(parts, false); return d && (await d.getFileHandle(name)).getFile() }) }
+  catch (e) { throw new Error('无法读取整篇朗读文件', { cause: e }) } }
+
+// Ask only in the settings gesture; use the same directory even if another folder is opened during rendering.
+, prepareBlobWrite = async path => {
+  const parts = split(path), name = parts.pop()
+  if (await sh.state() === 'none') {
+    if (typeof showDirectoryPicker !== 'function') throw new Error('此浏览器不能打开文件夹')
+    try { await sh.pick() } catch (e) { if (e.name === 'AbortError') throw e; throw new Error('无法打开文件夹', { cause: e }) }
+  } else await sh.ensure()
+  const folder = await handle()
+  if (!folder) throw new Error('没有文件夹写入权限')
+  return async (blob, signal) => {
+    signal?.throwIfAborted()
+    let d, w, created = false
+    try {
+      d = await within(folder, parts, true)
+      let file
+      try { file = await d.getFileHandle(name) } catch (e) {
+        if (e.name !== 'NotFoundError') throw e
+        signal?.throwIfAborted()
+        file = await d.getFileHandle(name, { create: true }); created = true
+      }
+      signal?.throwIfAborted()
+      w = await file.createWritable({ mode: 'exclusive' })
+      await blob.stream().pipeTo(w, { signal, preventClose: true })
+      signal?.throwIfAborted()
+      await w.close()   // the browser's atomic replacement is the commit point
+    } catch (e) {
+      await w?.abort().catch(() => {})
+      if (created) await d.removeEntry(name).catch(() => {})
+      if (e.name === 'NotAllowedError' && folder === dir) perm = ''
+      if (signal?.aborted || e.name === 'AbortError') throw signal?.reason ?? e
+      throw new Error('无法写入整篇朗读文件', { cause: e })
+    }
+  }
+}
+
+const
+  va‍‍rs = 'fn'
 , folderPath = p => p.replace(/^\/~gh\//, 'gh/').replace(/\/?$/, '/')   // keep one internal spelling for GitHub paths and their local overlays
 , githubRoot = p => /^gh\/[^/]+\/[^/]+\//.exec(p)?.[0] ?? ''
 
@@ -37,10 +78,12 @@ const
 
 , handle = async () => await permission() === 'granted' ? dir : null
 
-, walk = async (parts, create) => { let d = await handle()
-  if (!d) return null;
-  for (const p of parts) d = await d.getDirectoryHandle(p, { create });
+, within = async (d, parts, create) => {
+  if (!d) return null
+  for (const p of parts) d = await d.getDirectoryHandle(p, { create })
   return d }
+
+, walk = async (parts, create) => within(await handle(), parts, create)
 
 , safe = async f => { try { return await f() } catch (e) {
   if (e.name === 'NotAllowedError') perm = ''                // revoked meanwhile: ask again next time
@@ -52,14 +95,14 @@ const
 export { folderPath, githubRoot, chatSources }
 
 const
-  va‍‍rs = 'init'
+  va‍‍‍rs = 'init'
 , db = new Promise(ok => { try { const r = indexedDB.open('mdv-chat', 1)
   r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null) } catch { ok(null) } })
 
 , mem = new Map()
 
 export const
-  va‍‍‍rs = 'init-table'
+  va‍‍‍‍rs = 'init-table'
 , defaultChat = 'chat/'
 
 , kv = {
@@ -119,14 +162,14 @@ export const
 }
 
 let
-  va‍‍‍‍rs = 'initial'
+  va‍‍‍‍‍rs = 'initial'
 // the folder handle, only while it is readable+writable right now (after a reload Chrome may ask again: see sh.ensure).
 // Kept in memory: read from IndexedDB once, its permission asked until granted, then trusted until an operation is refused.
 , dir
 , perm = ''   // dir: undefined = not read yet · perm: last queryPermission answer
 
 const
-  va‍‍‍‍‍rs = 'init-table'
+  va‍‍‍‍‍‍rs = 'init-table'
 , web = {
   cat: (p, options) => fetch(url(p), options).then(r => r.ok ? r.text() : null, () => null),
   async ls(p) {                                   // a static site cannot list: answer from index.json (the root's own, or the one above)
