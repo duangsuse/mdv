@@ -128,18 +128,13 @@ t('heading and passage links: 🍺 copies readable URLs without changing Nutshel
   try { await until(() => fresh.contentWindow.getSelection().toString() === '丙 (丁)', 'heading opened in a fresh page')
     same(decodeURIComponent(fresh.contentWindow.location.hash), '#' + DOC + '#丙-(丁)') }
   finally { fresh.remove() } })
-t('setup: links navigate; left chat is independent and temporary', async () => {
+t('setup: left chat is independent and temporary', async () => {
   const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s)
   const setup = () => { $('.tldr').dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
     return until(() => $('.chat-setup button[aria-pressed]'), 'left chat toggle') }
-  const toggle = await setup(), links = [...d.querySelectorAll('.setup .links a')]
-  const width = $('.look span'), btn = width.querySelector('button')
+  const toggle = await setup(), width = $('.look span'), btn = width.querySelector('button')
   assert(/44\s/.test(width.textContent) && btn.offsetWidth === btn.offsetHeight, 'unitless width and round controls')
   btn.click(); await until(() => /40\s/.test(width.textContent), 'decrease width'); same(d.documentElement.style.getPropertyValue('--w'), '40rem')
-  same(links.length, 4)
-  for (const a of links) { let allowed
-    w.addEventListener('click', e => { allowed = !e.defaultPrevented; e.preventDefault() }, { once: true })
-    a.click(); assert(allowed && a.target === '_blank', a.href) }
   toggle.click(); await until(() => !$('.setup') && $('.chat.left .say'), 'second input')
   assert(!$('.left .inj .c') && $('.main .inj .c'), 'only main includes the current document')
   const enter = text => { const i = $('.left .say'); i.value = text; i.dispatchEvent(new w.InputEvent('input', { inputType: 'insertText' }))

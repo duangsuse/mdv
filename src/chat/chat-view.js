@@ -14,18 +14,20 @@ import { createCmds } from './chat-cmds.js'
 
 const
   va‍rs = 'view'
-, Setup = { oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.querySelector('.secret')?.focus() },
-  view: () => m('.chat-setup', [
+, Setup = { oninit: ({ state }) => advanceTry(state),
+  oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.querySelector('.secret')?.focus() },
+  view: ({ state }) => m('.chat-setup', [
     m('label', 'token', m('input.secret', { type: 'text', name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,     // no <form>/password field: Chrome would offer to save a "password"
-      placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变` : T`OpenRouter / ZenMux token · Magpie本机`, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter') finish() } })),
-    m('.det', T`用 >>good [标题] 为文章保存多段对话`),
-    m('.row.links', TRY.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon }), label()]))),
+      placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变 · rm 清除` : T`OpenRouter / ZenMux token · Magpie本机`, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) finish() } })),
+    m('.row.links', { onclick: e => { if (!e.target.closest('a')) advanceTry(state) } }, [
+      state.links.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon, 'aria-hidden': 'true' }), label()])),
+      m('button.next-links', { type: 'button', 'aria-label': T`下一组推荐` }, m('i.fa-solid.fa-rotate', { 'aria-hidden': 'true' }))]),
     m('.row', [
       m('button', { onclick: async () => { try { chat.folder = await api.pickFolder()
           form.err = ''
           await loadDocs() } catch (e) { form.err = e.name === 'AbortError' ? '' : T`此浏览器不能打开文件夹(需要 Chromium)` } } },
         chat.folder ? T`文件夹` + ': ' + chat.folder : T`打开 chat 文件夹…`),
-      slot.ready ? m('button', { onclick: clearToken }, T`清除 token`) : m('button', { onclick: () => { form.token = 'mock'; finish() } }, T`用 mock 试试`),
+      !slot.ready && m('button', { onclick: () => { form.token = 'mock'; finish() } }, T`用 mock 试试`),
       slot.ready && (!narrow.matches || second) && m('button', { 'aria-pressed': String(!!second), onclick: toggleLeft }, T`切换左栏Chat`)]),
     form.docs.length > 0 && m('label', T`mdRoot(文档目录)`, m('select', { name: 'mdroot', value: form.pick, onchange: e => form.pick = e.target.value },
       form.docs.map(d => m('option', { value: d, selected: d === form.pick }, d)))),
@@ -307,14 +309,16 @@ const
   form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''
   m.redraw() }
 
-, finish = async () => { const tok = form.token.trim()
-  if (tok) configure(await api.setup(tok));
-  (chat.setup = false)
+, finish = async () => { const tok = form.token.trim(), remove = tok === 'rm'
+  if (tok) configure(await api.setup(remove ? '' : tok))
+  chat.setup = false
   form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
-  m.redraw(); if (tok && slot.ready) say(chat.provider === 'mock' ? T`mock 模式已就绪` : T`已保存 token`) }
+  if (remove) say(T`已清除 token`)
+  else if (tok) say(chat.provider === 'mock' ? T`mock 模式已就绪` : T`已保存 token`)
+  else m.redraw() }
 
-, clearToken = async () => { configure(await api.setup('')); form.token = ''; say(T`已清除 token`) }
+, advanceTry = state => { state.links = TRY[nextTry]; nextTry = (nextTry + 1) % TRY.length }
 
 // ---- mounting: the reader renders an empty Host where each root goes (kit.js: the chat seam); it can come and go with the layout ----
 , mountAt = (name, root) => { let at = null
@@ -332,6 +336,7 @@ const
 let
   va‍‍‍‍‍rs = 'initial'
 , second = null
+, nextTry = 0   // advance on open or on demand, not on redraw
 
 const
   va‍‍‍‍‍‍rs = 'init-table'
@@ -340,8 +345,30 @@ const
 
 // The chat's part of the settings dialog (the reader's: settings.js renders the dialog and a Host for this); it is mounted while the dialog is open. 完成 arrives as the 'settings' 'done' event.
 // things to try, for reading (icon font classes · link · label · what it is)
-, TRY = [['fa-solid fa-moon', 'https://darkreader.org/', () => T`全局暗色模式`, 'Dark Reader: dark mode on every site'], ['fa-solid fa-highlighter', 'https://info-lens.app/', () => T`token信息高亮`, 'Info Lens: highlights what a token or number means'],
-  ['fa-brands fa-telegram', 'https://instantview.telegram.org/', () => T`多语言读者`, 'Telegram Instant View: zero-friction reading of web media'], ['fa-solid fa-book-open', 'https://sspai.com/post/39491', () => T`中文读者`, 'sspai: reading Chinese web media without friction']]
+, TRY = [
+  [['fa-solid fa-moon', 'https://darkreader.org/', () => T`全局暗色模式`, 'Dark Reader: dark mode on every site'],
+   ['fa-solid fa-highlighter', 'https://info-lens.app/', () => T`token信息高亮`, 'Info Lens: highlights what a token or number means'],
+   ['fa-solid fa-file-arrow-down', 'https://chromewebstore.google.com/detail/singlefile/mpiodijhokgodhhofbcjdecpffjipkle', () => T`单页转单文件`, 'SingleFile']],
+  [['fa-solid fa-rss', 'https://chromewebstore.google.com/detail/rsshub-radar/kefjpfngnndepjbopdmoebkipbgkggaa', () => T`全平台追更`, 'RSSHub Radar'],
+   ['fa-solid fa-language', 'https://immersivetranslate.com/', () => T`全平台翻译`, 'Immersive Translate'],
+   ['fa-solid fa-folder-tree', 'https://uamo11.github.io/OpenManager/', () => T`OhMyMT2`, 'OpenManager'],
+   ['fa-solid fa-terminal', 'https://dropdown-terminals.grok.me/', () => T`bash转下拉`, 'Dropdown Terminals']],
+  [['fa-solid fa-box-archive', 'https://quartz.jzhao.xyz/hosting', () => T`滴答档案馆`, 'Quartz'],
+   ['fa-solid fa-code', 'https://hackmd.io/c/tutorials', () => T`极客MD`, 'HackMD'],
+   ['fa-solid fa-book-open', 'https://web.readest.com/', () => T`极简书架`, 'Readest'],
+   ['fa-solid fa-cubes', 'https://www.notion.com/templates/collections', () => T`盒子Notion`, 'Notion Templates']],
+  [['fa-brands fa-wikipedia-w', 'https://tiddlywiki.com/', () => T`维基.NUSH`, 'TiddlyWiki'],
+   ['fa-brands fa-youtube', 'https://glasp.co/youtube-highlighter', () => T`油管.NUSH`, 'Glasp for YouTube'],
+   ['fa-solid fa-list-check', 'https://docs.logseq.com/#/all-pages', () => T`Log短笔记`, 'Logseq'],
+   ['fa-solid fa-laptop-code', 'https://foam.md/#features', () => T`VSC笔记`, 'Foam']],
+  [['fa-solid fa-book-open', 'https://sspai.com/post/39491', () => T`中文简悦`, 'sspai: reading Chinese web media without friction'],
+   ['fa-solid fa-chalkboard', 'https://affine.pro/whiteboard', () => T`多人白板`, 'AFFiNE Whiteboard'],
+   ['fa-solid fa-table-columns', 'https://www.yuque.com/yuque/blog/yuque-info-tech-encyclopedia', () => T`三栏语雀`, 'Yuque'],
+   ['fa-solid fa-glasses', 'https://read.readwise.io/', () => T`付费wise`, 'Readwise Reader']],
+  [['fa-solid fa-gem', 'https://obsidian.md/clipper', () => T`黑曜石`, 'Obsidian Clipper'],
+   ['fa-solid fa-highlighter', 'https://saladict.crimx.com/download', () => T`沙拉划词`, 'Saladict'],
+   ['fa-brands fa-telegram', 'https://instantview.telegram.org/', () => T`多语言读者`, 'Telegram Instant View: zero-friction reading of web media'],
+   ['fa-brands fa-discord', 'https://vesktop.dev/', () => 'TG->DC', 'Vesktop']]]
 api.init().then(s => { configure(s); m.redraw() })
 on('settings', what => what === 'done' && finish())
 mountAt('chat', { view: () => [chatDoc() && m(main.Chat), second && !narrow.matches && m(second.Chat)] })

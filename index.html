@@ -30,6 +30,11 @@ const step = (list, d) => { const i = list.indexOf(app.left); if (i < 0 || list.
 let tapped = null, quick = null, byFinger = false   // the last tap {t, x, y} · where the box was asked for [x, y] · the last press was a touch / pen (the double tap)
 let shot = null, copied = null   // what was selected when the box opened (kit.js picked) · the button whose copy just went through (shown as ✓)
 let seen = null   // the article selection a finger press found: { shot, gone } — gone: when it went away (0: still there). The first tap of a double tap clears it: the box still gets it for TOPICS_CLOSE_MS
+let articleSelected = false
+const hasArticleSelection = s => { if (s.isCollapsed) return false
+  const at = s.getRangeAt(0).commonAncestorContainer
+  return !!(at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement)?.closest('.pane[data-doc]:not(.out) > .doc') }
+document.addEventListener('selectionchange', () => { if (hasArticleSelection(getSelection()) !== articleSelected) m.redraw() })
 const quickSearch = (at = mouseAt()) => { quick = null; searchAgain(at) }
 const doubleTap = e => { e.redraw = false   // on click: a swipe or a long press never makes one
   if (!byFinger || e.target.closest('a, button, input, textarea, select, summary, video, img, code[data-doc], .fig.mermaid')) return tapped = null
@@ -54,7 +59,7 @@ const Share = { view: () => { if (!shot) return
     (heads.length > 0 || !text.includes('\n')) && m('button.pill', { title: T`复制链接`, onclick: () => share('link', heads.length ? headLink(doc, heads[0].id) : linkTo(doc, text)) },
       copied === 'link' ? '✓' : '🍺')] } }
 const Quick = { view: () => quick && m('.quick', { oncreate: placeQuick, onupdate: placeQuick, onclick: e => { if (e.target.closest('.tldr')) quick = null },
-  onbeforeremove: ({ dom }) => { dom.classList.add('out'); return new Promise(done => setTimeout(done, 80)) } }, m(Tldr),   // as long as .quick.out (ui.css)
+  onbeforeremove: ({ dom }) => { dom.classList.add('out'); return new Promise(done => setTimeout(done, 80)) } }, m(Tldr, { selected: articleSelected }),   // as long as .quick.out (ui.css)
   [['j', -1], ['k', 1]].map(([key, d]) => m('button.pill', { onclick: () => step(siblings(app.left), d) }, key)),
   m('button.pill', { onclick: () => quickSearch(quick) }, 'm'), m(Share)) }
 // The line under a document: who quotes it (#q or a Nutshell link), and where j / k lead (the open one only: they step from it)
@@ -143,7 +148,8 @@ addEventListener('keydown', e => {
 m.mount(document.body, { view: () => {
   document.documentElement.dataset.theme = app.theme
   document.title = [app.left && titleOf(app.left), app.site.title].filter(Boolean).join(' · ') || 'mdv'
-  return [ m('header', { ...unpeek }, m(Search), m(Bar), m('.side', m(Logos), m(Tldr), m(More), m(Theme)), m(Drawer)),
+  articleSelected = hasArticleSelection(getSelection())
+  return [ m('header', { ...unpeek }, m(Search), m(Bar), m('.side', m(Logos), m(Tldr, { selected: articleSelected }), m(More), m(Theme)), m(Drawer)),
     m('.scrim', { class: app.drawer ? 'on' : '', onclick: () => app.drawer = false }),   // click outside closes
     m(Panes), m(Quick), m(Settings), m(Lightbox) ] } })
 

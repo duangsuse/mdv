@@ -9,7 +9,7 @@ import { nutCount, nutClose, nutWords, nutSweep, nutLinks } from './fmt/pyexpand
 
 export const
   va‍rs = 'view'
-, Tldr = { view: () => { const nush = nutWords().size > 0
+, Tldr = { view: ({ attrs: { selected } }) => { const nush = nutWords().size > 0
   return m('button.pill.tldr', { class: (nush ? nutCount() > 0 : app.tldr) ? 'on' : '', title: (nush ? T`展开全篇的 Nutshell 词（每词一次） / 折叠已展开的词` : T`隐去长段:折叠的长块变透明`) + ' · ' + T`右键:设置`,
     oncreate: nutSeen, onupdate: nutSeen,
     onclick: () => { if (held) return held = false; coarse.matches && slot.present ? emit('chat', 'main') : act() },
@@ -20,7 +20,7 @@ export const
         slot.present ? act() : app.settings = true
         m.redraw() }, inf.timing.LONG_PRESS_MS) },   // touch / pen: long press (no chat: a tap is the toggle, so the long press opens the settings)
     onpointerup: () => clearTimeout(hold), onpointerleave: () => clearTimeout(hold), onpointercancel: () => clearTimeout(hold) },
-    nush ? `NUSH:${seen}` : ['T', m('span.lq', app.tldr ? ';' : 'L'), `DR:${foldedCount()}`]) } }   // the L is a tiny anchor chip (chat.css: a[href^="#anchor:"]) — an easter egg (on: it turns into a ;)
+    nush ? `NUSH:${seen}` : ['T', m('span.lq', app.tldr ? ';' : 'L'), selected ? m('span.lq', 'B') : 'D', `R:${foldedCount()}`]) } }
 
 , More = { view: () => (app.hiddenCount > 0 || app.drawer) &&
   m('button.more', { title: T`展开全部分类`, onclick: () => app.drawer && app.sticky ? app.drawer = false : app.expandAll() },

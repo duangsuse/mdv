@@ -5,6 +5,9 @@
 @font-face{font-family:"Nunito";src:url(../../vendor/fonts/nunito-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"Newsreader";src:url(../../vendor/fonts/newsreader-latin-wght-normal.woff2) format("woff2");font-weight:200 800;font-display:swap}
 @font-face{font-family:"Bitter";src:url(../../vendor/fonts/bitter-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"OpenDyslexic";src:url(../../vendor/fonts/opendyslexic-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"OpenDyslexic";src:url(../../vendor/fonts/opendyslexic-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:"Piazzolla";src:url(../../vendor/fonts/piazzolla-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:"JetBrains Mono";src:url(../../vendor/fonts/jetbrains-mono-latin-wght-normal.woff2) format("woff2");font-weight:100 900;font-display:swap}
 .md{font:calc(16px * var(--z,1))/1.85 var(--read,"Noto Sans CJK SC"),"Noto Sans CJK SC","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:var(--fg);overflow-wrap:anywhere;letter-spacing:var(--spacing,normal)}
 .md:lang(en){hyphens:auto;letter-spacing:normal}

@@ -42,7 +42,6 @@ key	disp	lit
 0m1u2ai	Mock mode ready	mock 模式已就绪
 1xvdf3p	Token saved	已保存 token
 1vmubx9	Settings	设置
-1d5p63y	Use >>good [title] to save multiple conversations for an article	用 >>good [标题] 为文章保存多段对话
 1shq75p	Folder access requires a Chromium browser	此浏览器不能打开文件夹(需要 Chromium)
 0due8f2	Open local folder…	打开 chat 文件夹…
 12pbnrf	Try mock mode	用 mock 试试
@@ -69,8 +68,7 @@ key	disp	lit
 0x441ai	Switched to topic · {}	切到话题 · {}
 0rkb9lh	Saved as {}	已存为 {}
 0ihneth	New topic (Ctrl+J)	新建话题 (Ctrl+J)
-0hko0y8	Configured ({}) · leave blank to keep	已配置 ({}) · 留空保持不变
-10aev35	Clear token	清除 token
+0yui6zf	Configured ({}) · blank keeps it · rm clears it	已配置 ({}) · 留空保持不变 · rm 清除
 1apt4xp	Toggle left chat	切换左栏Chat
 0xy0e4x	Token cleared	已清除 token
 0kvzw5a	Chat setup (token / folder / mdRoot)	Chat 设置 (token / 文件夹 / mdRoot)
@@ -88,8 +86,8 @@ key	disp	lit
 1u3wrjt	Column width	栏宽
 0d9xdkj	Text size	字号
 15yuawy	has update time	有更新时间
-14ozgns	Dark mode everywhere	全局暗色模式
-0jeyv9s	Token info highlight	token信息高亮
+14ozgns	Dark Reader	全局暗色模式
+0jeyv9s	Info Lens	token信息高亮
 0otw753	Collapse all expanded notes ({})	折叠全部展开 ({})
 17ofp3u	AI not set up · right-click TLDR	AI 未配置 · 右键 TLDR
 0opl77s	Heading names	章节标题
@@ -128,8 +126,8 @@ key	disp	lit
 14l8xnj	Use the input: {}	点输入框选 {}
 1tty3ab	Approval needed: {}	等待审批: {}
 1glyda6	Added {} doc(s) to context	已加入上文 {} 篇
-1rwn3yk	Multilingual reader	多语言读者
-11488it	Chinese reader	中文读者
+1rwn3yk	Instant View	多语言读者
+0t55bdv	SSPai	中文简悦
 0qn196i	NUSH: open each Nutshell term once / fold open terms	展开全篇的 Nutshell 词（每词一次） / 折叠已展开的词
 1kvae0t	Copy all my messages and unfold	复制我的全部消息并展开
 157lbjq	Show remaining commands · resets after Ctrl+J	展开其余命令 · Ctrl+J 后重置
@@ -148,3 +146,22 @@ key	disp	lit
 1lwc71g	This article	本文
 15hg3om	Copy as Nutshell links	复制果壳格式
 02zaaqj	Copy link	复制链接
+1j16hra	Next links	下一组推荐
+043fbe0	Quartz	滴答档案馆
+0b9mp9v	HackMD	极客MD
+0rj6ggl	OpenManager	OhMyMT2
+100nxkm	Notion	盒子Notion
+1qa9sdp	RSSHub	全平台追更
+0g199vo	Translate	全平台翻译
+1i1so8g	Readest	极简书架
+0jwwost	SingleFile	单页转单文件
+01rcf29	TiddlyWiki	维基.NUSH
+08s77ud	Glasp	油管.NUSH
+0hcsdg0	Logseq Notes	Log短笔记
+1z0pjyj	VSC Foam	VSC笔记
+1foy62l	Bash Dropdown	bash转下拉
+1fm06rp	AFFiNE	多人白板
+186pv24	Yueque Tricol	三栏语雀
+0ozxkga	Readwise (paid)	付费wise
+0me7ppl	Obsidian	黑曜石
+0c47sli	Saladict	沙拉划词

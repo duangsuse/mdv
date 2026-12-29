@@ -176,9 +176,10 @@ html.tflick .tldr,html.tflick .tgq.fold,.md a.nut.bulb{animation:bulb .8s linear
 .setup button:hover{color:var(--accent);border-color:var(--accent)}
 .setup button.go{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 .chat-setup{display:flex;flex-direction:column;gap:.8rem}
-.setup .row.links{justify-content:flex-start;gap:.3rem 1.1rem;font:12px var(--mono)}
+.setup .row.links{justify-content:flex-start;gap:.3rem 1.1rem;font:12px var(--mono);cursor:pointer}
 .setup .links a{color:var(--dim);text-decoration:none}.setup .links a:hover{color:var(--accent)}
-.setup .links i{margin-right:.4em}
+.setup .links a i{margin-right:.4em}
+.setup .links .next-links{margin-inline-start:auto;padding:0 .25em;border:0;font:inherit}
 
 /* ---- reduced motion: no transitions at all (every sheet), no flicker, no cross-fade ---- */
 @media (prefers-reduced-motion:reduce){
