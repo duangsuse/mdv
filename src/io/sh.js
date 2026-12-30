@@ -62,7 +62,7 @@ const
   const dir = wanted ? folderPath(wanted) : ''
   if (dir === defaultChat || dir === '/' + defaultChat) return { site: dir, alternate: '' }
   const base = root === githubRoot(root) ? root : root.replace(/[^/]+\/$/, ''), site = base + defaultChat
-  return { site, alternate: dir === site ? '' : dir } }
+  return { site, alternate: dir } }   // may equal site: then its folder overlay is still read
 
 , memSet = (k, v) => { v == null ? mem.delete(k) : mem.set(k, v) }
 
@@ -148,11 +148,11 @@ export const
     if (!doc) return false
     const { site, alternate } = chatSources(root), stem = dir => new URL(url(dir + doc), document.baseURI).href
     const stems = alternate ? [stem(site), stem(alternate)] : [stem(site)]
-    try {
-      const cache = await caches.open('res'), deletes = []   // the shared resource cache in sw.js
-      for (const key of await cache.keys()) if (stems.some(s => key.url.startsWith(s) && /^(?:-[1-9]\d*)?\.md$/.test(key.url.slice(s.length))))
-        deletes.push(cache.delete(key, { ignoreVary: true }))
-      await Promise.all(deletes)
+    try {   // reload the cached chats through sw.js, which replaces an entry only on success: offline keeps them; a deleted file evicts its own
+      const cache = await caches.open('res')   // the shared resource cache in sw.js
+      const keys = (await cache.keys()).filter(key => stems.some(s => key.url.startsWith(s) && /^(?:-[1-9]\d*)?\.md$/.test(key.url.slice(s.length))))
+      await Promise.all(keys.map(key => fetch(key.url, { cache: 'reload', signal }).then(r => { r.body?.cancel()
+        if (r.status === 404 || r.status === 410) return cache.delete(key, { ignoreVary: true }) }, () => {})))
       return true
     } catch { return false } },
   get folder() { return handle() },

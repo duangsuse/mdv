@@ -105,7 +105,7 @@ t('heading and passage links: 🍺 copies readable URLs without changing Nutshel
   await until(() => heads[2].contains(w.getSelection().anchorNode), 'repeated heading selected by ID')
   const p = [...d.querySelectorAll('.pane.l article.md p')].find(x => x.textContent.trim().length > 10 && !x.textContent.includes('\n'))
   pick(p.firstChild, p.firstChild); const want = w.getSelection().toString().trim(); same((await box()).length, 1)   // one line of text: 🍺 only
-  const link = await beer(); same(link, base.slice(0, -1) + ':~:text=' + want); same(u.fragsOf(link), [[want]])
+  const link = await beer(); same(link, base.slice(0, -1) + '~:text=' + want); same(u.fragsOf(link), [[want]])
   w.getSelection().removeAllRanges(); $('.pane.l').scrollTop = 0
   w.location.hash = link.slice(link.indexOf('#'))                                                                  // followed as a link in the open page
   await until(() => w.getSelection().toString().trim() === want, 'the passage selected')
@@ -440,14 +440,14 @@ t('mdChat: stop at gaps, expand the unnumbered fallback, and fill the first gap 
   query: '?mdChat=/topics', files: {
     ['topics/' + DOC2 + '-1.md']: 'Alternate title\n\n>> alternate prompt\n\n' + 'word '.repeat(660),
     ['topics/' + DOC2 + '-3.md']: '>> hidden alternate\n',
-    ['chat/' + DOC + '.md']: '>> local fallback\n\nVisible legacy reply.', ['chat/' + DOC + '-2.md']: '>> hidden without -1\n',
+    ['chat/' + DOC + '.md']: '>> local fallback\n\nVisible legacy reply.', ['chat/' + DOC + '-3.md']: '>> hidden without -1 and -2\n',
     ['chat/' + DOC2 + '.md']: '>> legacy alongside numbered\n', ['chat/' + DOC2 + '-1.md']: '>> local original\n\n' + 'word '.repeat(660),
     ['chat/' + DOC2 + '-3.md']: '>> local after gap\n' }
 }, async () => {
   const w = fr.contentWindow, d = fr.contentDocument, $ = s => d.querySelector(s), other = '/topics/' + DOC2, local = 'chat/' + DOC2
   const preview = await until(() => $('.arch .msg.u.ro')?.textContent === 'local fallback' && $('.arch'), 'unnumbered preview expanded without a click')
   assert(!$('.arch .msg.u').isContentEditable && $('.arch .msg.a').textContent.trim() === 'Visible legacy reply.', 'old transcript is visible and read-only')
-  assert(!archive('chat/' + DOC + '-2.md'), 'missing -1 stops at the start')
+  assert(!archive('chat/' + DOC + '-3.md'), 'missing -1 and -2 stop at the start')
   preview.lastElementChild.querySelector('button').click()
   await until(() => !$('.arch') && $('.main .msg.u')?.isContentEditable, 'resume from the old lower banner')
   w.location.hash = '#' + DOC2
@@ -474,6 +474,11 @@ t('mdChat: stop at gaps, expand the unnumbered fallback, and fill the first gap 
   has(await sh.cat(copied), 'Alternate title\n', '>> alternate prompt'); same(await sh.cat(local + '-3.md'), '>> local after gap\n')
   assert(!archive(other + '-3.md') && !archive(local + '.md').disabled, 'the alternate gap remains and zero stays selectable') })
 
+t('Archives: an old A, A-2 sequence stays listed; a topic of the article A-1 is not A\'s', {
+  files: { [`chat/${DOC}.md`]: '>> zero\n', [`chat/${DOC}-1.md`]: `Other\n<!-- chat -->\n\n<!-- doc: ${DOC}-1 -->\n\n>> not mine\n`, [`chat/${DOC}-2.md`]: '>> old second\n' }
+}, async () => {
+  await until(() => archive(`chat/${DOC}-2.md`) && archive(`chat/${DOC}.md`), 'old -2 listed')
+  assert(!archive(`chat/${DOC}-1.md`), 'the other article\'s topic is hidden') })
 t('mdChat: an alternate unnumbered topic does not hide a new local archive', {
   query: '?mdChat=/topics', files: { [`topics/${DOC}.md`]: '>> alternate original\n' }
 }, async () => {
@@ -618,10 +623,10 @@ t('Markdown: GitHub video markers leave ordinary images and code alone', pure, a
 t('heading and passage URLs keep Unicode and escape fragment delimiters', pure, async () => { const u = await import('./src/util.js')
   same(u.fragOf('  a \n b  '), ['a b']); same(u.fragOf('  '), null)
   const long = 'x'.repeat(40) + 'MID' + 'y'.repeat(40); same(u.fragOf(long), ['x'.repeat(30), 'y'.repeat(30)])   // a long passage: its first and last 30 characters
-  const link = u.linkTo('分类/定义', '甲😀-乙,丙 & 100%'); has(link, '#分类/定义:~:text=甲😀-乙%2C丙 %26 100%25')
+  const link = u.linkTo('分类/定义', '甲😀-乙,丙 & 100%'); has(link, '#分类/定义~:text=甲😀-乙%2C丙 %26 100%25')
   same(u.fragsOf(new URL(link).href), [['甲😀-乙,丙 & 100%']])
   same(u.fragsOf(link.replace('text=', 'text=pre-,') + ',-suf'), [['甲😀-乙,丙 & 100%']])                          // a browser's own prefix / suffix are dropped
-  same(u.fragsOf('http://x/#a'), []); same(u.fragsOf('http://x/#a:~:text=%E3%80%90,b&text=c'), [['【', 'b'], ['c']])
+  same(u.fragsOf('http://x/#a'), []); same(u.fragsOf('http://x/#a:~:text=%E3%80%90,b&text=c'), [['【', 'b'], ['c']])   // an old browser-syntax link
   const head = u.headLink('分类/定义#1', '标题😀#100%')
   same(head.slice(head.indexOf('#')), '#分类/定义%231#标题😀%23100%25'); same(u.fragsOf(head), [])
   same(u.nutOf('PNP/定义', 'A (b) 100%'), '[:A (b) 100%](PNP/定义.md#A%20%28b%29%20100%25)')

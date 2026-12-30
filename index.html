@@ -30,7 +30,7 @@ const step = (list, d) => { const i = list.indexOf(app.left); if (i < 0 || list.
 const mainDoc = () => narrow.matches ? app.right || app.left : app.dual ? '' : app.left
 // TTS reads the panes marked data-tts and hears of their changes by one event, `tts-change` on the pane.
 const tts = createTts({
-  files: { path: doc => 'chat/' + doc.slice(root.length, -3) + '.tts', read: readBlob, prepare: prepareBlobWrite },
+  files: { path: doc => 'chat/' + doc.slice(root === 'doc/' ? root.length : 0, -3) + '.tts', read: readBlob, prepare: prepareBlobWrite },   // another collection keeps its root: doc-en/x and doc/x differ
   host: async () => { const token = String(await kv.get('token') ?? '').trim(), provider = inf.PROVIDERS.find(([prefix]) => prefix.test(token))?.[1]
     return provider ? { provider, token } : null } })
 const ttsMarks = doc => narrow.matches && slot.full ? {} : { 'data-tts': root + doc + '.md', 'data-tts-main': doc === mainDoc() }
@@ -134,7 +134,7 @@ if (navigator.serviceWorker) {                             // offline cache (sw.
       () => [root + 'index.json', ...app.docs.map(k => root + k + '.md')].forEach(sh.site), { once: true })
     navigator.serviceWorker.register('sw.js').catch(e => console.info('mdv: no service worker (sw.js beside the page?) —', e.message)) } }   // the single-file build: settings write it
 
-// Resolve section IDs and text fragments once the article is drawn. A browser may only expose an initial text directive through the navigation entry.
+// Resolve section IDs and text fragments once the article is drawn. An old `:~:` link reaches the script only through Chromium's navigation entry.
 const seek = (doc, url) => { const hash = url.indexOf('#'); if (hash < 0) return
   const split = url.indexOf('#', hash + 1), id = split < 0 ? '' : unesc(url.slice(split + 1)), frag = id ? null : fragsOf(url)[0]; if (!id && !frag) return
   const until = performance.now() + inf.timing.SEEK_MS, wait = () => paneOf(doc)?.querySelector('article.md')
@@ -142,7 +142,7 @@ const seek = (doc, url) => { const hash = url.indexOf('#'); if (hash < 0) return
     : performance.now() < until && setTimeout(wait, 100)
   wait() }
 addEventListener('hashchange', e => { const k = hashDoc(); if (app.docs.includes(k)) { app.promote(k); seek(k, e.newURL) } })
-if (app.left === start) seek(start, location.hash.includes('#', 1) ? location.hash : performance.getEntriesByType('navigation')[0]?.name ?? '')
+if (app.left === start) seek(start, /.#|~:/.test(location.hash) ? location.hash : performance.getEntriesByType('navigation')[0]?.name ?? '')
 // The first Tab (nothing focused) walks the inputs: the pane under the pointer first (chat → its input, else the search box), a second Tab to the other pane, a third opens every category.
 let tabs = 0, lap = []   // tabs: how far this walk has got · lap: its inputs, fixed when it starts (the pointer may move meanwhile)
 const tabWalk = () => { const at = document.activeElement

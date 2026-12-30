@@ -178,7 +178,9 @@ export const
     if (archive) return i => archive.parts.filter(p => p.s === i)
     const profile = profileOf(), load = loader(plan.doc, profile, signal, plan.renewed)
     const clips = Object.groupBy(clipsOf(plan.sentences, limitOf(profile.model)), c => c.first)
-    return i => Promise.all(clips[i].map(async clip => ({ blob: await load(clip), ref: clip.key, a: clip.start, b: clip.start + clip.text.length })))
+    return async i => { const out = []   // one clip at a time: `parallel` counts sentences, however long
+      for (const clip of clips[i]) out.push({ blob: await load(clip), ref: clip.key, a: clip.start, b: clip.start + clip.text.length })
+      return out }
   }
   const play = async (plan, signal) => {
     const { doc, record, to } = plan, rev = await revisionOf(plan.sentences)
@@ -197,12 +199,13 @@ export const
       const { length } = plan.sentences[i].text
       const follow = (place, delay) => { if (!plan.lost) follower.follow(() => plan.sentences[i], place, delay) }
       follow(sweep, SWEEP_MS)      // cached audio starts before the sweep does
-      const { clips, ttft } = await take(i)
-      for (const { blob, ref, a, b } of clips) {
+      const { clips, ttft } = await take(i), heard = pos?.first === i && pos.ref ? clips.findIndex(c => c.ref === pos.ref) : -1   // resume inside a split sentence: skip the clips heard
+      for (const [n, { blob, ref, a, b }] of clips.entries()) {
+        if (n < heard) continue
         signal.throwIfAborted()
         let read, tick
         try {
-          await media.play(blob, { signal, start: clips.length === 1 && pos?.first === i && pos.ref === ref ? pos.offset : 0, clock: (at, seconds) => {
+          await media.play(blob, { signal, start: n === heard ? pos.offset : 0, clock: (at, seconds) => {
             read = at; tick = setInterval(() => save(i, at(), ref), 1500)
             say(`TTFT ${(ttft / 1000).toFixed(1)}s ${formatOf(blob)}${seconds ? ` ${Math.round(seconds)}s` : ''}`)
             follow(count => Math.floor((a + (seconds ? Math.min(1, at() / seconds) : 0) * (b - a)) / length * count))
@@ -729,10 +732,10 @@ const
 , audioType = blob => blob.type.split(';', 1)[0].toLowerCase()
 , formatOf = blob => audioType(blob).replace(/^audio\/(x-)?/, '').replace('mpeg', 'mp3')
 
-// ---- playback: one <audio> element per clip ----
+// ---- playback: one <audio> element for every clip (Safari allows play() per element: the first gesture covers the rest) ----
 , makeMedia = () => {
   let volume = 1
-  const playing = new Set()
+  const player = new Audio()
   const audioError = () => new Error('无法播放语音音频：格式不受支持或文件已损坏')
 
   const openAudio = (blob, preload = 'auto') => {
@@ -772,9 +775,8 @@ const
   // `clock(read, length)` is called once playback starts; read() is the position in seconds.
   const play = async (blob, { start = 0, signal, clock } = {}) => {
     signal?.throwIfAborted()
-    const { audio, close } = openAudio(blob)
-    audio.volume = volume
-    playing.add(audio)
+    const audio = player, url = URL.createObjectURL(blob)
+    audio.preload = 'auto'; audio.src = url; audio.volume = volume
     try {
       if (start > 0) {
         await waitAudio(audio, signal, ['loadedmetadata'], () => audio.readyState >= 1)
@@ -793,10 +795,10 @@ const
           if (!listeners.signal.aborted) finish(error.name === 'NotAllowedError' ? new Error('浏览器阻止了语音播放，请再次点击播放') : audioError())
         })
       })
-    } finally { playing.delete(audio); close() }
+    } finally { audio.pause(); URL.revokeObjectURL(url) }
   }
 
-  const setVolume = value => { volume = value; for (const audio of playing) audio.volume = value }
+  const setVolume = value => { volume = value; player.volume = value }
   return { duration, play, setVolume }
 }
 

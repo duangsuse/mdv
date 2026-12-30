@@ -268,7 +268,7 @@ const
 
 , helpHints = () => {
   let overlay
-  const close = () => { overlay.close(); overlay.remove(); overlay = null }
+  const close = () => { const d = overlay; overlay = null; d.close(); d.remove() }
   addEventListener('keydown', e => {
     const f1 = e.key === 'F1' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
     if (!f1 && !overlay) return
@@ -310,6 +310,7 @@ const
     dialog.addEventListener('pointerover', show); dialog.addEventListener('pointerout', hide)
     dialog.addEventListener('focusin', show); dialog.addEventListener('focusout', hide)
     dialog.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); close() })
+    dialog.addEventListener('close', () => { if (overlay === dialog) close() })   // closed by the system (Android Back)
     dialog.setAttribute('aria-label', T`页面提示`)
     document.body.append(dialog); overlay = dialog; dialog.showModal() // focus the dialog before inserting tabbable badges
     dialog.append(badges, detail)
@@ -526,7 +527,7 @@ Cross-references (keep it fast): to link doc A → B (#id:N), add " #q:N" to A's
     PEEK_MS: 100,                        // rest on the end of the bar to open the drawer, or on a Nutshell link to peek
     LONG_PRESS_MS: 450,                  // touch / pen: a press this long on TLDR is the toggle
     DOUBLE_TAP_MS: 300,                  // touch / pen: a second tap on an article this soon opens the quick box
-    SEEK_MS: 5000,                       // a link to a passage (#文:~:text=…) waits this long for its document to be drawn
+    SEEK_MS: 5000,                       // a link to a passage (#文~:text=…) waits this long for its document to be drawn
     SAVE_SCROLL_MS: 250,                 // a document's scroll position is stored this long after it stopped moving
     RETRY_MS: 3000,                      // a document that failed to load is asked for again on the draw after this (a really gone one: every RETRY_MS while it is open)
     TOPICS_CLOSE_MS: 250,                // chat: the recent-topics list closes this long after the pointer left it · touch: the quick box still knows the selection the first tap of a double tap cleared

@@ -67,16 +67,19 @@ const
 
 , levelOf = effort => effort && (effort === 'max' ? 'xhigh' : effort)
 
+// site null: the folder only. A host that answers a missing file with its HTML page has no topic there.
 , topicText = async (dir, site, path) => { const file = path + '.md'
   // Cache Storage still serves hits; after a logo click, revalidate the browser's HTTP copy on a miss.
-  return (await sh.read(dir + file, false)).text ?? sh.site(site + file, { cache: 'no-cache' }) }
+  const text = (await sh.read(dir + file, false)).text ?? (site == null ? null : await sh.site(site + file, { cache: 'no-cache' }))
+  return text != null && /^\s*<(?:!doctype|html)/i.test(text) ? null : text }
 
-// The first missing number ends the list and is also the filename for the next save.
-, scanTopics = async (dir, site, doc, visit) => {
-  for (let n = 1; ; n++) {
+// The first missing number ends the list and is also the filename for the next save. Saves before numbering went A, A-2, A-3: a missing -1 alone does not end it.
+, scanTopics = async (dir, site, doc, visit) => { let free = ''
+  for (let n = 1; n <= MAX_TOPICS; n++) {
     const path = `${doc}-${n}`, text = await topicText(dir, site, path)
-    if (text == null) return path
-    visit?.(path, text) } }
+    if (text == null) { free ||= path; if (n > 1) return free; continue }
+    visit?.(path, text) }
+  return free || `${doc}-${MAX_TOPICS + 1}` }
 
 , readTopic = (text, dir, site, doc, path) => {
   if (text == null) return null
@@ -84,7 +87,7 @@ const
   // The marker disambiguates titles that look like turns; also accept numbered files with a plain title above the transcript.
   const head = marked ?? (path !== doc && !/^(?:>>(?: |\r?\n)|<!-- )/.test(text) && /^([^\r\n]+)\r?\n(?:\r?\n)*(?=>>[ \r\n]|<!-- (?:doc|injected): )/.exec(text))
   const t = fromMd((head ? text.slice(head[0].length) : text).replace(/\r\n/g, '\n'))
-  if (!t.msgs.length) return null
+  if (!t.msgs.length || path !== doc && t.msgs[0].doc && t.msgs[0].doc !== doc) return null   // A's -1 may be the article A-1's own topic
   for (const x of t.msgs) x.doc ||= doc
   return { ...t, dir, site, doc, path, file, legacy, source: dir !== defaultChat || legacy ? file : '', title: head?.[1] || t.msgs[0].text.split('\n', 1)[0],
     duration: readTextLabel(t.msgs.map(x => x.role === 'assistant' ? x.text.replace(inf.FENCE, '') : x.text).join('\n')) } }
@@ -121,6 +124,7 @@ const
 // pi's model object for a model id. One request shape for every model: `reasoning: {effort}` only when an effort is asked for (OpenRouter maps it to each
 // vendor's own knob, Gemini's thinking budget included), else no reasoning field at all (the model's default). pi's levels stop at xhigh: >>Y sends "max" on that level.
 , ZERO = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+, MAX_TOPICS = 99
 
 const
   va‍‍‍‍rs = 'init'
@@ -164,10 +168,10 @@ export const
     return path },
   async open({ dir, site, doc, path }) { return readTopic(await topicText(dir, site, path), dir, site, doc, path) },
   async find(doc) {
-    const { site, alternate: extra } = chatSources(reader.root)
+    const { site, alternate: extra } = chatSources(reader.root), extraSite = extra === site ? null : extra   // ?mdChat= the site's chat/: only its folder overlay is extra
     const [first, normal, extraFirst, alternate] = await Promise.all([
       api.open({ dir: defaultChat, site, doc, path: doc }), numberedTopics(defaultChat, site, doc),
-      extra && api.open({ dir: extra, site: extra, doc, path: doc }), extra ? numberedTopics(extra, extra, doc) : []])
+      extra && api.open({ dir: extra, site: extraSite, doc, path: doc }), extra ? numberedTopics(extra, extraSite, doc) : []])
     if (extraFirst) alternate.unshift(extraFirst)
     if (first && (!extraFirst || !first.legacy)) alternate.unshift(first)
     return alternate.concat(normal) },

@@ -38,7 +38,7 @@ export const
   const paneOf = el => el?.closest?.('.pane,.chat')
   const pane = (onScreen && (paneOf(document.activeElement) ?? paneOf(pointer))) || document.querySelector('.pane:not(.out)')
   if (!pane) return false
-  const pr = onScreen && pane.getBoundingClientRect()
+  const pr = onScreen && (pane.querySelector('.log') ?? pane).getBoundingClientRect()   // in the chat, the log clips the transcript
   const selector = '.md a.nut:not(.emb), .md .nut-recap .nut-lnk.open'
   const links = [...pane.querySelectorAll(onScreen ? selector + ', .nut-box:not(.folding) > .nut-actions > .nut-fold' : selector)].filter(a => { if (!pr) return true; const r = a.getBoundingClientRect()
     return r.width && r.bottom > pr.top && r.top < pr.bottom && r.bottom > 0 && r.top < innerHeight })

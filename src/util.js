@@ -7,18 +7,18 @@ export const
 , titleOf = k => k.split(/\/(.*)/s)[1]   // key = "分类/书名"
 , unesc = t => { try { return decodeURIComponent(t) } catch { return t } }   // a link target as written in Markdown
 
-// A passage as a link: `#分类/文:~:text=start[,end]`, the browser's own text-fragment syntax (the first and last 30 characters of a long passage). The article is drawn by script after the page loads, so the browser
-// cannot find it there: the reader does (index.html: seek; kit.js: showFrag).
+// A passage as a link: `#分类/文~:text=start[,end]` (the first and last 30 characters of a long passage). Not the browser's own `:~:`: browsers hide that from scripts, and the article is drawn by
+// script, so the reader finds the passage itself (index.html: seek; kit.js: showFrag). Old `:~:` links still parse.
 , fragOf = text => { const c = [...text.replace(/\s+/g, ' ').trim()]; if (!c.length) return null
   return c.length > 80 ? [c.slice(0, 30).join(''), c.slice(-30).join('')] : [c.join('')] }
 
 , linkTo = (key, text) => { const f = fragOf(text)
-  return f && linkBase(key) + ':~:text=' + f.map(s => s.replace(/[%,&#]|^-|-$|:~:/g, c => c === '-' ? '%2D' : encodeURIComponent(c))).join(',') }
+  return f && linkBase(key) + '~:text=' + f.map(s => s.replace(/[%,&#]|^-|-$|~:/g, c => c === '-' ? '%2D' : encodeURIComponent(c))).join(',') }
 
 , headLink = (key, id) => linkBase(key) + '#' + linkPart(id)
 
-, fragsOf = url => { const hash = url.indexOf('#'), i = url.indexOf(':~:', hash + 1); if (hash < 0 || i < 0) return []   // every text= of a link: [[start, end?]]
-  return url.slice(i + 3).split('&').filter(d => d.startsWith('text=')).map(d => { const p = d.slice(5).split(',')
+, fragsOf = url => { const hash = url.indexOf('#'), i = url.indexOf('~:', hash + 1); if (hash < 0 || i < 0) return []   // every text= of a link: [[start, end?]]
+  return url.slice(i + 2).split('&').filter(d => d.startsWith('text=')).map(d => { const p = d.slice(5).split(',')
     if (p.length > 1 && p[0].endsWith('-')) p.shift()
     if (p.length > 1 && p.at(-1).startsWith('-')) p.pop()
     return p.slice(0, 2).map(unesc) }) }
@@ -45,7 +45,7 @@ export const
 const
   va‍‍rs = 'fn'
 // Clipboard URLs keep Unicode readable; escape only what would change how the URL is parsed.
-, linkPart = s => s.replace(/[%#]|:~:/g, encodeURIComponent)
+, linkPart = s => s.replace(/[%#]|~:/g, encodeURIComponent)
 , linkBase = key => location.href.split('#', 1)[0].replace(/(?:%[89a-f][\da-f])+/gi, unesc) + '#' + linkPart(key)
 
 export const

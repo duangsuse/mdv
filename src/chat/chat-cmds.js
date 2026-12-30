@@ -102,7 +102,7 @@ export const
   , BASIC = ['good', 'sw', 'prompt', 'stop']
   , TOUCH_HEAD = ['urgent', 'prompt', 'shift', 'set']
   , ORDER = {
-    keys: { folded: ['unfold', ...BASIC], open: ['urgent', 'set', 'rm', 'M', 'N', 'shift', 'md', ...BASIC] },
+    keys: { folded: ['urgent', 'unfold', ...BASIC], open: ['urgent', 'set', 'rm', 'M', 'N', 'shift', 'md', ...BASIC] },
     touch: { folded: [...TOUCH_HEAD, 'unfold', 'good'], open: [...TOUCH_HEAD, 'sw', 'good', 'N', 'M', 'md', 'rm'] } }
 
   return { submit, commands, picks, wireCmds }

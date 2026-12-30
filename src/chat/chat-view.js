@@ -18,10 +18,10 @@ const
   oncreate: v => { iconfont(); form.err = ''; loadDocs(); v.dom.querySelector('.secret')?.focus() },
   view: ({ state }) => m('.chat-setup', [
     m('label', 'token', m('input.secret', { type: 'text', name: 'tk', autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'data-lpignore': true, 'data-1p-ignore': true,     // no <form>/password field: Chrome would offer to save a "password"
-      placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变 · rm 清除` : T`OpenRouter / ZenMux token · Magpie本机`, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) finish() } })),
+      placeholder: slot.ready ? T`已配置 (${chat.provider}) · 留空保持不变 · rm 清除` : T`OpenRouter / ZenMux token · Magpie本机`, value: form.token, oninput: e => form.token = e.target.value, onkeydown: e => { if (e.key === 'Enter' && !e.isComposing) form.token.trim() === 'rm' ? removeToken() : finish() } })),
     m('.row.links', { onclick: e => { if (!e.target.closest('a')) advanceTry(state) } }, [
-      state.links.map(([icon, href, label, tip]) => m('a', { href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon, 'aria-hidden': 'true' }), label()])),
-      m('button.next-links', { type: 'button', 'aria-label': T`下一组推荐` }, m('i.fa-solid.fa-rotate', { 'aria-hidden': 'true' }))]),
+      state.links.map(([icon, href, label, tip]) => m('a', { key: href, href, target: '_blank', rel: 'noopener', title: tip }, [m('i', { class: icon, 'aria-hidden': 'true' }), label()])),
+      m('button.next-links', { type: 'button', title: T`下一组推荐` }, '↻')]),   // a glyph, not the icon font: shown offline too
     m('.row', [
       m('button', { onclick: async () => { try { chat.folder = await api.pickFolder()
           form.err = ''
@@ -309,13 +309,15 @@ const
   form.pick = form.docs.includes(form.pick) ? form.pick : form.docs.includes(chat.mdRoot) ? chat.mdRoot : form.docs.includes(reader.root) ? reader.root : form.docs[0] || ''
   m.redraw() }
 
-, finish = async () => { const tok = form.token.trim(), remove = tok === 'rm'
-  if (tok) configure(await api.setup(remove ? '' : tok))
+// "rm" + Enter clears the token at once and touches nothing else; Done never takes "rm" as a token.
+, removeToken = async () => { form.token = ''; configure(await api.setup('')); chat.setup = false; say(T`已清除 token`) }
+
+, finish = async () => { const tok = form.token.trim() === 'rm' ? '' : form.token.trim()
+  if (tok) configure(await api.setup(tok))
   chat.setup = false
   form.token = ''   // an empty box keeps the saved token
   if (form.pick && form.pick !== (chat.mdRoot || reader.root)) { await api.setMdRoot(form.pick); return location.reload() }       // store.js reads mdRoot once, at start-up
-  if (remove) say(T`已清除 token`)
-  else if (tok) say(chat.provider === 'mock' ? T`mock 模式已就绪` : T`已保存 token`)
+  if (tok) say(chat.provider === 'mock' ? T`mock 模式已就绪` : T`已保存 token`)
   else m.redraw() }
 
 , advanceTry = state => { state.links = TRY[nextTry]; nextTry = (nextTry + 1) % TRY.length }

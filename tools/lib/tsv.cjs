@@ -9,7 +9,7 @@ const { programs, parse, walk } = require('./ast.cjs')
 const HEADER = 'key\tdisp\tlit'
 const hash = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return (h >>> 0).toString(36).padStart(7, '0') }
 const esc = s => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/\t/g, '\\t')
-const unesc = s => s.replace(/\\([\\nt])/g, (_, c) => c === 'n' ? '\n' : c === 't' ? '\t' : '\\')
+const unesc = s => s.replace(/^"(.*)"$/s, (_, q) => q.replaceAll('""', '"')).replace(/\\([\\nt])/g, (_, c) => c === 'n' ? '\n' : c === 't' ? '\t' : '\\')
 const rel = f => path.relative(process.cwd(), f) || f
 const slots = s => (s.match(/\{\}/g) || []).length
 const name = f => path.basename(f, '.tsv')
